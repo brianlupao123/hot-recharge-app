@@ -1,68 +1,56 @@
 # Product Requirements Document (PRD) & Technical Specification
 
-**Project Name:** HOT Recharge Next-Generation Cross-Platform Application  
-**Competition:** Computer Society of Zimbabwe (CSZ) Hackathon 2026  
+**Project Name:** HOT Recharge Next-Generation Cross-Platform Application & Gateway  
+**Competition:** Computer Society of Zimbabwe (CSZ) × HOT Recharge App Hackathon (Round 1: 08 Dec 2026 – 18 Jan 2027)  
 **Sponsor:** HOT Recharge  
 **Lead Architect & Author:** Brian Lupao (Africa University)  
-**Target Platforms:** Android, iOS, and Web (React Native + Expo)  
-**API Specification:** HOT Recharge V3 REST API (`https://ssl.hot.co.zw/api/v3/`)  
+**Target Platforms:** Android (API 24+ / Android 7.0 `<2GB RAM`), iOS, and Web PWA (React Native 0.83 + Expo 55)  
+**API Specification:** Official HOT Recharge V3 OpenAPI (`https://ssl.hot.co.zw/api/v3/`)  
 
 ---
 
 ## 1. Executive Summary
 
-In Zimbabwe's fast-paced digital economy, electronic recharge platforms must endure harsh infrastructure conditions: erratic cellular network connectivity, frequent power load-shedding, and complex multi-currency settlements (USD and Zimbabwe Gold - ZiG).
+Electronic recharge applications in Zimbabwe operate across demanding conditions: intermittent cellular connectivity, power load-shedding, low-memory smartphones (`<2GB RAM`), and segregated regulatory settlement rules across **USD** and **Zimbabwe Gold (ZiG)** (including 0% VAT / IMTT utility rules).
 
-This project delivers an enterprise-grade, offline-first mobile application that connects to the **HOT Recharge V3 API** to provide instantaneous, reliable fulfillment of:
-1. **ZETDC Prepaid Electricity (ZESA)** tokens with automatic meter verification and Lifeline stepped tariff calculations.
-2. **Multi-Carrier Airtime** for Econet (`077/078`), NetOne (`071`), and Telecel (`073`) with automated prefix detection.
-3. **Data & WhatsApp Bundles** catalog browsing and direct line top-ups.
-4. **An Encrypted Offline Token Vault** guaranteeing that customers can access their 20-digit electricity tokens even during complete cellular blackouts.
-5. **Multi-Rail Payments** integrating EcoCash, OneMoney, InnBucks, and an In-App Multi-Currency Wallet.
-
----
-
-## 2. Market Problem Statement & Unique Value Proposition
-
-| Traditional Problem in Zimbabwe | Our Architectural Innovation |
-| :--- | :--- |
-| **Lost ZESA Tokens in Blackouts:** Users buy electricity while their home is in darkness; cellular internet cuts off before the confirmation SMS arrives, leaving the customer stranded. | **Encrypted Offline Token Vault:** Every token generated is instantaneously written to local device storage (`AsyncStorage`/SQLite), viewable with zero internet connection. |
-| **Double-Charging from Dropped USSD Prompts:** Network timeouts between EcoCash prompts and vendor APIs cause users to get billed twice. | **Two-Stage Reserved Recharge (`MakeReservation`):** Utilizes HOT API V3's native two-stage reservation to lock the transaction before settlement, ensuring strict idempotency. |
-| **Manual Meter Input Errors in the Dark:** Typing 11 or 12 digits on a physical card in low light leads to sending electricity to a stranger's meter. | **Live Meter Verification & 1-Tap Reorder:** Queries `/query/customer/{ProductId}/{AccountNumber}` on keystroke to verify the account holder's name and address before payment. |
-| **Multi-Currency Confusion:** Confusion between USD and ZiG conversion rates. | **Real-Time Dual-Currency Engine:** Instant 1-tap currency toggle (USD ⇄ ZiG) with live rate recalculation. |
+This platform delivers an MVVM-architected, offline-resilient mobile and web system integrating the **HOT Recharge V3 API**:
+1. **Four Regulatory StockAccounts:** Segregated balances across `#1 ZiG`, `#2 ZiG Utility`, `#3 USD`, and `#4 USD Utility` (`GET /account/balance/{AccountTypeId}`).
+2. **30-Minute Bearer + Refresh Token Continuity:** Automated JWT expiry tracking and seamless token renewal via `POST /identity/refresh`.
+3. **Universal & MNO Airtime, Dynamic Bundles, and 16-Digit PINs:** Recommended **ProductID 100** (USD Pinless), **110** (ZiG Pinless), Econet (`101/7/111/16`), NetOne (`102/35` PIN EVD), and Telecel (`103/6`) with dynamic package lookups (`GET /query/stock/{ProductId}`).
+4. **Utilities & Account Payments:** ZETDC Prepaid Electricity (`41` USD / `24` ZiG), **TelOne** Fixed/Broadband/LTE (`30/31/40`), and **Nyaradzo Funeral Services** policy payments (`15`) with live account verification (`GET /query/customer/{ProductId}/{AccountNumber}`) and `NotifyNumber` SMS delivery.
+5. **Transactions, Tokens & PINs Vault:** Local persistence of **20-digit ZESA tokens** and **16-digit recharge PINs**, tracking both **`SUCCESS` and `FAILED`** outcomes with live status re-checks (`GET /query/transaction/{AgentReference}`).
 
 ---
 
-## 3. Product Features & Functional Requirements
+## 2. Functional Requirements
 
-### 3.1 ZESA Electricity Management
-* **FR-1.1 Meter Verification:** The app queries the HOT Recharge customer directory to display the account holder's name and physical address upon typing $\ge 10$ digits.
-* **FR-1.2 Tariff & KWh Breakdown:** Automatically calculates estimated kilowatt-hours (kWh) according to the stepped ZETDC Lifeline tariff.
-* **FR-1.3 Token Presentation:** The 20-digit token is formatted into high-contrast monospace blocks of four (`4921-8832-1094-5531-2849`).
-* **FR-1.4 1-Tap Action Sheet:** Provides single-tap "Copy to Keypad" and "Share via SMS / WhatsApp" to landlords or family members.
+### 2.1 Authentication, Onboarding & Security
+* **FR-1.1 Registration Parity (`hot.co.zw/register`):** Supports Account Type selection (`Individuals`, `Retail`, `Corporates`, `API Users`), Account Name, National ID, Mobile Number, Email, Referred By, 4-digit PIN confirmation, anti-bot verification, and Terms acceptance.
+* **FR-1.2 Strict Credential Validation:** Custom registered accounts strictly enforce their registered PIN (rejecting fallback/default credentials) and hash PINs on the server using PBKDF2-SHA256 (10,000 iterations + random salt).
+* **FR-1.3 Per-Endpoint Rate Limiting & Bot Guard:** Enforces sliding-window IP limits (`register`: 8/min, `login`: 15/min, `recharge`: 45/min, `global`: 120/min) and blocks automated scanner User-Agents.
 
-### 3.2 Airtime & Data Bundles
-* **FR-2.1 Auto-Network Detection:** Dynamically recognizes mobile operator prefixes (`077/078` for Econet, `071` for NetOne, `073` for Telecel) and highlights official carrier color badges.
-* **FR-2.2 Bundle Catalogue:** Real-time retrieval and selection of WhatsApp Daily/Weekly/Monthly, SmartData, and Private WiFi bundles.
-* **FR-2.3 Quick-Amount Chips:** Preset one-tap denomination chips ($1, $2, $5, $10, $20, $50).
+### 2.2 Four StockAccounts & Treasury
+* **FR-2.1 Multi-Wallet Visibility:** Displays live balances and tax/regulatory rules for StockAccounts `1` (`ZiG`), `2` (`ZiG Utility`), `3` (`USD`), and `4` (`USD Utility`).
+* **FR-2.2 Segregated Deduction:** Utility recharges (ZETDC, Nyaradzo) debit Utility StockAccounts (`2` / `4`), while airtime, bundles, PIN vouchers, and TelOne debit standard StockAccounts (`1` / `3`).
 
-### 3.3 Offline Token Vault
-* **FR-3.1 Local Persistence:** Every completed transaction is committed to device storage with timestamp, amount, units, and receipt number.
-* **FR-3.2 Search & Filter:** Instant offline search across target numbers, meter numbers, and customer names.
+### 2.3 Telecoms: Airtime, Bundles & PIN Vouchers
+* **FR-3.1 Universal Pinless (`ProductID 100` & `110`):** Direct pinless airtime top-ups across Zimbabwean networks.
+* **FR-3.2 Carrier Auto-Detection:** Recognizes `077/078` (Econet), `071` (NetOne), and `073` (Telecel).
+* **FR-3.3 Dynamic Stock & PIN Vouchers:** Queries `/query/stock/{ProductId}` to render data bundles (`111`/`16`) and 16-digit scratch-card PIN denominations (`35`).
 
-### 3.4 Multi-Currency In-App Wallet
-* **FR-4.1 Dual Balances:** Independent USD and ZiG balances.
-* **FR-4.2 Top-Up Rails:** Pushes automated payment approval prompts to EcoCash, OneMoney, or InnBucks.
+### 2.4 ZETDC, TelOne & Nyaradzo Payments
+* **FR-4.1 Customer & Meter Verification:** Validates ZETDC 11-digit meters, TelOne landlines/accounts, and Nyaradzo policy numbers prior to payment.
+* **FR-4.2 Stepped Lifeline Tariff Estimator:** Calculates estimated kWh across ZETDC Tier 1/2/3 slabs.
+* **FR-4.3 Two-Stage Reserved Recharge:** Supports `MakeReservation` (`POST /products/recharge`) and settlement/cancellation (`POST /products/recharge/complete`).
+
+### 2.5 Transactions, Tokens & PINs Vault
+* **FR-5.1 Offline Token & PIN Access:** Stores 20-digit ZETDC tokens and 16-digit voucher PINs locally for zero-connectivity access.
+* **FR-5.2 Success & Failure Auditing:** Filters history by `All`, `Tokens & PINs`, `Success`, and `Failed`, with 1-tap `Check Status` querying `/query/transaction/{AgentReference}`.
 
 ---
 
-## 4. Technology Stack Justification
+## 3. Non-Functional & Hardware Benchmarks
 
-* **Frontend:** React Native 0.83 + Expo 55 (TypeScript)
-  * *Why:* Enables a single codebase to deploy natively to Android (`.apk`), iOS (`.ipa`), and Web (`react-native-web`) for instant browser preview during competition judging.
-* **UI Design System:** React Native Paper (Material Design 3)
-  * *Why:* High accessibility, customizable dark/light themes, and smooth micro-interactions.
-* **Backend Gateway:** Node.js / Express 4 + TypeScript + WebSockets
-  * *Why:* High-throughput asynchronous I/O, strict TypeScript contracts, and real-time event broadcasting to mobile clients.
-* **Integration Adapter:** Dual-Driver Architecture (Live Hot Recharge V3 REST Client + Realistic Mock Sandbox Driver)
-  * *Why:* Ensures 100% demo uptime and resilience even if external test sandbox environments experience network latency.
+* **Architecture:** Model-View-ViewModel (**MVVM**) in React Native 0.83 + Expo 55 (TypeScript) backed by an Express + TypeScript API Gateway.
+* **Target Hardware Profile:** Clean Android API 24 (Android 7.0) devices with `<2GB RAM` and slow processors (Hermes bytecode engine, `20/20` `expo-doctor` checks passed).
+* **Automated Quality Gate:** `17/17` passing backend unit tests (`server/src/__tests__/suite.test.ts`) and `0` TypeScript compilation errors across both `server/` and `mobile/`.

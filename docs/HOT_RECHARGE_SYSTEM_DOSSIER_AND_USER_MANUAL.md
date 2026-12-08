@@ -1,134 +1,90 @@
 # HOT Recharge Next-Gen Mobile & API Gateway
-## Executive Project Dossier & Official User Manual
+## Executive Project Dossier & Official User Manual (Round 1 Edition)
 
-**Competition:** Computer Society of Zimbabwe (CSZ) Hackathon 2026  
+**Competition:** Computer Society of Zimbabwe (CSZ) × HOT Recharge App Hackathon  
+**Round 1 Build Window:** 08 December 2026 – 18 January 2027  
 **Theme:** *"YOUR CODE. THE NEXT RECHARGE."*  
 **Lead Architect & Developer:** Brian Lupao  
 **Institution:** Africa University (College of Engineering and Applied Sciences / Dept. of Computer Science & IT)  
-**Live Production Application:** [https://hot-recharge-zimbabwe.vercel.app](https://hot-recharge-zimbabwe.vercel.app)  
+**Live Production Web Preview:** [https://hot-recharge-zimbabwe.vercel.app](https://hot-recharge-zimbabwe.vercel.app)  
+**Execution Status Register:** [`docs/ROUND_1_EXECUTION_REGISTER.md`](./ROUND_1_EXECUTION_REGISTER.md)  
 **Intellectual Property Status:** © 2026 Brian Lupao. Proprietary & Confidential Commercial Submission.  
 
 ---
 
-## 1. Executive Summary & Problem Statement
+## 1. Executive Summary & Architectural Overview
 
-Across Zimbabwe, utility management and mobile recharge services are constrained by two systemic challenges:
-1. **Network Blackouts & Sudden Power Losses:** When electricity cuts occur, local cellular towers frequently lose power or suffer severe bandwidth congestion. Users attempting to purchase ZETDC prepaid electricity tokens are stranded when SMS notifications fail or network timeouts interrupt transactions.
-2. **Double-Debit Risks on Unstable Mobile Money USSD:** Fluctuating EcoCash and OneMoney network latency leads to duplicate debiting when users re-attempt stalled transactions.
+The **HOT Recharge Next-Gen Mobile Application & Gateway** is a tri-platform (Android API 24+, iOS, and Web PWA) fintech and utility platform built on **React Native (Expo 55) with MVVM Architecture** and an **OWASP-hardened Node.js / TypeScript V3 API Gateway**.
 
-The **HOT Recharge Next-Gen Mobile Application & Gateway** addresses these nationwide pain points through an enterprise-grade, tri-platform (Web, Android, iOS) utility system powered by the **HOT Recharge V3 API**, introducing:
-* An **Encrypted Offline Token Vault** for zero-connectivity token retrieval.
-* A **Two-Stage Idempotent Transaction Pipeline** that eliminates duplicate charges.
-* A **Stepped Lifeline Tariff Optimizer** calculating exact kilowatt-hours and real-time account holder validation.
-* A **Multi-Meter Fleet Management System** enabling single-transaction batch payments for landlords, universities, and businesses.
+It implements the official **HOT Recharge V3 OpenAPI specification** (`https://ssl.hot.co.zw/api/v3/`), including:
+* **30-Minute Bearer + Refresh Token Lifecycle** (`POST /identity/login` & `POST /identity/refresh`).
+* **All 4 Regulatory StockAccounts** (`#1 ZiG`, `#2 ZiG Utility`, `#3 USD`, `#4 USD Utility`) segregated for IMTT and 0% VAT compliance.
+* **ProductID 100 (USD Pinless Airtime)**, Econet, NetOne, Telecel, dynamic Data Bundles (`/query/stock/{ProductId}`), and **16-digit PIN Vouchers** (`ProductId: 35`).
+* **ZETDC Prepaid Electricity** (`41` USD / `24` ZiG), **TelOne Fixed/Broadband/LTE** (`30`/`31`/`40`), and **Nyaradzo Funeral Services** (`15`) policy payments.
+* **Offline Tokens, PINs & Transaction Audit Vault** displaying both **`SUCCESS` and `FAILED`** transactions via `GET /query/transaction/{AgentReference}`.
 
 ```mermaid
 graph TD
-    User["End User / Enterprise Admin"] -->|HTTPS / PWA / Native| ClientApp["HOT Recharge Mobile Client<br/>(React Native / Expo 55)"]
-    ClientApp -->|Offline Fallback| Vault["Encrypted Local Token Vault<br/>(Zero-Data Emergency Access)"]
-    ClientApp -->|Encrypted REST & WS| Gateway["Security & Ingress Gateway<br/>(Node.js / Express / OWASP)"]
-    Gateway --> Idempotency["Two-Stage Idempotency Engine<br/>(Cryptographic AgentReference Dedup)"]
-    Idempotency --> HotV3["HOT Recharge V3 Production Adapter<br/>(ZETDC, Econet, NetOne, Telecel)"]
-    Idempotency --> TaxEngine["ZIMRA S.I. 127 Fiscal Engine<br/>(15% VAT & Fiscal Receipts)"]
+    User["End User / Enterprise Admin"] -->|Android API 24+ / iOS / PWA| Views["React Native Screens (Views)"]
+    Views <--> VM["MVVM ViewModels (src/viewmodels/*)"]
+    VM -->|Zero-Data Fallback| Vault["Local Vault (20-Digit Tokens, 16-Digit PINs & Status)"]
+    VM -->|HTTPS REST & WSS| Gateway["Node.js Security & Rate-Limited Gateway"]
+    Gateway --> Refresh["30-Min JWT & /identity/refresh Manager"]
+    Refresh --> HotV3["Official HOT Recharge V3 API (ssl.hot.co.zw/api/v3)"]
+    Gateway --> TaxEngine["ZIMRA S.I. 127 Fiscal 15% VAT Engine"]
 ```
 
 ---
 
-## 2. Core Architectural Innovations
+## 2. Official System User Manual
 
-### Innovation 1: Encrypted Offline Token Vault
-* **Challenge:** Conventional mobile recharge apps deliver 20-digit ZESA tokens via SMS or screen-only modals. If the user closes the app or cellular signal drops before the SMS arrives, the token is lost.
-* **Solution:** Every completed ZESA transaction is automatically committed to an encrypted local database (`@hot_recharge_offline_vault`). Even in airplane mode or during total cellular blackout, the user can open the app and instantly copy their 20-digit token to punch into their physical meter keypad.
+### 2.1 Accessing or Installing the Application
+1. **Instant Web / Mobile PWA:** Open [https://hot-recharge-zimbabwe.vercel.app](https://hot-recharge-zimbabwe.vercel.app) in Chrome or Safari and select **Add to Home Screen**.
+2. **Native Android APK (Android 7.0 / API 24+, `<2GB RAM`):** Built via `eas build -p android --profile preview` inside `mobile/` (`20/20` `expo-doctor` checks passing).
 
-### Innovation 2: Stepped Lifeline Tariff Optimizer & Meter Verification
-* **Challenge:** Users purchasing electricity often don't know how many kWh they are receiving, or enter incorrect meter digits, causing failed purchases.
-* **Solution:** Integrating the HOT Recharge V3 API allows instant meter verification (retrieving holder name and address, e.g., *"Brian Lupao - Stand 448 Fairview"*). The engine applies ZETDC's subsidized Tier 1 Lifeline rate (first 50 kWh @ $0.06/kWh) and seamlessly transitions to Tier 2, displaying exact kilowatt-hour breakdowns before payment.
+### 2.2 Registration (`hot.co.zw/register` Format) & Sign-In
+1. To create a custom account, tap **Sign Out** (top-right) $\rightarrow$ **Sign In** $\rightarrow$ **Create Account**.
+2. Select **Account Type** (`Individuals`, `Retail`, `Corporates`, or `API Users`).
+3. Enter **Account Name**, **National ID** (e.g., `63-2019482-F-42`), **Mobile Number**, **Email Address**, **Referred By**, and a **4-Digit Security PIN** (+ confirmation).
+4. Complete the anti-bot verification check, accept Terms & Conditions, and tap **Create Account**.
+5. **Strict PIN Enforcement:** Custom accounts strictly require their registered PIN; default or mismatched PINs are rejected immediately.
 
-### Innovation 3: Landlord & Multi-Meter Fleet Management
-* **Challenge:** Property managers, universities, and businesses managing 5 to 50 prepaid electricity meters are forced to execute dozens of separate USSD recharges, paying multiple transaction fees.
-* **Solution:** Users group meters by property or tenant, specify individual allocations, and execute a single consolidated EcoCash/OneMoney checkout that dispenses all tokens in parallel.
+### 2.3 Checking All 4 Regulatory StockAccounts
+1. On the **Home Dashboard**, inspect the **4-Wallet Regulatory StockAccounts** banner showing live pills for `ZiG`, `ZiG Utility`, `USD`, and `USD Utility`.
+2. Tap **Stock Wallets** (or the **Wallet** tab) to view full KPI cards detailing each wallet's tax rule (`Standard 15% VAT` vs. `0% VAT / IMTT Utility`) and top up balances.
 
-### Innovation 4: Two-Stage Idempotent Banking Engine
-* **Challenge:** Unstable USSD push prompts cause users to press recharge multiple times, debiting wallets twice.
-* **Solution:** Every order generates a unique SHA-256 `agentReference`. If a retry is received within 15 minutes, the engine checks the atomic ledger and returns the verified cached token without re-querying or double-debiting.
+### 2.4 Airtime (`ProductID 100`), Data Bundles & 16-Digit PIN Vouchers
+1. Tap **Airtime** on the bottom navigation bar to access 4 tabs:
+   * **Product #100:** Universal USD Pinless Airtime (`ProductId: 100`, or `110` in ZiG mode) — recommended first V3 integration.
+   * **By Carrier:** Auto-detects Econet (`077/078`), NetOne (`071`), and Telecel (`073`).
+   * **Data Bundles:** Dynamically loads bundle packages via `/query/stock/111`.
+   * **PIN Vouchers:** Queries `/query/stock/35` and dispenses a **16-digit recharge voucher PIN** + serial number saved directly to the Vault.
 
----
+### 2.5 Recharging ZESA Prepaid Electricity (`ProductId: 41` & `24`)
+1. Tap **ZESA** from the bottom bar or Home grid.
+2. Enter an **11-digit Meter Number** (e.g., `04192837461`) — the app automatically verifies the registered holder and address via `/query/customer`.
+3. Enter the amount in `USD` or `ZiG` to preview estimated kWh under the stepped Lifeline tariff, choose your payment rail, and execute the 5-stage pipeline to receive your formatted **20-digit token** (`XXXX-XXXX-XXXX-XXXX-XXXX`).
 
-## 3. Official System User Manual
+### 2.6 Paying TelOne & Nyaradzo Funeral Policies
+1. From the Home Dashboard, tap **TelOne** or **Nyaradzo**.
+2. **TelOne (`ProductId: 40` USD / `31` ZiG):** Enter landline/account (e.g., `0242700123`), tap **Verify TelOne Account**, select a dynamic broadband/voice/LTE package, confirm `NotifyNumber`, and pay.
+3. **Nyaradzo (`ProductId: 15`):** Switch to **Nyaradzo Funeral Policy**, enter policy number (e.g., `NYR-884920`), tap **Verify Policy Holder**, enter ZiG premium amount and `NotifyNumber`, and submit payment (deducted from `#2 ZiG Utility`).
 
-### 3.1 Accessing the Application
-1. **Web / Mobile Browser:** Open [https://hot-recharge-zimbabwe.vercel.app](https://hot-recharge-zimbabwe.vercel.app).
-2. **Install as Mobile App (PWA):**
-   * **Android Chrome:** Tap `⋮` (Menu) $\rightarrow$ **Add to Home screen**.
-   * **iPhone Safari:** Tap **Share** $\rightarrow$ **Add to Home Screen**.
-   * An app icon is pinned to your phone's home screen, functioning as a standalone native app.
-
-### 3.2 Authentication & Security
-* **Pre-Seeded Executive Preview:** For immediate inspection, the application launches with a pre-seeded executive account holding **$142.50 USD / 2,850.00 ZiG**.
-* **Custom User Registration:**
-  1. Tap **Sign Out** in the top-right corner.
-  2. Tap **Create Account**.
-  3. Enter Full Name, Mobile Number, Email, and a 4-digit Security PIN.
-  4. The account is securely provisioned with an initial demo wallet float ($50.00 USD / 1,000.00 ZiG).
-* **Strict Security Enforcement:** Registered accounts strictly require their exact chosen PIN. Entering default or incorrect PINs is rejected with explicit security alerts.
-
-### 3.3 Recharging ZESA Prepaid Electricity
-1. From the Home Dashboard, tap **ZESA Prepaid** (or the quick action **Buy ZESA Electricity**).
-2. Enter your **11-digit Meter Number** (e.g., `04192837461`).
-3. Tap **Verify Meter**. The system queries the HOT Recharge V3 gateway and validates the account holder (`Brian Lupao, Stand 448 Fairview`).
-4. Enter the purchase amount (e.g., `$20.00 USD`). The **Tariff Optimizer** automatically calculates the kilowatt-hour yield (e.g., `148.5 kWh`).
-5. Select payment method (**In-App Wallet**, **EcoCash**, or **OneMoney**) and tap **Proceed to Pay**.
-6. The 5-stage visual transaction state machine executes:
-   * Allocation $\rightarrow$ USSD Prompt $\rightarrow$ Carrier Confirmation $\rightarrow$ ZETDC Token Generation $\rightarrow$ Vault Persistence.
-7. The 20-digit token (formatted as `XXXX-XXXX-XXXX-XXXX-XXXX`) is displayed with an instant **Copy Token** button and fiscal receipt.
-
-### 3.4 Multi-Carrier Airtime & Data Bundles
-1. Tap **Airtime** from the bottom navigation bar.
-2. Select your mobile network operator: **Econet Wireless**, **NetOne**, or **Telecel**.
-3. Choose product type: **Direct Airtime** or **Data & WhatsApp Bundles**.
-4. Enter target mobile number and amount.
-5. Tap **Recharge Now**. The transaction confirms instantly with direct carrier top-up.
-
-### 3.5 Accessing the Offline Token Vault (No Internet Required)
+### 2.7 Auditing Transactions (Success & Failure) + Viewing Tokens & PINs
 1. Tap **Vault** from the bottom navigation bar.
-2. The vault displays all historically generated ZESA tokens, timestamped with:
-   * 20-digit token code
-   * Meter number & customer name
-   * kWh units dispensed
-   * ZIMRA-compliant receipt number
-3. Even with mobile data and Wi-Fi disabled, the vault is 100% accessible locally.
-
-### 3.6 Multi-Meter Fleet Management
-1. Tap **Fleet** (or **Multi-Meter Fleet** quick action).
-2. Add multiple meters with custom labels (e.g., *"Cottage Meter"*, *"Main House"*, *"Staff Quarters"*).
-3. Tap **Batch Recharge All** to execute a unified checkout across all properties.
+2. Filter records across **All**, **Tokens & PINs**, **Success**, and **Failed**.
+   * *(QA Tip: Recharging a target number ending in `0000` in sandbox mode simulates an upstream carrier rejection so you can verify `FAILED` transaction logging and error reasons.)*
+3. Copy or share any **20-digit ZESA token** or **16-digit PIN voucher** offline, or tap **Check Status** to re-verify any transaction via `/query/transaction/{AgentReference}`.
 
 ---
 
-## 4. Technical Specifications & Compliance
+## 3. Technical Verification Summary
 
-| Domain | Specification | Implementation Standard |
+| Suite / Tool | Command | Verified Result |
 | :--- | :--- | :--- |
-| **Frontend Framework** | React Native (Expo 55 / TypeScript) | Atomic UI Design System, Universal Web/Mobile |
-| **Bundle Footprint** | 1.8 MB (Gzipped) | Sub-second initial load on 2G/3G connections |
-| **API Compliance** | HOT Recharge V3 JSON Specification | Official Products 41, 24, 101, 102, 103, 111 |
-| **Tariff Logic** | ZETDC Stepped Lifeline Schedule | Tier 1 ($0.06/kWh) + Tier 2 ($0.12/kWh) |
-| **Fiscal Compliance** | ZIMRA S.I. 127 Regulations | Automatic 15% VAT & Fiscal Invoice Receipts |
-| **Offline Storage** | Encrypted Client Storage | Store-and-Forward Outbox + Persistent Token Vault |
-| **Security Headers** | OWASP Hardened | HSTS, Frameguard, XSS-Protection, Content-Type-Options |
+| **Backend TypeScript & Unit Tests** | `cd server && npx tsc --noEmit && npm test` | `0` TS errors · **`17/17` tests passed** (5 suites) |
+| **Mobile TypeScript & Web Bundle** | `cd mobile && npx tsc --noEmit && npm run build:web` | `0` TS errors · **`850` modules bundled** |
+| **Expo SDK 55 Native Pre-Flight** | `cd mobile && npx expo-doctor` | **`20/20` checks passed** (`0` issues) |
+| **Production Web Deployment** | `https://hot-recharge-zimbabwe.vercel.app` | Live (`HTTP 200 OK`) |
 
----
-
-## 5. Intellectual Property & Commercial Safeguards
-
-This project represents original proprietary software engineered by Brian Lupao for the Computer Society of Zimbabwe National Hackathon 2026. 
-
-* The application code is maintained in an enterprise-managed private repository.
-* Live functional verification is available on the public deployment: [https://hot-recharge-zimbabwe.vercel.app](https://hot-recharge-zimbabwe.vercel.app).
-* Source code inspection, API walkthroughs, and architectural reviews are conducted in scheduled technical evaluation interviews with authorized CSZ judges and HOT Recharge technical leads.
-
-**Primary Contact:**  
-Brian Lupao  
-Department of Computer Science & Information Technology  
-Africa University, Mutare, Zimbabwe  
-Email: `brianlupao123@gmail.com` | Tel: `+263784529134`
+*(For remaining live-credential, cloud-backend hosting, and physical Android API 24 benchmark tasks before 18 January 2027, see [`docs/ROUND_1_EXECUTION_REGISTER.md`](./ROUND_1_EXECUTION_REGISTER.md).)*

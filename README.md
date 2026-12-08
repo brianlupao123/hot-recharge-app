@@ -3,216 +3,137 @@
 <div align="center">
 
 ![HOT Recharge](https://img.shields.io/badge/HOT_Recharge-V3_API-E51937?style=for-the-badge&logo=fire&logoColor=white)
-![CSZ Hackathon](https://img.shields.io/badge/CSZ_Hackathon-2026_National_Finalist-0A2540?style=for-the-badge&logo=shield&logoColor=white)
-![React Native](https://img.shields.io/badge/React_Native-Expo_55-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![CSZ Hackathon](https://img.shields.io/badge/CSZ_Hackathon-Round_1_Selected-0A2540?style=for-the-badge&logo=shield&logoColor=white)
+![React Native](https://img.shields.io/badge/React_Native-Expo_55_MVVM-61DAFB?style=for-the-badge&logo=react&logoColor=black)
 ![Node.js](https://img.shields.io/badge/Node.js-TypeScript_Enterprise_Gateway-339933?style=for-the-badge&logo=node.js&logoColor=white)
-![Platform](https://img.shields.io/badge/Platform-Android_%7C_iOS_%7C_Web-orange?style=for-the-badge)
+![Platform](https://img.shields.io/badge/Platform-Android_API_24%2B_%7C_iOS_%7C_Web-orange?style=for-the-badge)
 
 **"YOUR CODE. THE NEXT RECHARGE."**  
-*An enterprise-grade, nationwide-scalable, offline-resilient utility & airtime platform built for the Computer Society of Zimbabwe (CSZ) Hackathon 2026 powered by HOT Recharge.*  
+*An enterprise-grade, MVVM-architected, offline-resilient utility & airtime platform built for the Computer Society of Zimbabwe (CSZ) × HOT Recharge App Hackathon (Round 1: 08 Dec 2026 – 18 Jan 2027).*  
 
-**🌐 Live Public Deployment (Vercel Production):** [https://hot-recharge-zimbabwe.vercel.app](https://hot-recharge-zimbabwe.vercel.app)
+**🌐 Live Public Deployment (Vercel Production):** [https://hot-recharge-zimbabwe.vercel.app](https://hot-recharge-zimbabwe.vercel.app)  
+**📋 Round 1 Done vs. Pending Register:** [`docs/ROUND_1_EXECUTION_REGISTER.md`](./docs/ROUND_1_EXECUTION_REGISTER.md)
 
 </div>
 
 ---
 
-## 🏆 Key Architectural Innovations & Production Features
+## 🏆 Round 1 Alignment & Key Architectural Innovations
 
-1. **Official HOT Recharge V3 API Integration:**
-   - Full implementation of `https://ssl.hot.co.zw/api/v3/` specifications:
-   - ZETDC Prepaid Electricity (`ProductId: 41` USD / `ProductId: 24` ZiG)
-   - Econet Wireless Airtime (`ProductId: 101` USD / `ProductId: 7` ZiG)
-   - NetOne Cellular Airtime (`ProductId: 102`)
-   - Telecel Zimbabwe Airtime (`ProductId: 103` USD / `ProductId: 6` ZiG)
-   - Official MNO Data & WhatsApp Bundles (`ProductId: 111`)
+1. **Full HOT Recharge V3 OpenAPI Integration (`https://ssl.hot.co.zw/api/v3/`):**
+   - **30-Minute JWT Refresh Lifecycle:** Authenticates via `POST /identity/login`, decodes JWT `exp`, and automatically rotates expiring tokens via `POST /identity/refresh`.
+   - **4 Regulatory StockAccounts (`GET /account/balance/{AccountTypeId}`):** Segregates `#1 ZiG`, `#2 ZiG Utility (0% VAT/IMTT)`, `#3 USD`, and `#4 USD Utility (0% VAT/IMTT)`.
+   - **ProductID 100 First Integration:** Dedicated tab for Universal USD Pinless Airtime (`ProductId: 100`) and ZiG Pinless (`ProductId: 110`).
+   - **Complete Zimbabwe Telecom & Utility Coverage:**
+     - **ZETDC Prepaid Electricity:** `ProductId: 41` (USD) & `24` (ZiG) with meter verification and stepped Lifeline kWh calculator.
+     - **MNO Airtime & Dynamic Bundles:** Econet (`101`, `7`, `111`, `16`), NetOne (`102`), Telecel (`103`, `6`) via `GET /query/stock/{ProductId}`.
+     - **16-Digit Recharge PIN Vouchers:** NetOne EVD / PIN stock (`ProductId: 35`) dispensing voucher PINs + serial numbers.
+     - **TelOne Fixed & Broadband:** Voice, Fiber/ADSL, and LTE (`ProductId: 30`, `31`, `40` across ZiG & USD).
+     - **Nyaradzo Funeral Services:** Policy verification and premium payments (`ProductId: 15`) with `NotifyNumber` SMS support.
 
-2. **Atomic UI Design System & Component Reuse:**
-   - Reusable UI primitives in `src/components/ui/`: `<Container>`, `<Card>`, `<Button>`, `<Badge>`, `<Input>`, `<Tabs>`, `<PageHeader>`, `<KpiCard>`, and `<DataRow>`.
-   - Domain-driven subcomponent architecture (`src/components/zesa/`, `src/components/airtime/`, `src/components/wallet/`, `src/components/analytics/`, `src/components/fleet/`, `src/components/dashboard/`, `src/components/vault/`).
-   - Externalized style modules (`*.styles.ts`), eliminating monolithic screen files and inline style spaghetti.
+2. **MVVM Architecture & Atomic UI Design System:**
+   - Dedicated ViewModels in `mobile/src/viewmodels/` (`useDashboardViewModel`, `useAirtimeViewModel`, `useUtilitiesViewModel`, `useVaultViewModel`) cleanly decoupling business state from React Native Views.
+   - Reusable UI primitives in `mobile/src/components/ui/`: `<Container>`, `<Card>`, `<Button>`, `<Badge>`, `<Input>`, `<Tabs>`, `<PageHeader>`, `<KpiCard>`, and `<DataRow>`.
 
-3. **Store-and-Forward Outbox Pattern (Nationwide Offline Resiliency):**
-   - Engineered specifically for Zimbabwe's intermittent cellular networks and grid blackouts.
-   - When network drops occur, transactions are securely queued in `@hot_recharge_offline_outbox` while encrypted tokens and receipts are committed to the **Encrypted Offline Token Vault** (`@hot_recharge_offline_vault`).
-   - Once connectivity is restored, the client automatically synchronizes queued records with the API Gateway.
+3. **Transactions, Tokens & PINs Vault (`SUCCESS` & `FAILED` Auditing):**
+   - Persists both **20-digit ZETDC electricity tokens** and **16-digit recharge PINs** locally in `@hot_recharge_offline_vault` for zero-data blackout access.
+   - Records and filters both **`SUCCESS`** and **`FAILED`** transactions and supports live status re-verification via `GET /query/transaction/{AgentReference}`.
+   - Store-and-forward outbox (`@hot_recharge_offline_outbox`) queues offline requests until connectivity resumes.
 
-4. **Zero-Corruption Atomic File Persistence & Ledger Engine:**
-   - Database operations in `server/src/services/database.ts` write to a temporary file before performing an atomic operating-system rename (`saveDirect`).
-   - Eliminates database corruption risks during abrupt container shutdowns or power outages.
-   - In-memory concurrency locks prevent balance double-spending and ledger race conditions.
+4. **Two-Stage Idempotent Reservation & Atomic Ledger:**
+   - Implements `MakeReservation` on `POST /products/recharge` and finalization/cancellation on `POST /products/recharge/complete`.
+   - Atomic tempfile-write-and-rename persistence (`server/src/services/database.ts`) prevents JSON ledger corruption on abrupt power loss.
 
-5. **Two-Stage Idempotent Reservation & Double-Billing Prevention:**
-   - Implements native HOT Recharge V3 `MakeReservation` and `Complete Reserved Recharge` protocols.
-   - Every transaction accepts a deterministic `agentReference`. If a network retry occurs, the API Gateway detects the duplicate and returns the existing fulfilled transaction without re-debiting.
+5. **Registration Aligned with `hot.co.zw/register` & Per-Endpoint Rate Limiting:**
+   - Onboarding supports Account Types (`Individuals`, `Retail`, `Corporates`, `API Users`), Account Name, National ID, Mobile, Email, Referred By, strict PIN enforcement, anti-bot verification, and Terms acceptance.
+   - Sliding-window per-endpoint rate limiters (`register`: 8/min, `login`: 15/min, `recharge`: 45/min, `global`: 120/min), scanner bot rejection, OWASP headers, and PBKDF2-SHA256 PIN hashing.
 
-6. **OWASP Hardened Security & Rate Limiting:**
-   - Security headers enforced: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `X-XSS-Protection: 1; mode=block`, and HSTS.
-   - IP-based sliding-window rate limiting (120 requests/minute per client IP) prevents brute-force credential stuffing and API exhaustion.
-   - PBKDF2 with SHA-256 (10,000 iterations) and per-user unique salt PIN cryptography.
-   - Stateless HMAC-SHA256 session tokens with 30-day expiries.
-
-7. **ZIMRA S.I. 127 Fiscal Tax Compliance Engine:**
-   - Automated 15% VAT calculation and breakdown across USD and Zimbabwe Gold (ZiG).
-   - Generates formal fiscal tax invoices with 1-tap clipboard copying, WhatsApp/SMS sharing, and printing support.
-
-8. **ORAC Multi-Property Meter Fleet Manager:**
-   - Commercial property management console for landlords, estates, and organizations.
-   - Consolidates distributed meters with live kWh balance indicators into a 1-tap batch settlement cart.
-
-9. **Merchant & Reseller Agent Point-of-Sale (POS):**
-   - Commercial walk-in voucher dispenser with live till float tracking and tiered automated commission crediting (2.5% airtime, 1.5% electricity, 2.0% broadband).
-
-10. **Application-Wide React Error Boundary:**
-    - Root `<ErrorBoundary>` prevents unhandled runtime exceptions from crashing the mobile or web application, displaying an isolated recovery UI while safeguarding the offline vault.
-
----
-
-## 🧭 System Architecture Diagram
-
-```
-                                  HOT RECHARGE ENTERPRISE ARCHITECTURE
- ┌────────────────────────────────────────────────────────────────────────────────────────┐
- │                              MULTI-PLATFORM CLIENT RUNTIMES                            │
- │   ┌──────────────────────────┐   ┌──────────────────────────┐   ┌──────────────────┐   │
- │   │  Android (.apk / AAB)    │   │   iOS (IPA / TestFlight) │   │ Live Web Preview │   │
- │   │  (React Native + Expo)   │   │  (React Native + Expo)   │   │ (Vercel Prod)    │   │
- │   └─────────────┬────────────┘   └─────────────┬────────────┘   └────────┬─────────┘   │
- └─────────────────┼──────────────────────────────┼─────────────────────────┼─────────────┘
-                   │                              │                         │
-                   ▼                              ▼                         ▼
- ┌────────────────────────────────────────────────────────────────────────────────────────┐
- │                           OFFLINE-FIRST CLIENT RESILIENCE LAYER                        │
- │  • Store-and-Forward Outbox Queue (@hot_recharge_offline_outbox)                       │
- │  • Encrypted Local Token Vault (HMAC-verified 20-digit ZESA tokens & receipts)         │
- │  • Root <ErrorBoundary> (zero white-screen crashes)                                    │
- │  • Atomic Design System: <Container>, <Card>, <Button>, <PageHeader>, <KpiCard>        │
- └────────────────────────────────────────┬───────────────────────────────────────────────┘
-                                          │ HTTPS / WSS
-                                          ▼
- ┌────────────────────────────────────────────────────────────────────────────────────────┐
- │                           CORE BACKEND & SECURITY GATEWAY                              │
- │  ┌───────────────────────┐  ┌────────────────────────┐  ┌───────────────────────────┐  │
- │  │ OWASP Security & HSTS │  │ Sliding-Window Limiter │  │ Idempotency Engine        │  │
- │  │ (PBKDF2, HMAC Auth)   │  │ (120 req/min per IP)   │  │ (AgentReference Dedup)    │  │
- │  └───────────┬───────────┘  └───────────┬────────────┘  └─────────────┬─────────────┘  │
- └──────────────┼──────────────────────────┼─────────────────────────────┼────────────────┘
-                │                          │                             │
-                ▼                          ▼                             ▼
- ┌────────────────────────────────────────────────────────────────────────────────────────┐
- │                          HOT RECHARGE V3 ADAPTER & LEDGER ENGINE                       │
- │  • Atomic Tempfile Write + Rename Engine (hot_recharge_ledger.json)                    │
- │  • Production Driver: Direct integration with HOT Recharge V3 REST API                 │
- │  • Multi-Currency Treasury: USD and Zimbabwe Gold (ZiG) instant settlement             │
- │  • Automated ZIMRA S.I. 127 15% VAT calculation and fiscal audit trail                 │
- └────────────────────────────────────────────────────────────────────────────────────────┘
-```
+6. **Value-Added Enterprise Modules:**
+   - **Multi-Meter Fleet Manager** for 1-tap batch landlord/campus ZESA recharges.
+   - **ZIMRA S.I. 127 Fiscal Invoice Engine** (15% VAT breakdown & cryptographic verification QR).
+   - **Android API 24 (`<2GB RAM`) Readiness:** Passes **`20/20` `expo-doctor` checks** with Hermes bytecode execution and lean permissions.
 
 ---
 
 ## 🛠️ Quickstart & Local Setup
 
 ### Prerequisites
-* [Node.js](https://nodejs.org/) v18+ installed on your machine.
-* PowerShell (Windows) or Terminal (macOS/Linux).
+* [Node.js](https://nodejs.org/) v18+
+* PowerShell (Windows) or Terminal (macOS/Linux)
 
-### Method 1: Automated Windows PowerShell Bootstrap (Recommended)
-Open PowerShell, navigate to this project, and run:
+### 1. Start the API Gateway Server
 ```powershell
-.\start.ps1
-```
-*This script automatically verifies Node.js, installs server and mobile dependencies, launches the backend on `http://localhost:5000`, and opens the interactive mobile/web preview on `http://localhost:8081`!*
-
-### Method 2: Manual Step-by-Step
-
-#### 1. Start the API Gateway Server
-```bash
 cd server
 npm install
+# Optional: copy .env.example to .env and set HOT_RECHARGE_ACCESS_CODE & HOT_RECHARGE_PASSWORD
 npm run dev
 ```
-*Server runs at `http://localhost:5000`.*
-*Health check: `http://localhost:5000/api/health`.*
-*Live test suite: `npm test`.*
+* Server runs at `http://localhost:5000` (`GET /api/health`)
+* Run automated test suite (**17/17 passing tests**):
+```powershell
+npm test
+```
 
-#### 2. Start the Mobile Client (Expo 55)
-```bash
+### 2. Start or Build the Mobile Client (Expo 55)
+```powershell
 cd mobile
 npm install
 npm run web
 ```
-*Interactive mobile web application launches in your default browser at `http://localhost:8081`.*
+* Pre-flight health check (`20/20` checks): `npx expo-doctor`
+* Build installable Android `.apk` (Android 7.0 / API 24+):
+```powershell
+eas login
+eas build -p android --profile preview
+```
 
 ---
 
 ## 📂 Repository Directory Layout
 
-```
+```text
 hot-recharge-app/
 ├── mobile/                      # Cross-Platform React Native (Expo 55) App
+│   ├── assets/                  # Branded icon.png, adaptive-icon.png, favicon.png
 │   ├── src/
-│   │   ├── components/
-│   │   │   ├── ui/              # Atomic UI Primitives (Button, Card, Badge, Input, Tabs,
-│   │   │   │                    # Container, PageHeader, KpiCard, DataRow)
-│   │   │   ├── landing/         # Modular landing components (Navbar, Hero, Grid, Stepper, Footer)
-│   │   │   ├── zesa/            # MeterVerificationCard, TariffOptimizerCard, PaymentRailSelector,
-│   │   │   │                    # TokenSuccessModal, zesa.styles.ts
-│   │   │   ├── airtime/         # CarrierInputCard, AirtimeAmountCard, BundlePackageList, airtime.styles.ts
-│   │   │   ├── wallet/          # WalletBalanceGrid, DepositFormCard, AccountProfileCard, wallet.styles.ts
-│   │   │   ├── analytics/       # CategoryBreakdownCard, FiscalInvoiceCard, analytics.styles.ts
-│   │   │   ├── fleet/           # MeterFleetItem.tsx
-│   │   │   ├── dashboard/       # DashboardHeader, WalletBalanceBanner, ServiceGrid, EnterpriseSystemsGrid
-│   │   │   ├── vault/           # VaultTokenCard.tsx
-│   │   │   └── ErrorBoundary.tsx# Production React Error Boundary
-│   │   ├── context/             # AuthContext.tsx, WalletContext.tsx (Global State)
-│   │   ├── hooks/               # useResponsive.ts (Breakpoint management)
-│   │   ├── navigation/          # AppNavigator.tsx (Stack & Bottom Tabs)
-│   │   ├── screens/             # Concise coordinators (Dashboard, ZESA, Airtime, Vault,
-│   │   │                        # Wallet, Fleet, Analytics, Agent, Landing, Login)
-│   │   ├── services/            # api.ts (Outbox Queue, Bearer Auth, Offline Vault), auth.ts
-│   │   ├── theme/               # tokens.ts (Semantic Token Dictionary), theme.ts
+│   │   ├── components/          # Atomic UI primitives & domain subcomponents
+│   │   ├── context/             # AuthContext.tsx, WalletContext.tsx (4 StockAccounts)
+│   │   ├── hooks/               # useResponsive.ts
+│   │   ├── navigation/          # AppNavigator.tsx (Bottom Tabs + Stack incl. Utilities)
+│   │   ├── screens/             # Dashboard, Zesa, Airtime, Utilities (TelOne/Nyaradzo),
+│   │   │                        # Vault, Wallet, MeterFleet, Analytics, Agent, Login, Landing
+│   │   ├── viewmodels/          # MVVM ViewModels (Dashboard, Airtime, Utilities, Vault)
+│   │   ├── services/            # api.ts (V3 client, 4 StockAccounts, Outbox, Vault), auth.ts
+│   │   ├── theme/               # tokens.ts, theme.ts
 │   │   └── types/               # TypeScript domain interfaces
-│   ├── app.json                 # Expo native application configuration
+│   ├── app.json                 # Expo SDK 55 native configuration
+│   ├── eas.json                 # EAS Build profiles (APK preview & AAB production)
 │   └── package.json
 │
-├── server/                      # Enterprise API Gateway & HOT Recharge V3 Simulator
+├── server/                      # Enterprise API Gateway & HOT Recharge V3 Adapter
 │   ├── src/
-│   │   ├── adapters/            # HotRechargeV3Adapter (Live REST + Sandbox Mock)
-│   │   ├── routes/              # /api/v3/ (products, customer, recharge, reserve), /api/auth/
-│   │   ├── services/            # database.ts (Atomic Write, Mutex, PBKDF2), mockData.ts
-│   │   ├── types/               # TypeScript interfaces matching official HOT V3 specs
-│   │   ├── __tests__/           # Jest & Node test suite (11/11 passing tests)
-│   │   └── server.ts            # Express app with WebSockets, OWASP headers, Rate Limiting
-│   ├── data/                    # hot_recharge_ledger.json (Persistent JSON database)
-│   ├── Dockerfile
+│   │   ├── adapters/            # hotRechargeV3.ts (30-min Refresh, Stock, Products, Recharge)
+│   │   ├── routes/              # api.ts (/api/v3/*), auth.ts (/api/auth/*), webhooks.ts
+│   │   ├── services/            # database.ts, mockData.ts, zimraFiscal.ts
+│   │   ├── db/                  # postgres.ts & schema.sql (optional PG adapter)
+│   │   ├── types/               # V3 OpenAPI TypeScript contracts
+│   │   ├── __tests__/           # suite.test.ts (17/17 passing tests across 5 suites)
+│   │   └── server.ts            # Express + WebSockets + Per-Endpoint Rate Limiters
 │   └── package.json
 │
-├── docs/                        # Complete Competition Deliverables Suite
-│   ├── PRD_AND_SPECIFICATION.md # Full Product Requirement Document
-│   ├── ARCHITECTURE.md          # Architecture diagrams & sequence flows
-│   └── ENTRY_GUIDE_ALIGNMENT.md # CSZ Hackathon rubric mapping & pitch script
-│
-├── docker-compose.yml           # Container orchestration
-├── start.ps1                    # One-click Windows PowerShell bootstrap script
-└── README.md                    # This master overview
+└── docs/                        # Complete Competition Documentation & Specs
+    ├── ROUND_1_EXECUTION_REGISTER.md               # Done vs. Not Yet Done master ledger
+    ├── HOT_RECHARGE_SYSTEM_DOSSIER_AND_USER_MANUAL.md # Executive dossier & user manual
+    ├── ARCHITECTURE.md                             # MVVM, 30-min JWT refresh & V3 flows
+    ├── PRD_AND_SPECIFICATION.md                    # Product requirements specification
+    ├── ENTRY_GUIDE_ALIGNMENT.md                    # Round 1 judging criteria matrix
+    └── api-specs/                                  # Official HOT API V3 OpenAPI markdown specs
 ```
-
----
-
-## 🧪 Testing & Verification
-
-Run the automated backend test suite:
-```bash
-cd server
-npm test
-```
-*Verifies stepped Lifeline tariffs, 20-digit token formatting, carrier prefix routing, two-stage idempotent reservation, and PBKDF2 user authentication.*
 
 ---
 
 <div align="center">
 <b>Authored by Brian Lupao (Africa University)</b><br>
 <i>Department of Computer Science & IT • College of Engineering & Applied Sciences</i><br>
-<i>Submitted for the Computer Society of Zimbabwe (CSZ) Hackathon 2026</i><br>
 <b>"YOUR CODE. THE NEXT RECHARGE."</b>
 </div>
