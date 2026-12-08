@@ -18,7 +18,10 @@ build/
 *.tmp
 *.log
 
-# Environment variables
+# Environment variables (NEVER commit server/.env secrets)
+server/.env
+.env
+!mobile/.env
 .env.local
 .env.*.local
 

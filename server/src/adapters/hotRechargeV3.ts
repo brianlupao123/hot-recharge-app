@@ -47,7 +47,8 @@ function normalizeProduct(raw: any): Product {
       : 'ZiG';
   const networkRaw = String(meta.Network || '').toLowerCase();
   let network: Product['network'] = 'Universal';
-  if (networkRaw.includes('econet')) network = 'Econet';
+  if (networkRaw.includes('allnetworks')) network = 'Universal';
+  else if (networkRaw.includes('econet')) network = 'Econet';
   else if (networkRaw.includes('netone')) network = 'NetOne';
   else if (networkRaw.includes('telecel')) network = 'Telecel';
   else if (networkRaw.includes('zesa') || networkRaw.includes('zetdc')) network = 'ZETDC';
@@ -92,9 +93,13 @@ export class HotRechargeV3Adapter {
   private httpClient: AxiosInstance;
 
   constructor() {
-    this.baseUrl = (process.env.HOT_RECHARGE_BASE_URL || 'https://ssl.hot.co.zw/api/v3/').replace(/\/?$/, '/');
-    this.accessCode = process.env.HOT_RECHARGE_ACCESS_CODE;
-    this.password = process.env.HOT_RECHARGE_PASSWORD;
+    this.baseUrl = (
+      process.env.HOT_RECHARGE_BASE_URL ||
+      process.env.HOT_API_BASE_URL ||
+      'https://ssl.hot.co.zw/api/v3/'
+    ).replace(/\/?$/, '/');
+    this.accessCode = process.env.HOT_RECHARGE_ACCESS_CODE || process.env.HOT_API_EMAIL;
+    this.password = process.env.HOT_RECHARGE_PASSWORD || process.env.HOT_API_PASSWORD;
     this.apiToken = process.env.HOT_RECHARGE_API_TOKEN;
 
     // Default to high-resilience sandbox mode unless live credentials are configured
@@ -269,19 +274,20 @@ export class HotRechargeV3Adapter {
   }
 
   /**
-   * Fetches dynamic available products catalog via GET /products
+   * Fetches dynamic available products catalog via GET /products/{ProductId} (0 = all products)
    */
   public async getProducts(productId?: number): Promise<Product[]> {
     if (!this.isMockMode) {
       try {
-        const query = productId ? `?ProductId=${productId}` : '';
+        const path = `products/${productId ?? 0}`;
         const response = await this.withBearerRetry((token) =>
-          this.httpClient.get(`products${query}`, {
+          this.httpClient.get(path, {
             headers: token ? { Authorization: `Bearer ${token}` } : undefined
           })
         );
         if (response.data?.products && Array.isArray(response.data.products) && response.data.products.length > 0) {
-          return response.data.products.map(normalizeProduct);
+          const normalized = response.data.products.map(normalizeProduct);
+          return productId ? normalized.filter((p: Product) => p.productId === productId) : normalized;
         }
       } catch {
         console.warn('[HotRechargeAdapter] Failed live products fetch, falling back to cached V3 catalog.');

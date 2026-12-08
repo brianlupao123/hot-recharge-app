@@ -54,7 +54,7 @@ export function useUtilitiesViewModel(initialProvider?: UtilityProvider) {
     }
     setVerifying(true);
     try {
-      const productId = provider === 'NYARADZO' ? 15 : currency === 'USD' ? 40 : 31;
+      const productId = provider === 'NYARADZO' ? (currency === 'USD' ? 42 : 15) : currency === 'USD' ? 40 : 31;
       const res = await ApiService.verifyCustomer(productId, accountNumber);
       setCustomerInfo(res);
     } finally {
@@ -70,8 +70,8 @@ export function useUtilitiesViewModel(initialProvider?: UtilityProvider) {
     }
 
     const isNyaradzo = provider === 'NYARADZO';
-    const productId = isNyaradzo ? 15 : currency === 'USD' ? 40 : 31;
-    const payCurrency = isNyaradzo ? 'ZiG' : currency;
+    const productId = isNyaradzo ? (currency === 'USD' ? 42 : 15) : currency === 'USD' ? 40 : 31;
+    const payCurrency = currency;
 
     setLoading(true);
     try {

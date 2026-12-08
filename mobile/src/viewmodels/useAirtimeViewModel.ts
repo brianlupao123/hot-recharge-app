@@ -53,9 +53,9 @@ export function useAirtimeViewModel(initialPhone?: string, initialTab?: string) 
   const getCarrier = (num: string): CarrierInfo => {
     if (mode === 'universal_100') {
       return {
-        name: `Universal Pinless (${currency === 'USD' ? 'Product 100' : 'Product 110'})`,
+        name: `Universal Pinless (${currency === 'USD' ? 'Product 100' : 'Product 200'})`,
         color: Tokens.colors.hotGold,
-        productId: currency === 'USD' ? 100 : 110,
+        productId: currency === 'USD' ? 100 : 200,
         code: 'UNIVERSAL'
       };
     }
