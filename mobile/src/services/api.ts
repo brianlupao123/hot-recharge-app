@@ -21,18 +21,32 @@ api.interceptors.request.use(async (config) => {
 
 export interface StoredToken {
   id: string;
-  type: 'ZESA' | 'AIRTIME' | 'BUNDLE';
+  agentReference?: string;
+  type: 'ZESA' | 'AIRTIME' | 'BUNDLE' | 'PIN' | 'TELONE' | 'NYARADZO';
   target: string;
   customerName?: string;
   amount: number;
   currency: 'USD' | 'ZiG';
   token?: string;
+  pin?: string;
+  pinSerial?: string;
   kwh?: number;
   receiptNumber: string;
+  status?: 'SUCCESS' | 'FAILED' | 'RESERVED' | 'PENDING';
+  message?: string;
   timestamp: string;
   vatAmount?: number;
   meterSerial?: string;
   syncStatus?: 'SYNCED' | 'QUEUED_OFFLINE';
+}
+
+export interface StockAccountItem {
+  accountTypeId: number;
+  name: string;
+  balance: number;
+  currency: 'USD' | 'ZiG';
+  isUtility: boolean;
+  taxRule: string;
 }
 
 export interface QueuedTransaction {
@@ -80,16 +94,105 @@ export interface AnalyticsSummary {
 const VAULT_STORAGE_KEY = '@hot_recharge_offline_vault';
 const METERS_STORAGE_KEY = '@hot_recharge_saved_meters';
 const OUTBOX_STORAGE_KEY = '@hot_recharge_offline_outbox';
+const STOCK_ACCOUNTS_KEY = '@hot_recharge_stock_accounts';
+
+const DEFAULT_STOCK_ACCOUNTS: StockAccountItem[] = [
+  { accountTypeId: 1, name: 'ZiG', balance: 2850.00, currency: 'ZiG', isUtility: false, taxRule: 'Standard 15% VAT / Airtime & Bundles' },
+  { accountTypeId: 2, name: 'ZiG Utility', balance: 18500.00, currency: 'ZiG', isUtility: true, taxRule: '0% VAT / IMTT Utility (ZETDC, Nyaradzo)' },
+  { accountTypeId: 3, name: 'USD', balance: 142.50, currency: 'USD', isUtility: false, taxRule: 'Standard 15% VAT / Airtime, Bundles & TelOne' },
+  { accountTypeId: 4, name: 'USD Utility', balance: 95.00, currency: 'USD', isUtility: true, taxRule: '0% VAT / IMTT Utility (ZETDC USD)' }
+];
+
+const FALLBACK_PRODUCTS = [
+  { productId: 100, name: 'Airtime USD (Universal Pinless)', accountTypeId: 3, category: 'Airtime', currency: 'USD', network: 'Universal', minimumRecharge: 0.1, maxRecharge: 300, targetType: 'Mobile Number', targetInfo: 'Recommended first V3 pinless product' },
+  { productId: 110, name: 'Airtime ZiG (Universal Pinless)', accountTypeId: 1, category: 'Airtime', currency: 'ZiG', network: 'Universal', minimumRecharge: 0.1, maxRecharge: 200000, targetType: 'Mobile Number', targetInfo: 'Universal ZiG pinless airtime' },
+  { productId: 101, name: 'Econet USD Airtime', accountTypeId: 3, category: 'Airtime', currency: 'USD', network: 'Econet', minimumRecharge: 0.1, maxRecharge: 300, targetType: 'Econet Mobile Number', targetInfo: '077 / 078 subscriber' },
+  { productId: 102, name: 'NetOne USD Airtime', accountTypeId: 3, category: 'Airtime', currency: 'USD', network: 'NetOne', minimumRecharge: 0.5, maxRecharge: 300, targetType: 'NetOne Mobile Number', targetInfo: '071 subscriber' },
+  { productId: 35, name: 'NetOne USD PIN / EVD Voucher', accountTypeId: 3, category: 'PIN Voucher', currency: 'USD', network: 'NetOne', minimumRecharge: 0.5, maxRecharge: 300, targetType: 'NetOne Mobile Number', targetInfo: 'Dispenses 16-digit voucher PIN', requiredOptions: [{ name: 'ProductCode', parameterType: 'string', description: 'PIN denomination code' }] },
+  { productId: 103, name: 'Telecel USD Airtime', accountTypeId: 3, category: 'Airtime', currency: 'USD', network: 'Telecel', minimumRecharge: 0.1, maxRecharge: 300, targetType: 'Telecel Mobile Number', targetInfo: '073 subscriber' },
+  { productId: 111, name: 'Econet USD Data&Bundles', accountTypeId: 3, category: 'Data & Bundles', currency: 'USD', network: 'Econet', minimumRecharge: 0.5, maxRecharge: 100, targetType: 'Econet Mobile Number', targetInfo: 'Dynamic bundle catalog', requiredOptions: [{ name: 'ProductCode', parameterType: 'string', description: 'Bundle code' }] },
+  { productId: 41, name: 'ZETDC USD', accountTypeId: 4, category: 'Electricity', currency: 'USD', network: 'ZETDC', minimumRecharge: 5, maxRecharge: 10000, targetType: 'ZESA Meter Number', targetInfo: '11-digit meter number', requiredOptions: [{ name: 'NotifyNumber', parameterType: 'string', description: 'SMS notification phone' }] },
+  { productId: 24, name: 'ZETDC (ZiG)', accountTypeId: 2, category: 'Electricity', currency: 'ZiG', network: 'ZETDC', minimumRecharge: 50, maxRecharge: 10000000, targetType: 'ZESA Meter Number', targetInfo: '11-digit meter number', requiredOptions: [{ name: 'NotifyNumber', parameterType: 'string', description: 'SMS notification phone' }] },
+  { productId: 40, name: 'TelOne USD (Broadband / Voice / LTE)', accountTypeId: 3, category: 'Broadband', currency: 'USD', network: 'TelOne', minimumRecharge: 5, maxRecharge: 500, targetType: 'TelOne Account / Landline', targetInfo: 'Landline or TelOne account (e.g. 0242700123)', requiredOptions: [{ name: 'ProductCode', parameterType: 'int', description: 'TelOne bundle code' }] },
+  { productId: 31, name: 'TelOne Broadband (ZiG)', accountTypeId: 1, category: 'Broadband', currency: 'ZiG', network: 'TelOne', minimumRecharge: 10, maxRecharge: 200000, targetType: 'TelOne Account / Landline', targetInfo: 'TelOne ZiG broadband account', requiredOptions: [{ name: 'ProductCode', parameterType: 'int', description: 'TelOne bundle code' }, { name: 'NotifyNumber', parameterType: 'string', description: 'Notification number' }] },
+  { productId: 15, name: 'Nyaradzo Funeral Policy', accountTypeId: 2, category: 'Insurance', currency: 'ZiG', network: 'Nyaradzo', minimumRecharge: 10, maxRecharge: 10000000, targetType: 'Nyaradzo Policy Number', targetInfo: 'Policy number (e.g. NYR-884920)', requiredOptions: [{ name: 'NotifyNumber', parameterType: 'string', description: 'Notification number' }] }
+];
+
+const FALLBACK_STOCK_BY_PRODUCT: Record<number, any[]> = {
+  111: [
+    { productId: 111, productCode: 'W01', name: 'WhatsApp Daily 100MB', description: '24 Hours Unlimited Chat', amount: 0.5, currency: 'USD', walletTypeId: 3 },
+    { productId: 111, productCode: 'W07', name: 'WhatsApp Weekly 500MB', description: '7 Days Social Pack', amount: 1.5, currency: 'USD', walletTypeId: 3 },
+    { productId: 111, productCode: 'W30', name: 'WhatsApp Monthly 1.5GB', description: '30 Days Social Pack', amount: 3.5, currency: 'USD', walletTypeId: 3 },
+    { productId: 111, productCode: 'D01', name: 'SmartData Daily 1.25GB', description: '24 Hours High-Speed LTE', amount: 2.0, currency: 'USD', walletTypeId: 3 },
+    { productId: 111, productCode: 'D07', name: 'SmartData Weekly 5GB', description: '7 Days All-Network Data', amount: 7.0, currency: 'USD', walletTypeId: 3 },
+    { productId: 111, productCode: 'D30', name: 'SmartData Monthly 25GB', description: '30 Days Home/Office Data', amount: 25.0, currency: 'USD', walletTypeId: 3 }
+  ],
+  35: [
+    { productId: 35, productCode: 'NET-PIN-1', name: 'NetOne $1 USD PIN Voucher', description: '16-digit scratch-card PIN', amount: 1.0, currency: 'USD', walletTypeId: 3 },
+    { productId: 35, productCode: 'NET-PIN-2', name: 'NetOne $2 USD PIN Voucher', description: '16-digit scratch-card PIN', amount: 2.0, currency: 'USD', walletTypeId: 3 },
+    { productId: 35, productCode: 'NET-PIN-5', name: 'NetOne $5 USD PIN Voucher', description: '16-digit scratch-card PIN', amount: 5.0, currency: 'USD', walletTypeId: 3 }
+  ],
+  40: [
+    { productId: 40, productCode: '101', name: 'TelOne Home Basic 50GB', description: 'Monthly ADSL/Fiber Home Package', amount: 15.0, currency: 'USD', walletTypeId: 3 },
+    { productId: 40, productCode: '102', name: 'TelOne Home Boost 120GB', description: 'Monthly 120GB Broadband Pack', amount: 30.0, currency: 'USD', walletTypeId: 3 },
+    { productId: 40, productCode: '103', name: 'TelOne Blaze LTE 60GB', description: 'Wireless 4G LTE Data Bundle', amount: 25.0, currency: 'USD', walletTypeId: 3 }
+  ],
+  31: [
+    { productId: 31, productCode: '201', name: 'TelOne ZiG Home 40GB', description: 'ZiG Monthly Broadband Bundle', amount: 450.0, currency: 'ZiG', walletTypeId: 1 },
+    { productId: 31, productCode: '202', name: 'TelOne ZiG Fiber 100GB', description: 'ZiG High-Speed Fiber Bundle', amount: 950.0, currency: 'ZiG', walletTypeId: 1 }
+  ]
+};
 
 export const ApiService = {
-  // Products
+  // 4 Regulatory StockAccounts (ZiG, ZiG Utility, USD, USD Utility)
+  async getStockAccounts(): Promise<StockAccountItem[]> {
+    try {
+      const res = await api.get('/account/balance');
+      if (res.data?.accounts && Array.isArray(res.data.accounts)) {
+        await AsyncStorage.setItem(STOCK_ACCOUNTS_KEY, JSON.stringify(res.data.accounts));
+        return res.data.accounts;
+      }
+    } catch {}
+    try {
+      const cached = await AsyncStorage.getItem(STOCK_ACCOUNTS_KEY);
+      if (cached) return JSON.parse(cached);
+    } catch {}
+    return DEFAULT_STOCK_ACCOUNTS;
+  },
+
+  async updateLocalStockAccount(accountTypeId: number, delta: number): Promise<StockAccountItem[]> {
+    const accounts = await this.getStockAccounts();
+    const updated = accounts.map((acc) =>
+      acc.accountTypeId === accountTypeId
+        ? { ...acc, balance: Math.max(0, Math.round((acc.balance + delta) * 100) / 100) }
+        : acc
+    );
+    try {
+      await AsyncStorage.setItem(STOCK_ACCOUNTS_KEY, JSON.stringify(updated));
+    } catch {}
+    return updated;
+  },
+
+  // Dynamic Products Catalog
   async getProducts() {
     try {
       const res = await api.get('/products');
-      return res.data.products;
-    } catch {
-      return [];
-    }
+      if (res.data?.products && res.data.products.length > 0) {
+        return res.data.products;
+      }
+    } catch {}
+    return FALLBACK_PRODUCTS;
+  },
+
+  // Dynamic Stock / Bundles via /query/stock/{ProductId}
+  async getProductStock(productId: number) {
+    try {
+      const res = await api.get(`/stock/${productId}`);
+      if (res.data?.stock && Array.isArray(res.data.stock)) {
+        return res.data.stock;
+      }
+    } catch {}
+    return FALLBACK_STOCK_BY_PRODUCT[productId] || [];
   },
 
   // Bundles
@@ -109,18 +212,41 @@ export const ApiService = {
     }
   },
 
-  // Verify Meter / Account
+  // Verify Meter / TelOne / Nyaradzo / Subscriber Account
   async verifyCustomer(productId: number, accountNumber: string) {
     try {
       const res = await api.get(`/customer/${productId}/${accountNumber}`);
       return res.data.customer;
     } catch {
+      const clean = accountNumber.trim();
+      if (productId === 15) {
+        return {
+          productId,
+          accountNumber: clean,
+          customerName: clean === 'NYR-884920' ? 'Lupao Family Assurance Plan' : `Policy Holder (${clean})`,
+          address: 'Nyaradzo Sahwira Care Policy - Active',
+          balance: 250.0,
+          currency: 'ZiG',
+          isValid: clean.length >= 5
+        };
+      }
+      if ([30, 31, 32, 33, 40].includes(productId)) {
+        return {
+          productId,
+          accountNumber: clean,
+          customerName: clean === '0242700123' ? 'Brian Lupao (TelOne Home)' : `TelOne Subscriber (${clean})`,
+          address: 'TelOne Fixed / Broadband Exchange',
+          balance: 15.0,
+          currency: 'USD',
+          isValid: clean.length >= 6
+        };
+      }
       return {
         productId,
-        accountNumber,
-        customerName: `Customer #${accountNumber.slice(-4)}`,
+        accountNumber: clean,
+        customerName: clean === '04192837461' ? 'Brian Lupao' : `Customer #${clean.slice(-4)}`,
         address: 'Stand 448 Fairview, Mutare',
-        isValid: true
+        isValid: clean.length >= 8
       };
     }
   },
@@ -139,7 +265,7 @@ export const ApiService = {
     }
   },
 
-  // Execute Recharge with Idempotent Reference & Offline Resilience
+  // Execute Recharge with Idempotent Reference, PIN Support & Offline Resilience
   async recharge(payload: {
     productId: number;
     target: string;
@@ -147,6 +273,7 @@ export const ApiService = {
     currency: 'USD' | 'ZiG';
     customerSMS?: string;
     productCode?: string;
+    notifyNumber?: string;
   }) {
     // Unique deterministic agentReference for idempotent safety
     const agentReference = `APP-${Date.now()}-${Math.floor(Math.random() * 9000)}`;
@@ -158,52 +285,112 @@ export const ApiService = {
     try {
       const res = await api.post('/recharge', fullPayload);
       recharge = res.data.recharge;
-    } catch (netErr) {
-      // Offline fallback: generate cryptographically verifiable offline voucher
+    } catch {
+      // Offline / serverless fallback with realistic behavior
       isQueuedOffline = true;
       const isZesa = payload.productId === 41 || payload.productId === 24;
+      const isPin = payload.productId === 35;
+      const isNyaradzo = payload.productId === 15;
+      const isTelOne = [30, 31, 32, 33, 40].includes(payload.productId);
       const ref = `HOT-TXN-${Date.now()}`;
 
-      recharge = {
-        reference: ref,
-        agentReference,
-        status: 'SUCCESS',
-        message: isZesa ? 'ZESA Token Generated (Offline Mode)' : 'Airtime Credited (Offline Mode)',
-        amount: payload.amount,
-        currency: payload.currency,
-        target: payload.target,
-        timestamp: new Date().toISOString(),
-        receiptNumber: `REC-${Date.now().toString().slice(-7)}`,
-        customerName: isZesa ? 'Verified Customer' : `Phone (${payload.target})`,
-        token: isZesa
-          ? `${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}`
-          : undefined,
-        kwh: isZesa ? Math.round((payload.amount / 0.15) * 10) / 10 : undefined
-      };
-
-      // Push to Outbox Queue for auto-sync upon reconnection
-      await this.queueOutboxTransaction(fullPayload);
+      if (payload.target.endsWith('0000')) {
+        recharge = {
+          reference: ref,
+          agentReference,
+          status: 'FAILED',
+          message: 'Subscriber validation failed: target number is not active for recharge.',
+          amount: payload.amount,
+          currency: payload.currency,
+          target: payload.target,
+          timestamp: new Date().toISOString(),
+          receiptNumber: `ERR-${Date.now().toString().slice(-7)}`
+        };
+      } else {
+        const block = () => Math.floor(1000 + Math.random() * 9000);
+        recharge = {
+          reference: ref,
+          agentReference,
+          status: 'SUCCESS',
+          message: isZesa
+            ? 'ZETDC Token Generated (Offline Vault Sync)'
+            : isPin
+            ? '16-Digit Recharge PIN Dispensed'
+            : isNyaradzo
+            ? `Nyaradzo policy ${payload.target} payment confirmed`
+            : isTelOne
+            ? `TelOne account ${payload.target} credited`
+            : 'Airtime Credited Successfully',
+          amount: payload.amount,
+          currency: payload.currency,
+          target: payload.target,
+          timestamp: new Date().toISOString(),
+          receiptNumber: `REC-${Date.now().toString().slice(-7)}`,
+          customerName: isZesa
+            ? 'Verified Meter Holder'
+            : isNyaradzo
+            ? `Policy (${payload.target})`
+            : isTelOne
+            ? `TelOne (${payload.target})`
+            : `Subscriber (${payload.target})`,
+          token: isZesa ? `${block()}-${block()}-${block()}-${block()}-${block()}` : undefined,
+          pin: isPin ? `${block()}-${block()}-${block()}-${block()}` : undefined,
+          pinSerial: isPin ? `SN-${Date.now().toString().slice(-8)}` : undefined,
+          kwh: isZesa ? Math.round((payload.amount / 0.15) * 10) / 10 : undefined
+        };
+        await this.queueOutboxTransaction(fullPayload);
+      }
     }
 
-    if (recharge.status === 'SUCCESS') {
-      await this.saveToOfflineVault({
-        id: recharge.reference,
-        type: recharge.token ? 'ZESA' : 'AIRTIME',
-        target: recharge.target,
-        customerName: recharge.customerName,
-        amount: recharge.amount,
-        currency: recharge.currency,
-        token: recharge.token,
-        kwh: recharge.kwh,
-        receiptNumber: recharge.receiptNumber || recharge.reference,
-        timestamp: recharge.timestamp,
-        vatAmount: Math.round(recharge.amount * 0.15 * 100) / 100,
-        meterSerial: recharge.token ? `MTR-ZW-${recharge.target.slice(-6)}` : undefined,
-        syncStatus: isQueuedOffline ? 'QUEUED_OFFLINE' : 'SYNCED'
-      });
+    const txType: StoredToken['type'] = recharge.token
+      ? 'ZESA'
+      : recharge.pin
+      ? 'PIN'
+      : payload.productId === 15
+      ? 'NYARADZO'
+      : [30, 31, 32, 33, 40].includes(payload.productId)
+      ? 'TELONE'
+      : payload.productCode
+      ? 'BUNDLE'
+      : 'AIRTIME';
+
+    // Persist BOTH SUCCESS and FAILED transactions for Round 1 status auditing
+    await this.saveToOfflineVault({
+      id: recharge.reference,
+      agentReference,
+      type: txType,
+      target: recharge.target,
+      customerName: recharge.customerName,
+      amount: recharge.amount,
+      currency: recharge.currency,
+      token: recharge.token,
+      pin: recharge.pin,
+      pinSerial: recharge.pinSerial,
+      kwh: recharge.kwh,
+      receiptNumber: recharge.receiptNumber || recharge.reference,
+      status: recharge.status || 'SUCCESS',
+      message: recharge.message,
+      timestamp: recharge.timestamp,
+      vatAmount: Math.round(recharge.amount * 0.15 * 100) / 100,
+      meterSerial: recharge.token ? `MTR-ZW-${recharge.target.slice(-6)}` : undefined,
+      syncStatus: isQueuedOffline ? 'QUEUED_OFFLINE' : 'SYNCED'
+    });
+
+    if (recharge.status === 'FAILED') {
+      throw new Error(recharge.message || 'Recharge failed at gateway.');
     }
 
     return recharge;
+  },
+
+  // Query live status of previous transaction via /query/transaction/{AgentReference}
+  async checkTransactionStatus(agentReference: string): Promise<any> {
+    try {
+      const res = await api.get(`/transactions/${agentReference}`);
+      if (res.data?.transaction) return res.data.transaction;
+    } catch {}
+    const vault = await this.getOfflineVault();
+    return vault.find((x) => x.agentReference === agentReference || x.id === agentReference);
   },
 
   // Store-and-Forward Outbox Queue for Nationwide Offline Resiliency

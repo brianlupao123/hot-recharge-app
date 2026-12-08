@@ -4,6 +4,7 @@
     "slug": "hot-recharge-app",
     "version": "1.0.0",
     "orientation": "portrait",
+    "jsEngine": "hermes",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "splash": {
@@ -17,7 +18,13 @@
       "adaptiveIcon": {
         "backgroundColor": "#E51937"
       },
-      "package": "zw.co.hotrecharge.app"
+      "package": "zw.co.hotrecharge.app",
+      "versionCode": 2,
+      "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
+        "VIBRATE"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png",

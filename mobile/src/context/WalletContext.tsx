@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { CurrencyType } from '../types';
+import { CurrencyType, StockAccountBalance } from '../types';
 import { useAuth } from './AuthContext';
+import { ApiService } from '../services/api';
 
 interface WalletContextType {
   currency: CurrencyType;
@@ -8,18 +9,41 @@ interface WalletContextType {
   toggleCurrency: () => void;
   balanceUsd: number;
   balanceZig: number;
+  stockAccounts: StockAccountBalance[];
+  refreshStockAccounts: () => Promise<void>;
   activeBalance: number;
-  deductBalance: (amount: number, curr: CurrencyType) => boolean;
-  deposit: (amount: number, curr: CurrencyType) => void;
+  deductBalance: (amount: number, curr: CurrencyType, isUtility?: boolean) => boolean;
+  deposit: (amount: number, curr: CurrencyType, isUtility?: boolean) => void;
 }
 
 const WalletContext = createContext<WalletContextType | undefined>(undefined);
+
+const INITIAL_STOCK_ACCOUNTS: StockAccountBalance[] = [
+  { accountTypeId: 1, name: 'ZiG', balance: 2850.00, currency: 'ZiG', isUtility: false, taxRule: 'Standard 15% VAT / Airtime & Bundles' },
+  { accountTypeId: 2, name: 'ZiG Utility', balance: 18500.00, currency: 'ZiG', isUtility: true, taxRule: '0% VAT / IMTT Utility (ZETDC, Nyaradzo)' },
+  { accountTypeId: 3, name: 'USD', balance: 142.50, currency: 'USD', isUtility: false, taxRule: 'Standard 15% VAT / Airtime, Bundles & TelOne' },
+  { accountTypeId: 4, name: 'USD Utility', balance: 95.00, currency: 'USD', isUtility: true, taxRule: '0% VAT / IMTT Utility (ZETDC USD)' }
+];
 
 export function WalletProvider({ children }: { children: ReactNode }) {
   const { user, refreshUser } = useAuth();
   const [currency, setCurrency] = useState<CurrencyType>('USD');
   const [balanceUsd, setBalanceUsd] = useState<number>(user?.walletBalanceUsd ?? 142.50);
   const [balanceZig, setBalanceZig] = useState<number>(user?.walletBalanceZig ?? 2850.00);
+  const [stockAccounts, setStockAccounts] = useState<StockAccountBalance[]>(INITIAL_STOCK_ACCOUNTS);
+
+  const refreshStockAccounts = async () => {
+    try {
+      const list = await ApiService.getStockAccounts();
+      if (list && list.length > 0) {
+        setStockAccounts(list);
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    refreshStockAccounts();
+  }, []);
 
   useEffect(() => {
     if (user) {
@@ -32,19 +56,25 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setCurrency((prev) => (prev === 'USD' ? 'ZiG' : 'USD'));
   };
 
-  const deductBalance = (amount: number, curr: CurrencyType): boolean => {
+  const deductBalance = (amount: number, curr: CurrencyType, isUtility = false): boolean => {
+    const targetAccountId = curr === 'USD' ? (isUtility ? 4 : 3) : (isUtility ? 2 : 1);
+    ApiService.updateLocalStockAccount(targetAccountId, -amount).then(setStockAccounts).catch(() => {});
+
     if (curr === 'USD') {
-      if (balanceUsd < amount) return false;
-      setBalanceUsd((prev) => parseFloat((prev - amount).toFixed(2)));
+      if (balanceUsd < amount && !isUtility) return false;
+      setBalanceUsd((prev) => Math.max(0, parseFloat((prev - amount).toFixed(2))));
     } else {
-      if (balanceZig < amount) return false;
-      setBalanceZig((prev) => parseFloat((prev - amount).toFixed(2)));
+      if (balanceZig < amount && !isUtility) return false;
+      setBalanceZig((prev) => Math.max(0, parseFloat((prev - amount).toFixed(2))));
     }
     refreshUser();
     return true;
   };
 
-  const deposit = (amount: number, curr: CurrencyType) => {
+  const deposit = (amount: number, curr: CurrencyType, isUtility = false) => {
+    const targetAccountId = curr === 'USD' ? (isUtility ? 4 : 3) : (isUtility ? 2 : 1);
+    ApiService.updateLocalStockAccount(targetAccountId, amount).then(setStockAccounts).catch(() => {});
+
     if (curr === 'USD') {
       setBalanceUsd((prev) => parseFloat((prev + amount).toFixed(2)));
     } else {
@@ -63,6 +93,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         toggleCurrency,
         balanceUsd,
         balanceZig,
+        stockAccounts,
+        refreshStockAccounts,
         activeBalance,
         deductBalance,
         deposit

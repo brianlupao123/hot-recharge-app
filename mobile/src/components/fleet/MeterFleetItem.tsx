@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Card, Input, Badge } from '../ui';
 import { SavedMeter } from '../../services/api';
 import { Tokens } from '../../theme/tokens';
@@ -22,10 +22,10 @@ export function MeterFleetItem({
   const isLowPower = meter.estRemainingKwh < 10;
 
   return (
-    <Card
-      style={[styles.meterCard, isSelected && styles.meterCardSelected]}
-      onPress={onToggleSelect}
-    >
+    <TouchableOpacity activeOpacity={0.85} onPress={onToggleSelect}>
+      <Card
+        style={[styles.meterCard, isSelected && styles.meterCardSelected]}
+      >
       <Card.Content>
         <View style={styles.meterHeader}>
           <View style={styles.meterLeft}>
@@ -62,6 +62,7 @@ export function MeterFleetItem({
         )}
       </Card.Content>
     </Card>
+    </TouchableOpacity>
   );
 }
 

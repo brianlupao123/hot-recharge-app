@@ -24,11 +24,41 @@ apiRouter.use((req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-// 1. Available Products Catalog
-apiRouter.get('/products', async (_req: Request, res: Response) => {
+// 1. Available Products Catalog (supports optional ?productId=)
+apiRouter.get('/products', async (req: Request, res: Response) => {
   try {
-    const products = await hotRechargeAdapter.getProducts();
+    const productId = req.query.productId ? parseInt(String(req.query.productId), 10) : undefined;
+    const products = await hotRechargeAdapter.getProducts(productId);
     res.json({ success: true, count: products.length, products });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 1b. Check Available Stock / Bundles for ProductId (GET /query/stock/{ProductId})
+apiRouter.get('/stock/:productId', async (req: Request, res: Response) => {
+  try {
+    const productId = parseInt(req.params.productId, 10);
+    if (isNaN(productId)) {
+      return res.status(400).json({ success: false, error: 'Valid numeric productId is required.' });
+    }
+    const stock = await hotRechargeAdapter.getProductStock(productId);
+    res.json({ success: true, productId, count: stock.length, stock });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 1c. All 4 Regulatory StockAccount Balances (ZiG, ZiG Utility, USD, USD Utility)
+apiRouter.get('/account/balance/:accountTypeId?', async (req: Request, res: Response) => {
+  try {
+    const accountTypeId = req.params.accountTypeId ? parseInt(req.params.accountTypeId, 10) : undefined;
+    const accounts = await hotRechargeAdapter.getStockAccounts(accountTypeId);
+    res.json({
+      success: true,
+      authStatus: hotRechargeAdapter.getAuthStatus(),
+      accounts
+    });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -107,26 +137,37 @@ apiRouter.post('/recharge', async (req: Request, res: Response) => {
 
     const rechargeResult = await hotRechargeAdapter.recharge(body);
 
-    // Persist to Database Ledger
+    // Persist BOTH SUCCESS and FAILED transactions to Ledger for Round 1 status auditing
     Database.saveTransaction({
       id: rechargeResult.reference || `TXN-${Date.now()}`,
       reference: rechargeResult.reference,
       agentReference: body.agentReference,
       productId: body.productId,
-      productName: rechargeResult.token ? 'ZETDC Electricity' : 'Mobile Airtime',
+      productName: rechargeResult.token
+        ? 'ZETDC Electricity'
+        : rechargeResult.pin
+        ? 'PIN Voucher Recharge'
+        : body.productId === 15
+        ? 'Nyaradzo Funeral Policy'
+        : [30, 31, 32, 33, 40].includes(body.productId)
+        ? 'TelOne Fixed / Broadband'
+        : 'Mobile Airtime / Bundles',
       target: body.target,
       customerName: rechargeResult.customerName,
       amount: body.amount,
       currency: body.currency,
       token: rechargeResult.token,
+      pin: rechargeResult.pin,
+      pinSerial: rechargeResult.pinSerial,
       kwh: rechargeResult.kwh,
       receiptNumber: rechargeResult.receiptNumber || rechargeResult.reference,
-      status: 'SUCCESS',
+      status: rechargeResult.status,
+      message: rechargeResult.message,
       timestamp: rechargeResult.timestamp || new Date().toISOString(),
       vatAmount: Math.round(body.amount * 0.15 * 100) / 100
     });
 
-    res.json({ success: true, recharge: rechargeResult });
+    res.json({ success: rechargeResult.status !== 'FAILED', recharge: rechargeResult });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }

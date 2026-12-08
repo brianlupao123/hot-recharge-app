@@ -11,7 +11,7 @@ import { AccountProfileCard } from '../components/wallet/AccountProfileCard';
 
 export default function WalletScreen({ navigation }: any) {
   const { user, logout } = useAuth();
-  const { balanceUsd, balanceZig, currency, setCurrency, deposit } = useWallet();
+  const { balanceUsd, balanceZig, stockAccounts, refreshStockAccounts, currency, setCurrency, deposit } = useWallet();
 
   const [depositAmount, setDepositAmount] = useState('25');
   const [paymentRail, setPaymentRail] = useState('EcoCash');
@@ -61,7 +61,7 @@ export default function WalletScreen({ navigation }: any) {
           ]}
         />
 
-        <WalletBalanceGrid balanceUsd={balanceUsd} balanceZig={balanceZig} />
+        <WalletBalanceGrid balanceUsd={balanceUsd} balanceZig={balanceZig} stockAccounts={stockAccounts} />
 
         <DepositFormCard
           currency={currency}

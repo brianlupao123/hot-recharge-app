@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text } from 'react-native';
 import { Card, Button } from '../ui';
-import { UserProfile, CurrencyType } from '../../types';
+import { UserProfile, CurrencyType, StockAccountBalance } from '../../types';
+import { Tokens } from '../../theme/tokens';
 import { dashboardStyles } from './dashboard.styles';
 
 export interface WalletBalanceBannerProps {
@@ -9,6 +10,7 @@ export interface WalletBalanceBannerProps {
   currency: CurrencyType;
   balanceUsd: number;
   balanceZig: number;
+  stockAccounts?: StockAccountBalance[];
   onDepositPress: () => void;
 }
 
@@ -17,6 +19,7 @@ export function WalletBalanceBanner({
   currency,
   balanceUsd,
   balanceZig,
+  stockAccounts,
   onDepositPress
 }: WalletBalanceBannerProps) {
   return (
@@ -24,19 +27,43 @@ export function WalletBalanceBanner({
       <Card.Content>
         <View style={dashboardStyles.balanceRow}>
           <View>
-            <Text style={dashboardStyles.balanceLabel}>In-App Wallet Balance</Text>
+            <Text style={dashboardStyles.balanceLabel}>4-Wallet Regulatory StockAccounts</Text>
             <Text style={dashboardStyles.balanceAmount}>
               {currency === 'USD' ? `$${balanceUsd.toFixed(2)}` : `${balanceZig.toFixed(2)}`}{' '}
               <Text style={dashboardStyles.currencyCode}>{currency}</Text>
             </Text>
           </View>
           <Button variant="primary" size="md" onPress={onDepositPress}>
-            Deposit
+            Stock Wallets
           </Button>
         </View>
+        {stockAccounts && stockAccounts.length > 0 && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+            {stockAccounts.map((acc) => (
+              <View
+                key={acc.accountTypeId}
+                style={{
+                  backgroundColor: '#0E1117',
+                  borderRadius: 8,
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderWidth: 1,
+                  borderColor: acc.isUtility ? 'rgba(59, 130, 246, 0.35)' : 'rgba(255, 255, 255, 0.08)'
+                }}
+              >
+                <Text style={{ fontSize: 10, color: Tokens.colors.textMuted }}>
+                  {acc.name}
+                </Text>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: acc.currency === 'USD' ? Tokens.colors.hotGold : Tokens.colors.zesaGreen }}>
+                  {acc.currency === 'USD' ? `$${acc.balance.toFixed(2)}` : `${acc.balance.toFixed(0)} ZiG`}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
         <View style={dashboardStyles.balanceMetaRow}>
           <Text style={dashboardStyles.balanceMeta}>Account: {user?.name || user?.fullName || 'Brian Lupao'}</Text>
-          <Text style={dashboardStyles.balanceNetwork}>EcoCash / OneMoney Linked</Text>
+          <Text style={dashboardStyles.balanceNetwork}>IMTT & 0% VAT Segregated</Text>
         </View>
       </Card.Content>
     </Card>

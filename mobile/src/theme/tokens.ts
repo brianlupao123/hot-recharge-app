@@ -7,12 +7,15 @@ export const Tokens = {
   colors: {
     // Brand Core
     primary: '#E51937',
+    hotRed: '#E51937',
     primaryHover: '#C4132D',
     primarySubtle: 'rgba(229, 25, 55, 0.12)',
     secondary: '#F5A623',
+    hotGold: '#F5A623',
     secondarySubtle: 'rgba(245, 166, 35, 0.12)',
     navy: '#0A2540',
     blue: '#0052CC',
+    cszBlue: '#0052CC',
 
     // Utility Accents
     zesaAmber: '#FFB800',
@@ -24,15 +27,20 @@ export const Tokens = {
 
     // Carrier Colors
     econet: '#002B7F',
+    econetBlue: '#002B7F',
     netOne: '#FF6600',
+    netOneOrange: '#FF6600',
     telecel: '#ED1C24',
+    telecelRed: '#ED1C24',
     ecoCash: '#0C2340',
 
     // Surfaces & Canvas (Dark OLED Midnight)
     canvas: '#07090E',
+    background: '#07090E',
     surface: '#0F1420',
     surfaceElevated: '#171E2E',
     surfaceHighlight: '#1F293D',
+    border: 'rgba(255, 255, 255, 0.08)',
     surfaceBorder: 'rgba(255, 255, 255, 0.08)',
     surfaceBorderStrong: 'rgba(255, 255, 255, 0.16)',
 

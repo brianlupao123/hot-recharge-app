@@ -10,7 +10,7 @@
       "walletBalanceUsd": 142.5,
       "walletBalanceZig": 2850,
       "createdAt": "2026-11-19T11:50:16.911Z",
-      "lastLogin": "2026-11-20T02:57:18.907Z"
+      "lastLogin": "2026-12-08T10:13:39.190Z"
     },
     {
       "id": "USR-1795089017004",
@@ -47,6 +47,30 @@
       "walletBalanceZig": 1000,
       "createdAt": "2026-11-20T02:57:19.113Z",
       "lastLogin": "2026-11-20T02:57:19.192Z"
+    },
+    {
+      "id": "USR-1796723491618",
+      "name": "Test Member",
+      "phone": "0782891549",
+      "email": "user1796723491503@africau.edu",
+      "pinHash": "5193eed0bd384769720dad1099fda37890837a193bb6e55ad679bec6c1ee51c4",
+      "salt": "d21a953aa73077a5dbf7326e3a3500ae",
+      "walletBalanceUsd": 50,
+      "walletBalanceZig": 1000,
+      "createdAt": "2026-12-08T09:51:31.618Z",
+      "lastLogin": "2026-12-08T09:51:31.820Z"
+    },
+    {
+      "id": "USR-1796724819226",
+      "name": "Test Member",
+      "phone": "0785895115",
+      "email": "user1796724819212@africau.edu",
+      "pinHash": "42d9bf1b5c0cacb170260a49899c5aefd538b79173f5224fad1b2bc77259c0c9",
+      "salt": "0b96110f8cc777a1eb57f1bf353bd416",
+      "walletBalanceUsd": 50,
+      "walletBalanceZig": 1000,
+      "createdAt": "2026-12-08T10:13:39.226Z",
+      "lastLogin": "2026-12-08T10:13:39.243Z"
     }
   ],
   "transactions": [
@@ -91,7 +115,7 @@
   "auditLogs": [],
   "meta": {
     "initializedAt": "2026-11-19T11:50:16.916Z",
-    "lastUpdated": "2026-11-20T02:57:19.192Z",
+    "lastUpdated": "2026-12-08T10:13:39.243Z",
     "version": "1.2.0-secure"
   }
 }

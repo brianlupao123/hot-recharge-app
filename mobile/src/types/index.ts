@@ -7,11 +7,53 @@ export interface UserProfile {
   walletBalanceZig: number;
   fullName?: string;
   phoneNumber?: string;
+  institution?: string;
+  role?: string;
   createdAt?: string;
   lastLogin?: string;
 }
 
 export type CurrencyType = 'USD' | 'ZiG';
+
+export interface StockAccountBalance {
+  accountTypeId: number;
+  name: string;
+  balance: number;
+  currency: CurrencyType;
+  isUtility: boolean;
+  taxRule: string;
+}
+
+export interface ProductOptionDef {
+  name: string;
+  parameterType: string;
+  description: string;
+}
+
+export interface ProductCatalogItem {
+  productId: number;
+  name: string;
+  accountTypeId: number;
+  category: string;
+  currency: CurrencyType;
+  network?: string;
+  networkPrefix?: string;
+  minimumRecharge: number;
+  maxRecharge: number;
+  targetType: string;
+  targetInfo: string;
+  requiredOptions?: ProductOptionDef[];
+}
+
+export interface StockCatalogItem {
+  productId: number;
+  name: string;
+  productCode: string;
+  description: string;
+  amount: number;
+  currency: CurrencyType;
+  walletTypeId: number;
+}
 
 export interface ZesaTariff {
   kwh: number;
@@ -27,14 +69,19 @@ export interface ZesaTariff {
 
 export interface StoredToken {
   id: string;
-  type: 'ZESA' | 'AIRTIME' | 'BUNDLE';
+  agentReference?: string;
+  type: 'ZESA' | 'AIRTIME' | 'BUNDLE' | 'PIN' | 'TELONE' | 'NYARADZO';
   target: string;
   customerName?: string;
   amount: number;
   currency: CurrencyType;
   token?: string;
+  pin?: string;
+  pinSerial?: string;
   kwh?: number;
   receiptNumber: string;
+  status?: 'SUCCESS' | 'FAILED' | 'RESERVED' | 'PENDING';
+  message?: string;
   timestamp: string;
 }
 

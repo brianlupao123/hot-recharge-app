@@ -48,8 +48,28 @@ export function ServiceGrid({ onNavigate }: ServiceGridProps) {
           onPress={() => onNavigate('Vault')}
         >
           <Text style={dashboardStyles.tileEmoji}>🔒</Text>
-          <Text style={dashboardStyles.tileTitle}>Offline Vault</Text>
-          <Text style={dashboardStyles.tileSubtitle}>Access tokens with no internet</Text>
+          <Text style={dashboardStyles.tileTitle}>Tokens & PINs Vault</Text>
+          <Text style={dashboardStyles.tileSubtitle}>Tokens, PINs & Last Txn Status</Text>
+        </TouchableOpacity>
+
+        {/* TelOne Fixed & Broadband */}
+        <TouchableOpacity
+          style={[dashboardStyles.tile, { borderColor: '#3B82F6' }]}
+          onPress={() => onNavigate('Utilities', { provider: 'TELONE' })}
+        >
+          <Text style={dashboardStyles.tileEmoji}>📡</Text>
+          <Text style={dashboardStyles.tileTitle}>TelOne</Text>
+          <Text style={dashboardStyles.tileSubtitle}>Voice, Fiber & LTE (USD/ZiG)</Text>
+        </TouchableOpacity>
+
+        {/* Nyaradzo Funeral Policy */}
+        <TouchableOpacity
+          style={[dashboardStyles.tile, { borderColor: '#10B981' }]}
+          onPress={() => onNavigate('Utilities', { provider: 'NYARADZO' })}
+        >
+          <Text style={dashboardStyles.tileEmoji}>🛡️</Text>
+          <Text style={dashboardStyles.tileTitle}>Nyaradzo</Text>
+          <Text style={dashboardStyles.tileSubtitle}>Funeral Policy Payments</Text>
         </TouchableOpacity>
       </View>
     </View>

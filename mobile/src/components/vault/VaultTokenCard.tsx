@@ -8,24 +8,52 @@ export interface VaultTokenCardProps {
   item: StoredToken;
   onCopyToken: (token: string) => void;
   onShareToken: (item: StoredToken) => void;
+  onRecheckStatus?: (item: StoredToken) => void;
+  checking?: boolean;
 }
 
-export function VaultTokenCard({ item, onCopyToken, onShareToken }: VaultTokenCardProps) {
+export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatus, checking }: VaultTokenCardProps) {
+  const isFailed = item.status === 'FAILED';
+  const badgeLabel =
+    item.type === 'ZESA'
+      ? 'ZETDC PREPAID'
+      : item.type === 'PIN'
+      ? 'RECHARGE PIN'
+      : item.type === 'NYARADZO'
+      ? 'NYARADZO POLICY'
+      : item.type === 'TELONE'
+      ? 'TELONE BILL'
+      : item.type === 'BUNDLE'
+      ? 'DATA BUNDLE'
+      : 'AIRTIME TOP-UP';
+
+  const secretCode = item.token || item.pin;
+
   return (
-    <Card style={styles.tokenCard}>
+    <Card style={[styles.tokenCard, isFailed && { borderColor: 'rgba(239, 68, 68, 0.5)' }]}>
       <Card.Header>
         <View style={styles.tokenCardTop}>
-          <View>
-            <Badge
-              variant={item.type === 'ZESA' ? 'warning' : 'info'}
-              label={item.type === 'ZESA' ? 'ZETDC PREPAID' : 'AIRTIME TOP-UP'}
-              size="sm"
-            />
+          <View style={{ flex: 1, paddingRight: 8 }}>
+            <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
+              <Badge
+                variant={item.type === 'ZESA' || item.type === 'PIN' ? 'warning' : 'info'}
+                label={badgeLabel}
+                size="sm"
+              />
+              <Badge
+                variant={isFailed ? 'error' : 'success'}
+                label={isFailed ? 'FAILED' : item.status || 'SUCCESS'}
+                size="sm"
+              />
+            </View>
             <Text style={styles.customerName}>{item.customerName || 'Registered Account'}</Text>
             <Text style={styles.targetNum}>Target: {item.target}</Text>
+            {item.agentReference && (
+              <Text style={styles.agentRef}>Ref: {item.agentReference}</Text>
+            )}
           </View>
           <View style={{ alignItems: 'flex-end' }}>
-            <Text style={styles.tokenAmount}>
+            <Text style={[styles.tokenAmount, isFailed && { color: '#EF4444' }]}>
               {item.currency === 'USD' ? `$${item.amount.toFixed(2)}` : `${item.amount.toFixed(2)} ZiG`}
             </Text>
             <Text style={styles.tokenTime}>
@@ -35,26 +63,36 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken }: VaultTokenCa
         </View>
       </Card.Header>
       <Card.Content>
-        {item.token && (
+        {secretCode && (
           <View style={styles.tokenDisplayBox}>
-            <Text style={styles.tokenLabel}>20-DIGIT KEYPAD RECHARGE TOKEN</Text>
-            <Text style={styles.tokenDigits}>{item.token}</Text>
+            <Text style={styles.tokenLabel}>
+              {item.pin ? '16-DIGIT RECHARGE VOUCHER PIN' : '20-DIGIT KEYPAD RECHARGE TOKEN'}
+            </Text>
+            <Text style={styles.tokenDigits}>{secretCode}</Text>
             <View style={styles.tokenMetaRow}>
-              <Text style={styles.tokenKwh}>⚡ {item.kwh || 114.5} kWh Units</Text>
+              <Text style={styles.tokenKwh}>
+                {item.pin ? `Serial: ${item.pinSerial || 'EVD-PIN'}` : `⚡ ${item.kwh || 114.5} kWh Units`}
+              </Text>
               <Text style={styles.receiptText}>Receipt: {item.receiptNumber}</Text>
             </View>
           </View>
         )}
 
+        {isFailed && item.message && (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorText}>Failure Reason: {item.message}</Text>
+          </View>
+        )}
+
         <View style={styles.actionsRow}>
-          {item.token && (
+          {secretCode && (
             <Button
               variant="outline"
               size="sm"
-              onPress={() => onCopyToken(item.token!)}
+              onPress={() => onCopyToken(secretCode)}
               style={styles.actionBtn}
             >
-              📋 Copy Digits
+              📋 Copy {item.pin ? 'PIN' : 'Digits'}
             </Button>
           )}
           <Button
@@ -63,8 +101,19 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken }: VaultTokenCa
             onPress={() => onShareToken(item)}
             style={styles.actionBtn}
           >
-            💬 Share Receipt
+            💬 Share
           </Button>
+          {onRecheckStatus && (
+            <Button
+              variant="outline"
+              size="sm"
+              loading={checking}
+              onPress={() => onRecheckStatus(item)}
+              style={styles.actionBtn}
+            >
+              🔄 Check Status
+            </Button>
+          )}
         </View>
       </Card.Content>
     </Card>
@@ -89,6 +138,12 @@ const styles = StyleSheet.create({
   targetNum: {
     fontSize: 12,
     color: Tokens.colors.textSecondary,
+    marginTop: 2,
+    fontFamily: 'monospace'
+  },
+  agentRef: {
+    fontSize: 10,
+    color: Tokens.colors.textMuted,
     marginTop: 2,
     fontFamily: 'monospace'
   },
@@ -118,18 +173,16 @@ const styles = StyleSheet.create({
     marginBottom: 4
   },
   tokenDigits: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '900',
-    color: Tokens.colors.hotGold,
+    color: '#FFFFFF',
     fontFamily: 'monospace',
-    letterSpacing: 2,
-    marginVertical: 4
+    letterSpacing: 1.5
   },
   tokenMetaRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 6
+    marginTop: 8
   },
   tokenKwh: {
     fontSize: 12,
@@ -138,14 +191,29 @@ const styles = StyleSheet.create({
   },
   receiptText: {
     fontSize: 11,
-    color: Tokens.colors.textSecondary
+    color: Tokens.colors.textMuted,
+    fontFamily: 'monospace'
+  },
+  errorBox: {
+    backgroundColor: 'rgba(239, 68, 68, 0.1)',
+    borderRadius: Tokens.radii.sm,
+    padding: Tokens.spacing.sm,
+    marginVertical: Tokens.spacing.xs,
+    borderWidth: 1,
+    borderColor: 'rgba(239, 68, 68, 0.35)'
+  },
+  errorText: {
+    color: '#FCA5A5',
+    fontSize: 12
   },
   actionsRow: {
     flexDirection: 'row',
-    gap: Tokens.spacing.sm,
-    marginTop: Tokens.spacing.sm
+    gap: 8,
+    marginTop: Tokens.spacing.sm,
+    flexWrap: 'wrap'
   },
   actionBtn: {
-    flex: 1
+    flex: 1,
+    minWidth: 100
   }
 });

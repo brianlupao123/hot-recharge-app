@@ -1,103 +1,24 @@
-import React, { useState, useEffect } from 'react';
-import { ScrollView, View, Alert } from 'react-native';
-import { Container, Button, Tabs, PageHeader } from '../components/ui';
+import React from 'react';
+import { ScrollView, View, Text, TouchableOpacity } from 'react-native';
+import { Container, Card, Button, Tabs, Badge, PageHeader } from '../components/ui';
 import { Tokens } from '../theme/tokens';
-import { ApiService } from '../services/api';
-import { useWallet } from '../context/WalletContext';
+import { useAirtimeViewModel } from '../viewmodels/useAirtimeViewModel';
 
-import { CarrierInputCard, CarrierInfo } from '../components/airtime/CarrierInputCard';
+import { CarrierInputCard } from '../components/airtime/CarrierInputCard';
 import { AirtimeAmountCard } from '../components/airtime/AirtimeAmountCard';
 import { BundlePackageList } from '../components/airtime/BundlePackageList';
 
 export default function AirtimeScreen({ route }: any) {
-  const { currency, toggleCurrency, deductBalance } = useWallet();
-  const [phoneNumber, setPhoneNumber] = useState(route?.params?.phone || '0784529134');
-  const [mode, setMode] = useState<'airtime' | 'bundles'>(route?.params?.tab === 'bundles' ? 'bundles' : 'airtime');
-  const [amount, setAmount] = useState('5');
-  const [selectedBundle, setSelectedBundle] = useState<string>('W30');
-  const [bundles, setBundles] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    ApiService.getBundles().then(setBundles).catch(console.warn);
-  }, []);
-
-  const getCarrier = (num: string): CarrierInfo => {
-    const clean = num.replace(/[^0-9]/g, '');
-    if (clean.startsWith('077') || clean.startsWith('078')) {
-      return { name: 'Econet Wireless', color: Tokens.colors.econetBlue, productId: currency === 'USD' ? 101 : 7, code: 'ECONET' };
-    }
-    if (clean.startsWith('071')) {
-      return { name: 'NetOne Cellular', color: Tokens.colors.netOneOrange, productId: 102, code: 'NETONE' };
-    }
-    if (clean.startsWith('073')) {
-      return { name: 'Telecel Zimbabwe', color: Tokens.colors.telecelRed, productId: currency === 'USD' ? 103 : 6, code: 'TELECEL' };
-    }
-    return { name: 'Detecting Network...', color: Tokens.colors.textMuted, productId: 100, code: 'DETECTING' };
-  };
-
-  const carrier = getCarrier(phoneNumber);
-
-  const handlePurchase = async () => {
-    if (!phoneNumber || phoneNumber.length < 10) {
-      Alert.alert('Invalid Number', 'Please enter a valid 10-digit mobile number');
-      return;
-    }
-
-    const isBundle = mode === 'bundles';
-    const bundleObj = bundles.find((b) => b.code === selectedBundle);
-    const rechargeAmount = isBundle ? (bundleObj?.price || 3.5) : parseFloat(amount);
-
-    if (isNaN(rechargeAmount) || rechargeAmount <= 0) {
-      Alert.alert('Invalid Amount', 'Please select or enter a valid recharge amount');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const res = await ApiService.recharge({
-        productId: isBundle ? 111 : carrier.productId,
-        target: phoneNumber,
-        amount: rechargeAmount,
-        currency,
-        productCode: isBundle ? selectedBundle : undefined,
-        customerSMS: isBundle ? `Data bundle purchase for ${phoneNumber}` : `Airtime recharge for ${phoneNumber}`
-      });
-
-      // Deduct from in-app balance if funded
-      deductBalance(rechargeAmount, currency);
-
-      // Save to Offline Vault
-      await ApiService.saveToOfflineVault({
-        id: `AIR-${Date.now()}`,
-        type: 'AIRTIME',
-        target: phoneNumber,
-        customerName: `${carrier.name} Subscriber`,
-        amount: rechargeAmount,
-        currency,
-        receiptNumber: res.receiptNumber,
-        timestamp: new Date().toISOString()
-      });
-
-      Alert.alert(
-        'Success! 🎉',
-        `${isBundle ? bundleObj?.name : `$${rechargeAmount} Airtime`} successfully credited to ${phoneNumber}.\nReceipt: ${res.receiptNumber}\nCommitted to your Offline Vault.`
-      );
-    } catch (err: any) {
-      Alert.alert('Recharge Failed', err?.message || 'Transaction could not be completed');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const vm = useAirtimeViewModel(route?.params?.phone, route?.params?.tab);
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: Tokens.colors.background }}>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
-          title="Airtime & Data Bundles"
-          subtitle="Instant cross-network mobile airtime and data bundles direct to subscriber handset via HOT Recharge V3 API."
+          title="Airtime, Bundles & PIN Vouchers"
+          subtitle="MVVM-powered HOT Recharge V3 integration featuring recommended Product #100 USD Pinless, MNO auto-detection, dynamic bundles, and 16-digit PINs."
           badges={[
-            { label: 'HOT V3 DIRECT FULFILLMENT', variant: 'brand' },
+            { label: 'PRODUCT #100 PINLESS READY', variant: 'brand' },
             { label: 'ECONET • NETONE • TELECEL', variant: 'success' }
           ]}
         />
@@ -105,45 +26,106 @@ export default function AirtimeScreen({ route }: any) {
         <View style={{ marginBottom: Tokens.spacing.lg }}>
           <Tabs
             tabs={[
-              { key: 'airtime', label: 'Direct Airtime' },
-              { key: 'bundles', label: 'Data & WhatsApp Bundles' }
+              { id: 'universal_100', label: 'Product #100' },
+              { id: 'airtime', label: 'By Carrier' },
+              { id: 'bundles', label: 'Data Bundles' },
+              { id: 'pins', label: 'PIN Vouchers' }
             ]}
-            activeKey={mode}
-            onChange={(k) => setMode(k as any)}
+            activeTab={vm.mode}
+            onTabChange={(k) => vm.setMode(k as any)}
           />
         </View>
 
         <CarrierInputCard
-          phoneNumber={phoneNumber}
-          onPhoneChange={(val) => setPhoneNumber(val.replace(/[^0-9]/g, ''))}
-          carrier={carrier}
-          currency={currency}
+          phoneNumber={vm.phoneNumber}
+          onPhoneChange={vm.setPhoneNumber}
+          carrier={vm.carrier}
+          currency={vm.currency}
         />
 
-        {mode === 'airtime' ? (
-          <AirtimeAmountCard
-            amount={amount}
-            onAmountChange={setAmount}
-            currency={currency}
-            onToggleCurrency={toggleCurrency}
-          />
-        ) : (
+        {vm.mode === 'bundles' ? (
           <BundlePackageList
-            bundles={bundles}
-            selectedBundle={selectedBundle}
-            onSelectBundle={setSelectedBundle}
+            bundles={vm.bundles}
+            selectedBundle={vm.selectedBundle}
+            onSelectBundle={vm.setSelectedBundle}
+          />
+        ) : vm.mode === 'pins' ? (
+          <Card style={{ marginBottom: Tokens.spacing.md }}>
+            <Card.Header>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text style={{ color: Tokens.colors.textPrimary, fontSize: 15, fontWeight: '800' }}>
+                  Select PIN Denomination (/query/stock/35)
+                </Text>
+                <Badge label="DISPENSES 16-DIGIT PIN" variant="warning" size="sm" />
+              </View>
+            </Card.Header>
+            <Card.Content>
+              {vm.pinStock.map((item: any) => {
+                const active = item.productCode === vm.selectedPinCode;
+                return (
+                  <TouchableOpacity
+                    key={item.productCode}
+                    onPress={() => vm.setSelectedPinCode(item.productCode)}
+                    style={{
+                      padding: 12,
+                      borderRadius: 10,
+                      marginBottom: 8,
+                      backgroundColor: active ? 'rgba(245, 166, 35, 0.14)' : '#0D1016',
+                      borderWidth: 1,
+                      borderColor: active ? Tokens.colors.hotGold : 'rgba(255,255,255,0.08)',
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center'
+                    }}
+                  >
+                    <View>
+                      <Text style={{ color: Tokens.colors.textPrimary, fontWeight: '700', fontSize: 13 }}>{item.name}</Text>
+                      <Text style={{ color: Tokens.colors.textMuted, fontSize: 11 }}>{item.description}</Text>
+                    </View>
+                    <Text style={{ color: Tokens.colors.hotGold, fontWeight: '900', fontSize: 14 }}>
+                      ${Number(item.amount).toFixed(2)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </Card.Content>
+          </Card>
+        ) : (
+          <AirtimeAmountCard
+            amount={vm.amount}
+            onAmountChange={vm.setAmount}
+            currency={vm.currency}
+            onToggleCurrency={vm.toggleCurrency}
           />
         )}
 
         <Button
           variant="primary"
           size="lg"
-          loading={loading}
-          disabled={loading || !phoneNumber}
-          onPress={handlePurchase}
+          loading={vm.loading}
+          disabled={vm.loading || !vm.phoneNumber}
+          onPress={vm.executePurchase}
         >
-          Recharge {phoneNumber} ({mode === 'bundles' ? 'Bundle' : `${currency === 'USD' ? '$' : ''}${amount} ${currency}`})
+          {vm.mode === 'bundles'
+            ? `Send Bundle to ${vm.phoneNumber}`
+            : vm.mode === 'pins'
+            ? `Generate PIN Voucher (${vm.selectedPinCode})`
+            : `Recharge ${vm.phoneNumber} via Product #${vm.carrier.productId}`}
         </Button>
+
+        {vm.lastReceipt?.pin && (
+          <Card style={{ marginTop: Tokens.spacing.md, borderColor: Tokens.colors.hotGold }}>
+            <Card.Content>
+              <Text style={{ color: Tokens.colors.hotGold, fontWeight: '800', fontSize: 12 }}>LAST DISPENSED PIN VOUCHER</Text>
+              <Text style={{ color: '#FFF', fontFamily: 'monospace', fontSize: 20, fontWeight: '900', marginTop: 6 }}>
+                {vm.lastReceipt.pin}
+              </Text>
+              <Text style={{ color: Tokens.colors.textSecondary, fontSize: 11, marginTop: 4 }}>
+                Serial: {vm.lastReceipt.pinSerial} • Saved to Vault
+              </Text>
+            </Card.Content>
+          </Card>
+        )}
 
         <View style={{ height: 48 }} />
       </Container>

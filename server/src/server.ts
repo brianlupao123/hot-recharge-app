@@ -19,31 +19,49 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-// Sliding-window IP Rate Limiter
-const requestCounts = new Map<string, { count: number; resetTime: number }>();
-const RATE_LIMIT_WINDOW_MS = 60 * 1000; // 1 minute
-const MAX_REQUESTS_PER_WINDOW = 120; // 120 requests/min per IP
+// Per-Endpoint Sliding-Window Rate Limiters (Auth, Registration, Recharge, Default)
+function createEndpointLimiter(maxPerMinute: number, scopeName: string) {
+  const counts = new Map<string, { count: number; resetTime: number }>();
+  return (req: Request, res: Response, next: NextFunction) => {
+    const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '127.0.0.1';
+    const key = `${scopeName}:${ip}`;
+    const now = Date.now();
+    const record = counts.get(key);
 
-app.use((req: Request, res: Response, next: NextFunction) => {
-  const ip = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '127.0.0.1';
-  const now = Date.now();
-  const record = requestCounts.get(ip);
+    if (!record || now > record.resetTime) {
+      counts.set(key, { count: 1, resetTime: now + 60 * 1000 });
+      return next();
+    }
 
-  if (!record || now > record.resetTime) {
-    requestCounts.set(ip, { count: 1, resetTime: now + RATE_LIMIT_WINDOW_MS });
-    return next();
-  }
+    record.count += 1;
+    if (record.count > maxPerMinute) {
+      res.setHeader('Retry-After', '60');
+      return res.status(429).json({
+        success: false,
+        scope: scopeName,
+        error: `Rate limit exceeded on ${scopeName}. Please retry after 60 seconds.`
+      });
+    }
+    next();
+  };
+}
 
-  record.count += 1;
-  if (record.count > MAX_REQUESTS_PER_WINDOW) {
-    return res.status(429).json({
+// Bot / Automated Scanner Rejection Guard for Public Auth Endpoints
+app.use('/api/auth/register', (req: Request, res: Response, next: NextFunction) => {
+  const ua = String(req.headers['user-agent'] || '').toLowerCase();
+  if (!ua || ua.includes('sqlmap') || ua.includes('nikto') || ua.includes('masscan')) {
+    return res.status(403).json({
       success: false,
-      error: 'Too many requests. Enterprise rate limit exceeded, please retry shortly.'
+      error: 'Automated bot request blocked by HOT Recharge Gateway WAF.'
     });
   }
-
   next();
 });
+
+app.use('/api/auth/register', createEndpointLimiter(8, 'register'));
+app.use('/api/auth/login', createEndpointLimiter(15, 'login'));
+app.use('/api/v3/recharge', createEndpointLimiter(45, 'recharge'));
+app.use(createEndpointLimiter(120, 'global'));
 
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));

@@ -15,6 +15,7 @@ import WalletScreen from '../screens/WalletScreen';
 import MeterFleetScreen from '../screens/MeterFleetScreen';
 import AnalyticsScreen from '../screens/AnalyticsScreen';
 import AgentScreen from '../screens/AgentScreen';
+import UtilitiesScreen from '../screens/UtilitiesScreen';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -159,6 +160,13 @@ export default function AppNavigator() {
         component={AgentScreen}
         options={{
           title: 'Reseller Agent Console'
+        }}
+      />
+      <Stack.Screen
+        name="Utilities"
+        component={UtilitiesScreen}
+        options={{
+          title: 'TelOne & Nyaradzo Payments'
         }}
       />
     </Stack.Navigator>

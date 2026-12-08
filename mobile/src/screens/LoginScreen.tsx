@@ -10,6 +10,7 @@ import {
 import { Container, Card, Tabs, Input, Button, Badge } from '../components/ui';
 import { Tokens } from '../theme/tokens';
 import { useAuth } from '../context/AuthContext';
+import { AuthService } from '../services/auth';
 import { useResponsive } from '../hooks/useResponsive';
 
 export default function LoginScreen({ navigation, route }: any) {
@@ -26,12 +27,17 @@ export default function LoginScreen({ navigation, route }: any) {
   const [signInLoading, setSignInLoading] = useState(false);
   const [signInError, setSignInError] = useState('');
 
-  // Sign Up Form State
+  // Sign Up Form State (Aligned with https://www.hot.co.zw/register)
+  const [accountType, setAccountType] = useState<'Individuals' | 'Retail' | 'Corporates' | 'API Users'>('API Users');
   const [signUpName, setSignUpName] = useState('');
+  const [nationalId, setNationalId] = useState('');
   const [signUpPhone, setSignUpPhone] = useState('');
   const [signUpEmail, setSignUpEmail] = useState('');
+  const [referredBy, setReferredBy] = useState('CSZ Hackathon');
   const [signUpPin, setSignUpPin] = useState('');
   const [signUpConfirmPin, setSignUpConfirmPin] = useState('');
+  const [captchaInput, setCaptchaInput] = useState('');
+  const [termsAccepted, setTermsAccepted] = useState(true);
   const [signUpLoading, setSignUpLoading] = useState(false);
   const [signUpError, setSignUpError] = useState('');
 
@@ -79,14 +85,30 @@ export default function LoginScreen({ navigation, route }: any) {
       setSignUpError('PINs do not match. Please re-enter.');
       return;
     }
+    if (!nationalId.trim() || nationalId.trim().length < 6) {
+      setSignUpError('National ID is required per HOT Recharge regulatory onboarding.');
+      return;
+    }
+    if (captchaInput.trim() !== '7') {
+      setSignUpError('Anti-bot verification failed: please answer 4 + 3 correctly.');
+      return;
+    }
+    if (!termsAccepted) {
+      setSignUpError('Please accept the HOT Recharge Terms & Conditions.');
+      return;
+    }
 
     setSignUpLoading(true);
     try {
-      const user = await register(signUpName, signUpPhone, signUpEmail, signUpPin);
+      const user = await register(signUpName, signUpPhone, signUpEmail, signUpPin, {
+        accountType,
+        nationalId: nationalId.trim(),
+        referredBy
+      });
       setSignUpLoading(false);
       Alert.alert(
         'Account Verified',
-        `Welcome to HOT Recharge, ${user.name}! Your account has been established.`,
+        `Welcome to HOT Recharge, ${user.name}! Your ${accountType} account has been established.`,
         [{ text: 'Continue', onPress: () => navigation.replace('MainTabs') }]
       );
     } catch (err: any) {
@@ -233,15 +255,38 @@ export default function LoginScreen({ navigation, route }: any) {
                 </View>
               ) : (
                 <View style={styles.formContainer}>
-                  <Card.Title>Create your account</Card.Title>
-                  <Card.Description>Set up 1-tap recharges and encrypted offline storage.</Card.Description>
+                  <Card.Title>Create HOT Recharge Account</Card.Title>
+                  <Card.Description>Aligned with hot.co.zw/register onboarding, WAF bot guard, and rate limits.</Card.Description>
 
                   <View style={styles.inputsBlock}>
+                    <Text style={styles.fieldLabel}>Account Type</Text>
+                    <View style={styles.chipRow}>
+                      {(['Individuals', 'Retail', 'Corporates', 'API Users'] as const).map((type) => (
+                        <TouchableOpacity
+                          key={type}
+                          onPress={() => setAccountType(type)}
+                          style={[styles.chip, accountType === type && styles.chipActive]}
+                        >
+                          <Text style={[styles.chipText, accountType === type && styles.chipTextActive]}>
+                            {type}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+
                     <Input
-                      label="Full Name"
+                      label="Account Name (Full Name / Business)"
                       placeholder="e.g. Brian Lupao"
                       value={signUpName}
                       onChangeText={setSignUpName}
+                    />
+
+                    <Input
+                      label="National ID"
+                      placeholder="e.g. 63-2019482-F-42"
+                      value={nationalId}
+                      onChangeText={setNationalId}
+                      autoCapitalize="characters"
                     />
 
                     <Input
@@ -260,6 +305,21 @@ export default function LoginScreen({ navigation, route }: any) {
                       keyboardType="email-address"
                       autoCapitalize="none"
                     />
+
+                    <Text style={styles.fieldLabel}>Referred By</Text>
+                    <View style={styles.chipRow}>
+                      {['CSZ Hackathon', 'Friend', 'Social Media', 'Search'].map((refOpt) => (
+                        <TouchableOpacity
+                          key={refOpt}
+                          onPress={() => setReferredBy(refOpt)}
+                          style={[styles.chip, referredBy === refOpt && styles.chipActive]}
+                        >
+                          <Text style={[styles.chipText, referredBy === refOpt && styles.chipTextActive]}>
+                            {refOpt}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
 
                     <View style={styles.pinRow}>
                       <View style={styles.pinCol}>
@@ -285,6 +345,23 @@ export default function LoginScreen({ navigation, route }: any) {
                         />
                       </View>
                     </View>
+
+                    <Input
+                      label="Human Verification (Anti-Bot Check): What is 4 + 3?"
+                      placeholder="Enter 7"
+                      value={captchaInput}
+                      onChangeText={setCaptchaInput}
+                      keyboardType="numeric"
+                    />
+
+                    <TouchableOpacity
+                      style={styles.termsRow}
+                      onPress={() => setTermsAccepted((v) => !v)}
+                    >
+                      <Text style={styles.termsText}>
+                        {termsAccepted ? '☑' : '☐'} I accept the HOT Recharge Terms & Privacy Policy
+                      </Text>
+                    </TouchableOpacity>
 
                     {signUpError ? <Text style={styles.globalError}>{signUpError}</Text> : null}
 
@@ -466,5 +543,47 @@ const styles = StyleSheet.create({
   switchText: {
     color: Tokens.colors.textSecondary,
     fontSize: Tokens.typography.caption.fontSize
+  },
+  fieldLabel: {
+    color: Tokens.colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 6,
+    marginBottom: 4
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 8
+  },
+  chip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: Tokens.colors.surface,
+    borderWidth: 1,
+    borderColor: Tokens.colors.surfaceBorder
+  },
+  chipActive: {
+    backgroundColor: 'rgba(229, 25, 55, 0.16)',
+    borderColor: Tokens.colors.primary
+  },
+  chipText: {
+    color: Tokens.colors.textSecondary,
+    fontSize: 11,
+    fontWeight: '600'
+  },
+  chipTextActive: {
+    color: '#FFF',
+    fontWeight: '800'
+  },
+  termsRow: {
+    paddingVertical: 6
+  },
+  termsText: {
+    color: Tokens.colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '600'
   }
 });

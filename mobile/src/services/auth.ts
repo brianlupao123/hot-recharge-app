@@ -18,9 +18,10 @@ const STORAGE_KEY_TOKEN = 'hot_recharge_token';
 const STORAGE_KEY_LOGGED_OUT = 'hot_recharge_logged_out';
 const STORAGE_KEY_REGISTERED = 'registered_users';
 
-// In-memory fallback
+// In-memory fallback (also used on native when AsyncStorage is initializing)
 let memoryUser: UserSession | null = null;
 let memoryToken: string | null = null;
+const memoryRegisteredUsers: Array<UserSession & { pin: string; accountType?: string; nationalId?: string; referredBy?: string }> = [];
 
 // Initial pre-seeded account for Brian Lupao
 const DEFAULT_ACCOUNT: UserSession = {
@@ -112,34 +113,36 @@ export const AuthService = {
       // Offline fallback: check local storage and verified accounts
     }
 
-    // 2. Check explicitly registered users in local storage FIRST (Strict PIN Check)
-    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
-      const registeredUsers = JSON.parse(window.localStorage.getItem(STORAGE_KEY_REGISTERED) || '[]');
-      const registeredMatch = registeredUsers.find(
-        (u: any) =>
-          (u.phone && u.phone.toLowerCase() === cleanId) ||
-          (u.email && u.email.toLowerCase() === cleanId)
-      );
+    // 2. Check explicitly registered users (Memory + LocalStorage) FIRST (Strict PIN Check)
+    const registeredUsers: any[] =
+      Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage
+        ? JSON.parse(window.localStorage.getItem(STORAGE_KEY_REGISTERED) || '[]')
+        : memoryRegisteredUsers;
 
-      if (registeredMatch) {
-        // STRICT PIN ENFORCEMENT: PIN must exactly match what user chosen during registration
-        if (registeredMatch.pin !== cleanPin) {
-          throw new Error('Incorrect security PIN. Please enter the valid PIN for this account.');
-        }
+    const registeredMatch = registeredUsers.find(
+      (u: any) =>
+        (u.phone && u.phone.toLowerCase() === cleanId) ||
+        (u.email && u.email.toLowerCase() === cleanId)
+    );
 
-        const user: UserSession = {
-          id: registeredMatch.id,
-          name: registeredMatch.name,
-          phone: registeredMatch.phone,
-          email: registeredMatch.email,
-          walletBalanceUsd: registeredMatch.walletBalanceUsd,
-          walletBalanceZig: registeredMatch.walletBalanceZig,
-          fullName: registeredMatch.name,
-          phoneNumber: registeredMatch.phone
-        };
-        await this.saveSession(user, `local-token-${registeredMatch.id}`);
-        return user;
+    if (registeredMatch) {
+      // STRICT PIN ENFORCEMENT: PIN must exactly match what user chose during registration
+      if (registeredMatch.pin !== cleanPin) {
+        throw new Error('Incorrect security PIN. Please enter the valid PIN for this account.');
       }
+
+      const user: UserSession = {
+        id: registeredMatch.id,
+        name: registeredMatch.name,
+        phone: registeredMatch.phone,
+        email: registeredMatch.email,
+        walletBalanceUsd: registeredMatch.walletBalanceUsd,
+        walletBalanceZig: registeredMatch.walletBalanceZig,
+        fullName: registeredMatch.name,
+        phoneNumber: registeredMatch.phone
+      };
+      await this.saveSession(user, `local-token-${registeredMatch.id}`);
+      return user;
     }
 
     // 3. Check default verified pre-seeded account (Only if NOT overwritten by custom registration)
@@ -161,14 +164,20 @@ export const AuthService = {
     throw new Error('Account not found. Please verify your phone number or create a new account.');
   },
 
-  async register(name: string, phone: string, email: string, pin: string): Promise<UserSession> {
+  async register(
+    name: string,
+    phone: string,
+    email: string,
+    pin: string,
+    extra?: { accountType?: string; nationalId?: string; referredBy?: string }
+  ): Promise<UserSession> {
     const cleanPhone = phone.trim();
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = name.trim();
     const cleanPin = pin.trim();
 
     if (!cleanName || !cleanPhone || !cleanPin) {
-      throw new Error('Name, mobile phone, and 4-digit PIN are required.');
+      throw new Error('Account Name, mobile phone, and 4-digit PIN are required.');
     }
 
     try {
@@ -176,7 +185,15 @@ export const AuthService = {
       const res = await fetch(`${apiUrl}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: cleanName, phone: cleanPhone, email: cleanEmail, pin: cleanPin })
+        body: JSON.stringify({
+          name: cleanName,
+          phone: cleanPhone,
+          email: cleanEmail,
+          pin: cleanPin,
+          accountType: extra?.accountType || 'API Users',
+          nationalId: extra?.nationalId,
+          referredBy: extra?.referredBy
+        })
       });
       if (res.ok) {
         const data = await res.json();
@@ -200,13 +217,26 @@ export const AuthService = {
       phoneNumber: cleanPhone
     };
 
+    const record = {
+      ...newUser,
+      pin: cleanPin,
+      accountType: extra?.accountType,
+      nationalId: extra?.nationalId,
+      referredBy: extra?.referredBy
+    };
+
+    const existingMemIdx = memoryRegisteredUsers.findIndex(
+      (u) => u.phone === cleanPhone || u.email === cleanEmail
+    );
+    if (existingMemIdx >= 0) memoryRegisteredUsers.splice(existingMemIdx, 1);
+    memoryRegisteredUsers.push(record);
+
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {
       let registeredUsers = JSON.parse(window.localStorage.getItem(STORAGE_KEY_REGISTERED) || '[]');
-      // Update existing record if phone or email already present, else add
       registeredUsers = registeredUsers.filter(
         (u: any) => u.phone !== cleanPhone && u.email !== cleanEmail
       );
-      registeredUsers.push({ ...newUser, pin: cleanPin });
+      registeredUsers.push(record);
       window.localStorage.setItem(STORAGE_KEY_REGISTERED, JSON.stringify(registeredUsers));
     }
 

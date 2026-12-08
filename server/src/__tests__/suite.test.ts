@@ -40,13 +40,23 @@ describe('HOT Recharge V3 Business Logic & Calculations', () => {
     assert.strictEqual(detectCarrier('0799999999'), 'Unknown');
   });
 
-  test('Official Products Catalog: Must contain ZETDC, Econet, NetOne, and Bundles with valid ProductIds', () => {
+  test('Official Products Catalog: Must contain ProductID 100, ZETDC, Econet, NetOne, TelOne, Nyaradzo, and Bundles', () => {
     const productIds = PRODUCTS.map((p) => p.productId);
+    assert.ok(productIds.includes(100), 'Universal USD Pinless Airtime (100) missing');
     assert.ok(productIds.includes(41), 'ZETDC USD (41) missing');
     assert.ok(productIds.includes(24), 'ZETDC ZiG (24) missing');
     assert.ok(productIds.includes(101), 'Econet USD (101) missing');
     assert.ok(productIds.includes(102), 'NetOne USD (102) missing');
     assert.ok(productIds.includes(111), 'Data Bundles (111) missing');
+    assert.ok(productIds.includes(31), 'TelOne Broadband (31) missing');
+    assert.ok(productIds.includes(40), 'TelOne USD (40) missing');
+    assert.ok(productIds.includes(15), 'Nyaradzo Funeral Policy (15) missing');
+  });
+
+  test('Four Regulatory StockAccounts: Must return ZiG, ZiG Utility, USD, USD Utility wallets', async () => {
+    const accounts = await hotRechargeAdapter.getStockAccounts();
+    assert.strictEqual(accounts.length, 4);
+    assert.deepStrictEqual(accounts.map((a) => a.accountTypeId).sort(), [1, 2, 3, 4]);
   });
 });
 
@@ -55,6 +65,43 @@ describe('HOT Recharge V3 Adapter & Two-Stage Idempotency', () => {
     const cust = await hotRechargeAdapter.verifyCustomer(41, '04192837461');
     assert.strictEqual(cust.isValid, true);
     assert.strictEqual(cust.customerName, 'Brian Lupao');
+  });
+
+  test('ProductID 100 Recommended Integration: USD Pinless Airtime succeeds cleanly', async () => {
+    const res = await hotRechargeAdapter.recharge({
+      agentReference: `TEST-P100-${Date.now()}`,
+      productId: 100,
+      target: '0784529134',
+      amount: 5.0,
+      currency: 'USD'
+    });
+    assert.strictEqual(res.status, 'SUCCESS');
+    assert.ok(res.receiptNumber);
+  });
+
+  test('PIN Voucher & Failed Transaction Auditing: Dispenses PINs and logs failures accurately', async () => {
+    const pinRes = await hotRechargeAdapter.recharge({
+      agentReference: `TEST-PIN-${Date.now()}`,
+      productId: 35,
+      productCode: 'NET-PIN-1',
+      target: '0719876543',
+      amount: 1.0,
+      currency: 'USD'
+    });
+    assert.strictEqual(pinRes.status, 'SUCCESS');
+    assert.ok(pinRes.pin, 'PIN voucher should return generated PIN');
+
+    const failRef = `TEST-FAIL-${Date.now()}`;
+    const failRes = await hotRechargeAdapter.recharge({
+      agentReference: failRef,
+      productId: 100,
+      target: '0770000000',
+      amount: 1.0,
+      currency: 'USD'
+    });
+    assert.strictEqual(failRes.status, 'FAILED');
+    const queried = await hotRechargeAdapter.checkTransaction(failRef);
+    assert.strictEqual(queried?.status, 'FAILED');
   });
 
   test('Direct Recharge: Generates receipt and token for ZETDC purchase', async () => {

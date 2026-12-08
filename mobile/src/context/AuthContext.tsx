@@ -8,7 +8,13 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (identifier: string, pin: string) => Promise<UserProfile>;
-  register: (name: string, phone: string, email: string, pin: string) => Promise<UserProfile>;
+  register: (
+    name: string,
+    phone: string,
+    email: string,
+    pin: string,
+    extra?: { accountType?: string; nationalId?: string; referredBy?: string }
+  ) => Promise<UserProfile>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -50,9 +56,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     name: string,
     phone: string,
     email: string,
-    pin: string
+    pin: string,
+    extra?: { accountType?: string; nationalId?: string; referredBy?: string }
   ): Promise<UserProfile> => {
-    const registered = await AuthService.register(name, phone, email, pin);
+    const registered = await AuthService.register(name, phone, email, pin, extra);
     const session = await AuthService.getSession();
     setUser(registered);
     setToken(session.token);

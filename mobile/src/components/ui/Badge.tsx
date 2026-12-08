@@ -2,10 +2,12 @@ import React from 'react';
 import { View, Text, StyleSheet, ViewStyle, TextStyle, StyleProp } from 'react-native';
 import { Tokens } from '../../theme/tokens';
 
-export type BadgeVariant = 'success' | 'warning' | 'danger' | 'info' | 'neutral' | 'brand';
+export type BadgeVariant = 'success' | 'warning' | 'danger' | 'error' | 'info' | 'neutral' | 'brand';
 
 export interface BadgeProps {
-  children: React.ReactNode;
+  children?: React.ReactNode;
+  label?: string;
+  size?: 'sm' | 'md';
   variant?: BadgeVariant;
   style?: StyleProp<ViewStyle>;
   labelStyle?: StyleProp<TextStyle>;
@@ -22,6 +24,10 @@ const variantContainers: Record<BadgeVariant, ViewStyle> = {
     borderColor: 'rgba(255, 184, 0, 0.35)'
   },
   danger: {
+    backgroundColor: Tokens.colors.alertRedSubtle,
+    borderColor: 'rgba(239, 68, 68, 0.35)'
+  },
+  error: {
     backgroundColor: Tokens.colors.alertRedSubtle,
     borderColor: 'rgba(239, 68, 68, 0.35)'
   },
@@ -43,6 +49,7 @@ const variantLabels: Record<BadgeVariant, TextStyle> = {
   success: { color: '#6EE7B7' },
   warning: { color: '#FCD34D' },
   danger: { color: '#FCA5A5' },
+  error: { color: '#FCA5A5' },
   info: { color: '#93C5FD' },
   neutral: { color: Tokens.colors.textSecondary },
   brand: { color: '#F87171' }
@@ -52,6 +59,7 @@ const variantDots: Record<BadgeVariant, ViewStyle> = {
   success: { backgroundColor: Tokens.colors.zesaGreen },
   warning: { backgroundColor: Tokens.colors.zesaAmber },
   danger: { backgroundColor: Tokens.colors.alertRed },
+  error: { backgroundColor: Tokens.colors.alertRed },
   info: { backgroundColor: '#3B82F6' },
   neutral: { backgroundColor: Tokens.colors.textMuted },
   brand: { backgroundColor: Tokens.colors.primary }
@@ -59,6 +67,7 @@ const variantDots: Record<BadgeVariant, ViewStyle> = {
 
 export function Badge({
   children,
+  label,
   variant = 'neutral',
   style,
   labelStyle,
@@ -68,7 +77,7 @@ export function Badge({
     <View style={[styles.badge, variantContainers[variant], style]}>
       {dot && <View style={[styles.dot, variantDots[variant]]} />}
       <Text style={[styles.label, variantLabels[variant], labelStyle]}>
-        {children}
+        {children ?? label}
       </Text>
     </View>
   );

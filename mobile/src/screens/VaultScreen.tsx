@@ -1,141 +1,74 @@
-import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  Alert,
-  Clipboard,
-  Share,
-  RefreshControl,
-  Platform
-} from 'react-native';
-import { Container, Card, Input, PageHeader } from '../components/ui';
+import React from 'react';
+import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native';
+import { Container, Card, Input, Tabs, PageHeader } from '../components/ui';
 import { Tokens } from '../theme/tokens';
-import { ApiService, StoredToken } from '../services/api';
 import { VaultTokenCard } from '../components/vault/VaultTokenCard';
+import { useVaultViewModel } from '../viewmodels/useVaultViewModel';
 
 export default function VaultScreen() {
-  const [tokens, setTokens] = useState<StoredToken[]>([]);
-  const [search, setSearch] = useState('');
-  const [refreshing, setRefreshing] = useState(false);
-
-  const loadVault = async () => {
-    const list = await ApiService.getOfflineVault();
-    setTokens(list);
-  };
-
-  useEffect(() => {
-    loadVault();
-  }, []);
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await loadVault();
-    setRefreshing(false);
-  };
-
-  const copyToken = (tok: string) => {
-    const clean = tok.replace(/-/g, '');
-    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(clean);
-    } else if (Clipboard && Clipboard.setString) {
-      Clipboard.setString(clean);
-    }
-    Alert.alert('Copied! 📋', '20-digit token copied to clipboard.');
-  };
-
-  const shareToken = async (item: StoredToken) => {
-    const message = `⚡ ZESA Electricity Token\nToken: ${item.token}\nUnits: ${item.kwh || 114.5} kWh\nMeter: ${item.target}\nReceipt: ${item.receiptNumber}\nIssued by HOT Recharge V3`;
-    try {
-      if (Platform.OS === 'web') {
-        if (typeof navigator !== 'undefined' && navigator.share) {
-          await navigator.share({ title: 'ZESA Electricity Token', text: message });
-        } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
-          await navigator.clipboard.writeText(message);
-          Alert.alert('Copied for Sharing! 📲', 'Token details copied to clipboard. You can paste into WhatsApp or SMS.');
-        }
-      } else {
-        await Share.share({ message });
-      }
-    } catch (err) {
-      // User cancelled
-    }
-  };
-
-  const filtered = tokens.filter(
-    (t) =>
-      t.target.includes(search) ||
-      (t.token && t.token.includes(search)) ||
-      (t.customerName && t.customerName.toLowerCase().includes(search.toLowerCase()))
-  );
+  const vm = useVaultViewModel();
 
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: Tokens.colors.background }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Tokens.colors.hotGold} />}
+      refreshControl={<RefreshControl refreshing={vm.refreshing} onRefresh={vm.onRefresh} tintColor={Tokens.colors.hotGold} />}
     >
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
-          title="Encrypted Offline Token Vault"
-          subtitle="Cryptographically sealed local ledger ensuring all purchased electricity tokens and transaction receipts remain instantly accessible even during total nationwide grid blackouts and ISP downtime."
+          title="Transactions, Tokens & PINs Vault"
+          subtitle="Audit last transactions (Success & Failure) via /query/transaction/{AgentReference} and access stored 20-digit ZESA tokens and 16-digit PIN vouchers offline."
           badges={[
-            { label: 'OFFLINE-FIRST POS ENCLAVE', variant: 'success' },
-            { label: 'AES-ENCRYPTED CACHE', variant: 'brand' }
+            { label: 'TOKENS & PINS ARCHIVE', variant: 'warning' },
+            { label: 'SUCCESS & FAILURE AUDIT', variant: 'success' }
           ]}
         />
 
-        {/* Offline Banner Card */}
-        <Card style={styles.offlineCard}>
-          <Card.Content>
-            <View style={styles.offlineRow}>
-              <View style={styles.offlineIconBox}>
-                <Text style={styles.offlineIconText}>🛡️</Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.offlineTitle}>Air-Gapped Resiliency Guarantee</Text>
-                <Text style={styles.offlineSub}>
-                  Tokens are stored directly within your device's persistent storage enclave with HMAC integrity check. Pull down or tap refresh at any time to sync pending items.
-                </Text>
-              </View>
-            </View>
-          </Card.Content>
-        </Card>
-
-        {/* Search Bar */}
-        <View style={{ marginBottom: Tokens.spacing.xs }}>
-          <Input
-            placeholder="Search by meter number, 20-digit token, or customer name..."
-            value={search}
-            onChangeText={setSearch}
+        <View style={{ marginBottom: Tokens.spacing.md }}>
+          <Tabs
+            tabs={[
+              { id: 'ALL', label: 'All' },
+              { id: 'TOKENS_PINS', label: 'Tokens & PINs' },
+              { id: 'SUCCESS', label: 'Success' },
+              { id: 'FAILED', label: 'Failed' }
+            ]}
+            activeTab={vm.filter}
+            onTabChange={(k) => vm.setFilter(k as any)}
           />
         </View>
 
-        {/* Count Indicator */}
+        <View style={{ marginBottom: Tokens.spacing.xs }}>
+          <Input
+            placeholder="Search by phone, meter, 20-digit token, PIN, or receipt..."
+            value={vm.search}
+            onChangeText={vm.setSearch}
+          />
+        </View>
+
         <View style={styles.countRow}>
           <Text style={styles.countText}>
-            Showing {filtered.length} stored {filtered.length === 1 ? 'record' : 'records'}
+            Showing {vm.filtered.length} {vm.filtered.length === 1 ? 'transaction' : 'transactions'}
           </Text>
         </View>
 
-        {/* Tokens List */}
-        {filtered.length === 0 ? (
+        {vm.filtered.length === 0 ? (
           <Card style={styles.emptyCard}>
             <Card.Content>
               <Text style={styles.emptyIcon}>📂</Text>
-              <Text style={styles.emptyTitle}>No matching tokens found</Text>
+              <Text style={styles.emptyTitle}>No matching transactions found</Text>
               <Text style={styles.emptySub}>
-                Purchases made through ZESA or Airtime screens will automatically sync and persist in this offline repository.
+                Completed or failed recharges across ZESA, Airtime, PIN Vouchers, TelOne, and Nyaradzo appear here automatically.
               </Text>
             </Card.Content>
           </Card>
         ) : (
-          filtered.map((item) => (
+          vm.filtered.map((item) => (
             <VaultTokenCard
               key={item.id}
               item={item}
-              onCopyToken={copyToken}
-              onShareToken={shareToken}
+              onCopyToken={vm.copyDigits}
+              onShareToken={vm.shareRecord}
+              onRecheckStatus={vm.recheckTransactionStatus}
+              checking={vm.checkingRef === item.id}
             />
           ))
         )}
@@ -147,59 +80,26 @@ export default function VaultScreen() {
 }
 
 const styles = StyleSheet.create({
-  offlineCard: {
-    marginBottom: Tokens.spacing.lg,
-    borderColor: 'rgba(16, 185, 129, 0.3)',
-    backgroundColor: 'rgba(16, 185, 129, 0.05)'
-  },
-  offlineRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Tokens.spacing.md
-  },
-  offlineIconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: Tokens.radii.md,
-    backgroundColor: 'rgba(16, 185, 129, 0.15)',
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  offlineIconText: {
-    fontSize: 22
-  },
-  offlineTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Tokens.colors.zesaGreen
-  },
-  offlineSub: {
-    fontSize: 12,
-    color: Tokens.colors.textSecondary,
-    marginTop: 2,
-    lineHeight: 18
-  },
   countRow: {
-    marginBottom: Tokens.spacing.md,
-    paddingHorizontal: 2
+    marginBottom: Tokens.spacing.sm
   },
   countText: {
     fontSize: 12,
-    color: Tokens.colors.textMuted
+    color: Tokens.colors.textMuted,
+    fontWeight: '600'
   },
   emptyCard: {
-    paddingVertical: Tokens.spacing.xl,
-    alignItems: 'center',
-    textAlign: 'center'
+    padding: Tokens.spacing.xl,
+    alignItems: 'center'
   },
   emptyIcon: {
     fontSize: 36,
-    marginBottom: Tokens.spacing.sm,
-    textAlign: 'center'
+    textAlign: 'center',
+    marginBottom: 8
   },
   emptyTitle: {
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: '800',
     color: Tokens.colors.textPrimary,
     textAlign: 'center'
   },
@@ -207,8 +107,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: Tokens.colors.textSecondary,
     textAlign: 'center',
-    marginTop: 4,
-    maxWidth: 400,
-    lineHeight: 18
+    marginTop: 4
   }
 });

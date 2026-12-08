@@ -27,9 +27,12 @@ export interface DbTransaction {
   amount: number;
   currency: 'USD' | 'ZiG';
   token?: string;
+  pin?: string;
+  pinSerial?: string;
   kwh?: number;
   receiptNumber: string;
   status: 'SUCCESS' | 'PENDING' | 'FAILED' | 'RESERVED';
+  message?: string;
   timestamp: string;
   vatAmount: number;
   paymentRail?: string;

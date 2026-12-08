@@ -6,9 +6,8 @@ import {
 } from 'react-native';
 import { Container } from '../components/ui';
 import { Tokens } from '../theme/tokens';
-import { ApiService, StoredToken } from '../services/api';
-import { useAuth } from '../context/AuthContext';
-import { useWallet } from '../context/WalletContext';
+import { ApiService } from '../services/api';
+import { useDashboardViewModel } from '../viewmodels/useDashboardViewModel';
 import ExecutiveSpeedBar from '../components/ExecutiveSpeedBar';
 import PaymentStateMachineModal from '../components/PaymentStateMachineModal';
 
@@ -19,34 +18,27 @@ import { EnterpriseSystemsGrid } from '../components/dashboard/EnterpriseSystems
 import { RecentPurchasesCard } from '../components/dashboard/RecentPurchasesCard';
 
 export default function DashboardScreen({ navigation }: any) {
-  const { user } = useAuth();
-  const { currency, toggleCurrency, balanceUsd, balanceZig } = useWallet();
-  const [vaultItems, setVaultItems] = useState<StoredToken[]>([]);
-  const [refreshing, setRefreshing] = useState(false);
+  const {
+    user,
+    currency,
+    toggleCurrency,
+    balanceUsd,
+    balanceZig,
+    stockAccounts,
+    vaultItems,
+    refreshing,
+    onRefresh,
+    reloadVault
+  } = useDashboardViewModel();
   const [modalVisible, setModalVisible] = useState(false);
   const [activeOrder, setActiveOrder] = useState<any>({
     target: '04192837461',
-    customerName: user?.fullName || 'Brian Lupao',
+    customerName: user?.fullName || user?.name || 'Brian Lupao',
     amount: 20,
     currency: 'USD',
     paymentMethod: 'EcoCash USD',
     isZesa: true
   });
-
-  const loadData = async () => {
-    const items = await ApiService.getOfflineVault();
-    setVaultItems(items);
-  };
-
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    await loadData();
-    setRefreshing(false);
-  };
 
   const runQuickZesaRecharge = () => {
     setActiveOrder({
@@ -85,7 +77,7 @@ export default function DashboardScreen({ navigation }: any) {
       receiptNumber: res.receiptNumber,
       timestamp: new Date().toISOString()
     });
-    loadData();
+    reloadVault();
   };
 
   return (
@@ -114,6 +106,7 @@ export default function DashboardScreen({ navigation }: any) {
           currency={currency}
           balanceUsd={balanceUsd}
           balanceZig={balanceZig}
+          stockAccounts={stockAccounts}
           onDepositPress={() => navigation.navigate('Wallet')}
         />
 
