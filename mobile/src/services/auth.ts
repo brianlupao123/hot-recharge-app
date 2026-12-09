@@ -149,6 +149,7 @@ export const AuthService = {
     if (
       cleanId === '0784529134' ||
       cleanId === 'brianlupao98@gmail.com' ||
+      cleanId === 'lupaobrian98@gmail.com' ||
       cleanId === 'lupaob@africau.edu' ||
       cleanId === 'brian'
     ) {
