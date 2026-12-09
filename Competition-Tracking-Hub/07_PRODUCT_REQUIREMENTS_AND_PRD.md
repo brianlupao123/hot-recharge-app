@@ -1,0 +1,56 @@
+# Product Requirements Document (PRD) & Technical Specification
+
+**Project Name:** HOT Recharge Next-Generation Cross-Platform Application & Gateway  
+**Competition:** Computer Society of Zimbabwe (CSZ) × HOT Recharge App Hackathon (Round 1: 08 Dec 2026 – 18 Jan 2027)  
+**Sponsor:** HOT Recharge  
+**Lead Architect & Author:** Brian Lupao (Africa University)  
+**Target Platforms:** Android (API 24+ / Android 7.0 `<2GB RAM`), iOS, and Web PWA (React Native 0.83 + Expo 55)  
+**API Specification:** Official HOT Recharge V3 OpenAPI (`https://ssl.hot.co.zw/api/v3/`)  
+
+---
+
+## 1. Executive Summary
+
+Electronic recharge applications in Zimbabwe operate across demanding conditions: intermittent cellular connectivity, power load-shedding, low-memory smartphones (`<2GB RAM`), and segregated regulatory settlement rules across **USD** and **Zimbabwe Gold (ZiG)** (including 0% VAT / IMTT utility rules).
+
+This platform delivers an MVVM-architected, offline-resilient mobile and web system integrating the **HOT Recharge V3 API**:
+1. **Four Regulatory StockAccounts:** Segregated balances across `#1 ZiG`, `#2 ZiG Utility`, `#3 USD`, and `#4 USD Utility` (`GET /account/balance/{AccountTypeId}`).
+2. **30-Minute Bearer + Refresh Token Continuity:** Automated JWT expiry tracking and seamless token renewal via `POST /identity/refresh`.
+3. **Universal & MNO Airtime, Dynamic Bundles, and 16-Digit PINs:** Recommended **ProductID 100** (USD Pinless), **110** (ZiG Pinless), Econet (`101/7/111/16`), NetOne (`102/35` PIN EVD), and Telecel (`103/6`) with dynamic package lookups (`GET /query/stock/{ProductId}`).
+4. **Utilities & Account Payments:** ZETDC Prepaid Electricity (`41` USD / `24` ZiG), **TelOne** Fixed/Broadband/LTE (`30/31/40`), and **Nyaradzo Funeral Services** policy payments (`15`) with live account verification (`GET /query/customer/{ProductId}/{AccountNumber}`) and `NotifyNumber` SMS delivery.
+5. **Transactions, Tokens & PINs Vault:** Local persistence of **20-digit ZESA tokens** and **16-digit recharge PINs**, tracking both **`SUCCESS` and `FAILED`** outcomes with live status re-checks (`GET /query/transaction/{AgentReference}`).
+
+---
+
+## 2. Functional Requirements
+
+### 2.1 Authentication, Onboarding & Security
+* **FR-1.1 Registration Parity (`hot.co.zw/register`):** Supports Account Type selection (`Individuals`, `Retail`, `Corporates`, `API Users`), Account Name, National ID, Mobile Number, Email, Referred By, 4-digit PIN confirmation, anti-bot verification, and Terms acceptance.
+* **FR-1.2 Strict Credential Validation:** Custom registered accounts strictly enforce their registered PIN (rejecting fallback/default credentials) and hash PINs on the server using PBKDF2-SHA256 (10,000 iterations + random salt).
+* **FR-1.3 Per-Endpoint Rate Limiting & Bot Guard:** Enforces sliding-window IP limits (`register`: 8/min, `login`: 15/min, `recharge`: 45/min, `global`: 120/min) and blocks automated scanner User-Agents.
+
+### 2.2 Four StockAccounts & Treasury
+* **FR-2.1 Multi-Wallet Visibility:** Displays live balances and tax/regulatory rules for StockAccounts `1` (`ZiG`), `2` (`ZiG Utility`), `3` (`USD`), and `4` (`USD Utility`).
+* **FR-2.2 Segregated Deduction:** Utility recharges (ZETDC, Nyaradzo) debit Utility StockAccounts (`2` / `4`), while airtime, bundles, PIN vouchers, and TelOne debit standard StockAccounts (`1` / `3`).
+
+### 2.3 Telecoms: Airtime, Bundles & PIN Vouchers
+* **FR-3.1 Universal Pinless (`ProductID 100` & `110`):** Direct pinless airtime top-ups across Zimbabwean networks.
+* **FR-3.2 Carrier Auto-Detection:** Recognizes `077/078` (Econet), `071` (NetOne), and `073` (Telecel).
+* **FR-3.3 Dynamic Stock & PIN Vouchers:** Queries `/query/stock/{ProductId}` to render data bundles (`111`/`16`) and 16-digit scratch-card PIN denominations (`35`).
+
+### 2.4 ZETDC, TelOne & Nyaradzo Payments
+* **FR-4.1 Customer & Meter Verification:** Validates ZETDC 11-digit meters, TelOne landlines/accounts, and Nyaradzo policy numbers prior to payment.
+* **FR-4.2 Stepped Lifeline Tariff Estimator:** Calculates estimated kWh across ZETDC Tier 1/2/3 slabs.
+* **FR-4.3 Two-Stage Reserved Recharge:** Supports `MakeReservation` (`POST /products/recharge`) and settlement/cancellation (`POST /products/recharge/complete`).
+
+### 2.5 Transactions, Tokens & PINs Vault
+* **FR-5.1 Offline Token & PIN Access:** Stores 20-digit ZETDC tokens and 16-digit voucher PINs locally for zero-connectivity access.
+* **FR-5.2 Success & Failure Auditing:** Filters history by `All`, `Tokens & PINs`, `Success`, and `Failed`, with 1-tap `Check Status` querying `/query/transaction/{AgentReference}`.
+
+---
+
+## 3. Non-Functional & Hardware Benchmarks
+
+* **Architecture:** Model-View-ViewModel (**MVVM**) in React Native 0.83 + Expo 55 (TypeScript) backed by an Express + TypeScript API Gateway.
+* **Target Hardware Profile:** Clean Android API 24 (Android 7.0) devices with `<2GB RAM` and slow processors (Hermes bytecode engine, `20/20` `expo-doctor` checks passed).
+* **Automated Quality Gate:** `17/17` passing backend unit tests (`server/src/__tests__/suite.test.ts`) and `0` TypeScript compilation errors across both `server/` and `mobile/`.

@@ -11,13 +11,13 @@
 ```mermaid
 flowchart TD
     subgraph ClientViews ["Presentation Views (React Native / Expo 55 — Android API 24+, iOS & Web)"]
-        SCREENS["Screens (Dashboard, ZESA, Airtime, Utilities, Vault, Wallet, Fleet, Login)"]
-        UI["Atomic UI Primitives (Container, Card, Badge, Button, Tabs, Input, KpiCard, PageHeader)"]
-        NAV["AppNavigator (Bottom Tabs & Native Stack)"]
+        SCREENS["11 MVVM Screens (Dashboard, ZESA, Airtime, Utilities, DynamicCatalog, Vault, Wallet, Fleet, Analytics, Agent, Login)"]
+        UI["Atomic UI Primitives (Container, Card, Badge, Button, Tabs, Input, KpiCard, PageHeader, KeyboardSafeScroll)"]
+        NAV["AppNavigator (Safe-Area Bottom Tabs & Native Stack)"]
     end
 
-    subgraph ViewModelLayer ["MVVM ViewModel & Context State Layer"]
-        VMS["ViewModels (useDashboardViewModel, useAirtimeViewModel, useUtilitiesViewModel, useVaultViewModel)"]
+    subgraph ViewModelLayer ["100% Uniform MVVM ViewModel & Context State Layer"]
+        VMS["11 ViewModels (use{Dashboard,Airtime,Zesa,Utilities,DynamicCatalog,Vault,Wallet,Auth,MeterFleet,Analytics,Agent}ViewModel)"]
         CTX["Contexts (AuthContext, WalletContext — 4 Regulatory StockAccounts)"]
     end
 
@@ -123,10 +123,10 @@ To comply with Zimbabwean IMTT and ZIMRA VAT rules, balances are segregated acro
 
 | `AccountTypeId` | StockAccount Name | Currency | Regulatory & Tax Rule | Funded Products |
 | :--- | :--- | :--- | :--- | :--- |
-| **1** | **ZiG** | `ZiG` | Standard 15% VAT wallet | Universal ZiG Airtime (`110`), Econet/Telecel ZiG (`7`/`6`), Econet ZiG Data (`16`), TelOne ZiG (`30`/`31`) |
-| **2** | **ZiG Utility** | `ZiG` | 0% VAT / IMTT utility rules | ZETDC ZiG Prepaid (`24`), Nyaradzo Funeral Policy (`15`) |
-| **3** | **USD** | `USD` | Standard 15% VAT wallet | Universal USD Pinless (`100`), Econet/NetOne/Telecel USD (`101`/`102`/`103`), Bundles (`111`), NetOne PIN (`35`), TelOne USD (`40`) |
-| **4** | **USD Utility** | `USD` | 0% VAT / IMTT utility rules | ZETDC USD Prepaid (`41`) |
+| **1** | **ZiG** | `ZiG` | Standard 15% VAT wallet | Universal ZWG Airtime (`200`), Econet/NetOne/Telecel ZWG (`7`/`8`/`6`), Econet ZWG Data (`16`), TelOne ZWG (`30`/`31`/`32`/`33`) |
+| **2** | **ZiG Utility** | `ZiG` | 0% VAT / IMTT utility rules | ZETDC ZWG Prepaid (`24`), Nyaradzo Funeral Policy ZWG (`15`) |
+| **3** | **USD** | `USD` | Standard 15% VAT wallet | Universal USD Pinless (`100`), Econet/NetOne/Telecel USD (`101`/`102`/`103`), Bundles (`111`/`47`), NetOne PIN/Bundles (`35`), TelOne USD (`40`) |
+| **4** | **USD Utility** | `USD` | 0% VAT / IMTT utility rules | ZETDC USD Prepaid (`41`), Nyaradzo Funeral Policy USD (`42`) |
 
 ---
 
