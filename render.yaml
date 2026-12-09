@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: hot-recharge-v3-gateway
+    runtime: node
+    region: oregon
+    plan: free
+    rootDir: server
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOT_RECHARGE_BASE_URL
+        value: https://ssl.hot.co.zw/api/v3/
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: HOT_RECHARGE_ACCESS_CODE
+        sync: false
+      - key: HOT_RECHARGE_PASSWORD
+        sync: false
