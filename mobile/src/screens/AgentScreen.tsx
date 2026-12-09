@@ -1,39 +1,24 @@
-import React, { useState, useEffect } from 'react';
-import { ScrollView, View, Alert } from 'react-native';
-import { Container, Card, Button, Input, Badge, PageHeader, KpiCard, DataRow } from '../components/ui';
+import React from 'react';
+import { View } from 'react-native';
+import {
+  Container,
+  Card,
+  Button,
+  Input,
+  Badge,
+  PageHeader,
+  KpiCard,
+  DataRow,
+  KeyboardSafeScroll
+} from '../components/ui';
 import { Tokens } from '../theme/tokens';
-import { ApiService, AgentMetrics } from '../services/api';
+import { useAgentViewModel } from '../viewmodels/useAgentViewModel';
 
 export default function AgentScreen() {
-  const [metrics, setMetrics] = useState<AgentMetrics | null>(null);
-  const [sellTarget, setSellTarget] = useState('0771234567');
-  const [sellAmount, setSellAmount] = useState('5');
-  const [dispensing, setDispensing] = useState(false);
-
-  useEffect(() => {
-    ApiService.getAgentMetrics().then(setMetrics);
-  }, []);
-
-  const handleAgentSell = () => {
-    const num = parseFloat(sellAmount);
-    if (!sellTarget || isNaN(num) || num <= 0) {
-      Alert.alert('Validation Error', 'Please enter a valid target number and amount.');
-      return;
-    }
-
-    setDispensing(true);
-    setTimeout(() => {
-      setDispensing(false);
-      const commission = (num * 0.025).toFixed(2);
-      Alert.alert(
-        'Voucher Dispensed to Walk-in Customer! ⚡',
-        `Sold: $${num.toFixed(2)} Airtime to ${sellTarget}\nEarned Commission: +$${commission} USD\nFloat balance and commissions updated.`
-      );
-    }, 900);
-  };
+  const vm = useAgentViewModel();
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: Tokens.colors.background }}>
+    <KeyboardSafeScroll>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
           title="Merchant & Reseller Agent Console"
@@ -44,24 +29,22 @@ export default function AgentScreen() {
           ]}
         />
 
-        {/* Float & Commission KPI Cards */}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Tokens.spacing.md, marginBottom: Tokens.spacing.lg }}>
           <KpiCard
             label="Till Float Balance (USD)"
-            value={`$${metrics?.floatBalanceUsd.toFixed(2) || '540.25'}`}
-            subtitle={`Till ID: ${metrics?.tillNumber || 'HOT-TILL-8842'}`}
+            value={`$${vm.metrics?.floatBalanceUsd.toFixed(2) || '540.25'}`}
+            subtitle={`Till ID: ${vm.metrics?.tillNumber || 'HOT-TILL-8842'}`}
             borderColor="rgba(245, 166, 35, 0.4)"
           />
           <KpiCard
             label="Commissions Earned (USD)"
-            value={`+$${metrics?.commissionsEarnedUsd.toFixed(2) || '48.60'}`}
-            subtitle={`Today's Transactions: ${metrics?.todaySalesCount || 19}`}
+            value={`+$${vm.metrics?.commissionsEarnedUsd.toFixed(2) || '48.60'}`}
+            subtitle={`Today's Transactions: ${vm.metrics?.todaySalesCount || 19}`}
             valueColor={Tokens.colors.zesaGreen}
             borderColor="rgba(16, 185, 129, 0.4)"
           />
         </View>
 
-        {/* Commission Rates Table */}
         <Card style={{ marginBottom: Tokens.spacing.lg }}>
           <Card.Header>
             <Card.Title>Official Agent Commission Structure</Card.Title>
@@ -83,42 +66,39 @@ export default function AgentScreen() {
           </Card.Content>
         </Card>
 
-        {/* POS Rapid Dispenser Card */}
         <Card style={{ marginBottom: Tokens.spacing.lg }}>
           <Card.Header>
             <Card.Title>Rapid Walk-in POS Dispenser</Card.Title>
-            <Card.Description>Issue airtime or ZESA token directly from merchant float</Card.Description>
+            <Card.Description>Issue Product #100 pinless airtime directly from merchant float</Card.Description>
           </Card.Header>
           <Card.Content>
             <Input
-              label="Customer Phone or Meter Number"
+              label="Customer Phone Number"
               placeholder="e.g. 0771234567"
-              value={sellTarget}
-              onChangeText={setSellTarget}
+              value={vm.sellTarget}
+              onChangeText={vm.setSellTarget}
               keyboardType="phone-pad"
             />
 
             <Input
               label="Dispensation Amount (USD)"
               placeholder="e.g. 5"
-              value={sellAmount}
-              onChangeText={setSellAmount}
+              value={vm.sellAmount}
+              onChangeText={vm.setSellAmount}
               keyboardType="decimal-pad"
             />
 
             <Button
               variant="primary"
               size="lg"
-              loading={dispensing}
-              onPress={handleAgentSell}
+              loading={vm.dispensing}
+              onPress={vm.handleAgentSell}
             >
-              Sell Voucher & Earn Commission (+${(parseFloat(sellAmount || '0') * 0.025).toFixed(2)} USD)
+              Sell Voucher & Earn Commission (+${vm.estimatedCommission} USD)
             </Button>
           </Card.Content>
         </Card>
-
-        <View style={{ height: 48 }} />
       </Container>
-    </ScrollView>
+    </KeyboardSafeScroll>
   );
 }

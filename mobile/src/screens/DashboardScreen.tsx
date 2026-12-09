@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   View,
-  ScrollView,
   RefreshControl
 } from 'react-native';
-import { Container } from '../components/ui';
+import { Container, KeyboardSafeScroll } from '../components/ui';
 import { Tokens } from '../theme/tokens';
 import { ApiService } from '../services/api';
 import { useDashboardViewModel } from '../viewmodels/useDashboardViewModel';
@@ -81,8 +80,7 @@ export default function DashboardScreen({ navigation }: any) {
   };
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: Tokens.colors.background }}
+    <KeyboardSafeScroll
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Tokens.colors.hotGold} />}
     >
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
@@ -130,8 +128,8 @@ export default function DashboardScreen({ navigation }: any) {
           orderDetails={activeOrder}
         />
 
-        <View style={{ height: 48 }} />
+        <View style={{ height: 24 }} />
       </Container>
-    </ScrollView>
+    </KeyboardSafeScroll>
   );
 }

@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View } from 'react-native';
 import { Card, Button, Badge, DataRow } from '../ui';
 import { UserProfile } from '../../types';
 import { walletStyles } from './wallet.styles';
+import { ApkDownloadQrModal } from '../ApkDownloadQrModal';
 
 export interface AccountProfileCardProps {
   user: UserProfile | null;
@@ -10,6 +11,8 @@ export interface AccountProfileCardProps {
 }
 
 export function AccountProfileCard({ user, onSignOut }: AccountProfileCardProps) {
+  const [qrVisible, setQrVisible] = useState(false);
+
   return (
     <Card style={walletStyles.sectionCard}>
       <Card.Header>
@@ -17,8 +20,8 @@ export function AccountProfileCard({ user, onSignOut }: AccountProfileCardProps)
         <Card.Description>Enterprise credential verified for CSZ Hackathon 2026</Card.Description>
       </Card.Header>
       <Card.Content>
-        <DataRow label="Account Holder" value={user?.fullName || 'Brian Lupao'} />
-        <DataRow label="Registered Phone" value={user?.phoneNumber || '+263 78 452 9134'} />
+        <DataRow label="Account Holder" value={user?.fullName || user?.name || 'Brian Lupao'} />
+        <DataRow label="Registered Phone" value={user?.phoneNumber || user?.phone || '+263 78 452 9134'} />
         <DataRow label="Institution / Dept" value={user?.institution || 'Africa University (Computer Science & IT)'} />
         <DataRow
           label="Assigned Role"
@@ -29,17 +32,28 @@ export function AccountProfileCard({ user, onSignOut }: AccountProfileCardProps)
           value={<Badge variant="success" label="CONNECTED / LIVE SANDBOX" size="sm" />}
         />
 
-        <View style={walletStyles.signOutBox}>
+        <View style={[walletStyles.signOutBox, { gap: 10 }]}>
+          <Button
+            variant="secondary"
+            size="md"
+            onPress={() => setQrVisible(true)}
+            fullWidth
+          >
+            📲 Share Android APK Install QR Code
+          </Button>
           <Button
             variant="outline"
             size="md"
             onPress={onSignOut}
             style={walletStyles.signOutBtn}
+            fullWidth
           >
             Sign Out of Account
           </Button>
         </View>
       </Card.Content>
+
+      <ApkDownloadQrModal visible={qrVisible} onClose={() => setQrVisible(false)} />
     </Card>
   );
 }

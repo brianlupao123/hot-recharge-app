@@ -1,7 +1,8 @@
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { Text, TouchableOpacity } from 'react-native';
+import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../theme/theme';
 import { AuthService } from '../services/auth';
 
@@ -16,11 +17,23 @@ import MeterFleetScreen from '../screens/MeterFleetScreen';
 import AnalyticsScreen from '../screens/AnalyticsScreen';
 import AgentScreen from '../screens/AgentScreen';
 import UtilitiesScreen from '../screens/UtilitiesScreen';
+import DynamicCatalogScreen from '../screens/DynamicCatalogScreen';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
+function TabIconBadge({ symbol, focused }: { symbol: string; focused: boolean }) {
+  return (
+    <View style={[styles.iconPill, focused && styles.iconPillFocused]}>
+      <Text style={styles.iconGlyph}>{symbol}</Text>
+    </View>
+  );
+}
+
 function BottomTabs({ navigation }: any) {
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(insets.bottom, 10);
+
   return (
     <Tab.Navigator
       screenOptions={{
@@ -30,7 +43,7 @@ function BottomTabs({ navigation }: any) {
         headerTitleStyle: {
           fontWeight: '900',
           color: Colors.hotRed,
-          fontSize: 18
+          fontSize: 17
         },
         headerRight: () => (
           <TouchableOpacity
@@ -38,18 +51,23 @@ function BottomTabs({ navigation }: any) {
               await AuthService.logout();
               navigation.replace('Landing');
             }}
-            style={{ marginRight: 14, paddingVertical: 5, paddingHorizontal: 12, borderRadius: 8, backgroundColor: '#1E2330', borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.12)' }}
+            style={styles.signOutBtn}
           >
-            <Text style={{ color: '#EF4444', fontSize: 11, fontWeight: '700' }}>Sign Out</Text>
+            <Text style={styles.signOutText}>Sign Out</Text>
           </TouchableOpacity>
         ),
         tabBarStyle: {
-          backgroundColor: Colors.surface,
-          borderTopColor: Colors.border,
+          backgroundColor: '#0A0E17',
+          borderTopColor: 'rgba(255, 255, 255, 0.12)',
           borderTopWidth: 1,
-          height: 62,
-          paddingBottom: 8,
+          height: 62 + bottomInset,
+          paddingBottom: bottomInset,
           paddingTop: 6
+        },
+        tabBarLabelStyle: {
+          fontSize: 11,
+          fontWeight: '700',
+          marginTop: 2
         },
         tabBarActiveTintColor: Colors.hotRed,
         tabBarInactiveTintColor: Colors.textMuted
@@ -61,7 +79,7 @@ function BottomTabs({ navigation }: any) {
         options={{
           title: 'Home',
           headerTitle: 'HOT RECHARGE',
-          tabBarIcon: () => <Text style={{ fontSize: 18 }}>🏠</Text>
+          tabBarIcon: ({ focused }) => <TabIconBadge symbol="🏠" focused={focused} />
         }}
       />
       <Tab.Screen
@@ -70,7 +88,7 @@ function BottomTabs({ navigation }: any) {
         options={{
           title: 'ZESA',
           headerTitle: 'ZETDC PREPAID ELECTRICITY',
-          tabBarIcon: () => <Text style={{ fontSize: 18 }}>⚡</Text>
+          tabBarIcon: ({ focused }) => <TabIconBadge symbol="⚡" focused={focused} />
         }}
       />
       <Tab.Screen
@@ -79,7 +97,7 @@ function BottomTabs({ navigation }: any) {
         options={{
           title: 'Airtime',
           headerTitle: 'AIRTIME & DATA BUNDLES',
-          tabBarIcon: () => <Text style={{ fontSize: 18 }}>📱</Text>
+          tabBarIcon: ({ focused }) => <TabIconBadge symbol="📱" focused={focused} />
         }}
       />
       <Tab.Screen
@@ -88,7 +106,7 @@ function BottomTabs({ navigation }: any) {
         options={{
           title: 'Vault',
           headerTitle: 'OFFLINE TOKEN VAULT',
-          tabBarIcon: () => <Text style={{ fontSize: 18 }}>🔒</Text>
+          tabBarIcon: ({ focused }) => <TabIconBadge symbol="🔒" focused={focused} />
         }}
       />
       <Tab.Screen
@@ -97,7 +115,7 @@ function BottomTabs({ navigation }: any) {
         options={{
           title: 'Wallet',
           headerTitle: 'MULTI-CURRENCY WALLET',
-          tabBarIcon: () => <Text style={{ fontSize: 18 }}>💳</Text>
+          tabBarIcon: ({ focused }) => <TabIconBadge symbol="💳" focused={focused} />
         }}
       />
     </Tab.Navigator>
@@ -140,7 +158,7 @@ export default function AppNavigator() {
         options={{ headerShown: false }}
       />
 
-      {/* 4. Enterprise Subsystems */}
+      {/* 4. Enterprise & Dynamic V3 Subsystems */}
       <Stack.Screen
         name="Fleet"
         component={MeterFleetScreen}
@@ -169,6 +187,47 @@ export default function AppNavigator() {
           title: 'TelOne & Nyaradzo Payments'
         }}
       />
+      <Stack.Screen
+        name="Catalog"
+        component={DynamicCatalogScreen}
+        options={{
+          title: 'Dynamic HOT V3 Catalog'
+        }}
+      />
     </Stack.Navigator>
   );
 }
+
+const styles = StyleSheet.create({
+  signOutBtn: {
+    marginRight: 14,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: '#1E2330',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.14)'
+  },
+  signOutText: {
+    color: '#EF4444',
+    fontSize: 11,
+    fontWeight: '700'
+  },
+  iconPill: {
+    width: 46,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  iconPillFocused: {
+    backgroundColor: 'rgba(229, 25, 55, 0.22)',
+    borderWidth: 1,
+    borderColor: 'rgba(229, 25, 55, 0.45)'
+  },
+  iconGlyph: {
+    fontSize: 16,
+    lineHeight: 20,
+    textAlign: 'center'
+  }
+});

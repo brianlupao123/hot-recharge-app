@@ -21,7 +21,8 @@
         "backgroundColor": "#E51937"
       },
       "package": "zw.co.hotrecharge.app",
-      "versionCode": 2,
+      "versionCode": 3,
+      "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "INTERNET",
         "ACCESS_NETWORK_STATE",
@@ -31,6 +32,11 @@
     "web": {
       "favicon": "./assets/favicon.png",
       "bundler": "metro"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "5bf69ecb-87ef-4ed6-baaa-5e3ab8881b54"
+      }
     }
   }
 }

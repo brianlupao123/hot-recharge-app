@@ -1,6 +1,6 @@
 import React from 'react';
-import { ScrollView, View, Text, TouchableOpacity } from 'react-native';
-import { Container, Card, Input, Button, Tabs, Badge, PageHeader } from '../components/ui';
+import { View, Text, TouchableOpacity } from 'react-native';
+import { Container, Card, Input, Button, Tabs, Badge, PageHeader, KeyboardSafeScroll } from '../components/ui';
 import { Tokens } from '../theme/tokens';
 import { useUtilitiesViewModel } from '../viewmodels/useUtilitiesViewModel';
 
@@ -8,7 +8,7 @@ export default function UtilitiesScreen({ route }: any) {
   const vm = useUtilitiesViewModel(route?.params?.provider);
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: Tokens.colors.background }}>
+    <KeyboardSafeScroll>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
           title="TelOne & Nyaradzo Bill Payments"
@@ -168,8 +168,8 @@ export default function UtilitiesScreen({ route }: any) {
           Pay {vm.provider === 'NYARADZO' ? `Nyaradzo Policy (${vm.amount} ZiG)` : `TelOne (${vm.currency === 'USD' ? '$' : ''}${vm.amount} ${vm.currency})`}
         </Button>
 
-        <View style={{ height: 48 }} />
+        <View style={{ height: 24 }} />
       </Container>
-    </ScrollView>
+    </KeyboardSafeScroll>
   );
 }

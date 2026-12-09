@@ -38,9 +38,13 @@ graph TD
 
 ## 2. Official System User Manual
 
-### 2.1 Accessing or Installing the Application
-1. **Instant Web / Mobile PWA:** Open [https://hot-recharge-zimbabwe.vercel.app](https://hot-recharge-zimbabwe.vercel.app) in Chrome or Safari and select **Add to Home Screen**.
-2. **Native Android APK (Android 7.0 / API 24+, `<2GB RAM`):** Built via `eas build -p android --profile preview` inside `mobile/` (`20/20` `expo-doctor` checks passing).
+### 2.1 Accessing or Installing the Application (1-Scan Judge QR & Hardware Verification)
+1. **Instant Web / Mobile PWA:** Open [https://hot-recharge-zimbabwe.vercel.app](https://hot-recharge-zimbabwe.vercel.app) in Chrome or Safari and select **Add to Home Screen** (or click **📲 Scan QR for Android APK** right on the landing page).
+2. **1-Scan Native Android APK (`zw.co.hotrecharge.app`, Android 7.0 / API 24+, `<2GB RAM`):** Scan the permanent QR code below (or visit [https://hot-recharge-zimbabwe.vercel.app/download.html](https://hot-recharge-zimbabwe.vercel.app/download.html)) to download and install the signed native `.apk` built on Expo EAS Cloud (`20/20` `expo-doctor` checks passing).
+
+| Permanent Judge APK Install QR | Physical Android Hardware: 4 StockAccounts | Physical Android Hardware: 0% VAT Utility Wallet | Physical Android Hardware: Verified CSZ Profile |
+| :---: | :---: | :---: | :---: |
+| ![APK QR](./assets/hot-recharge-apk-qr.png) | ![Home 4 StockAccounts](./assets/phone-1-home-4-stockaccounts.jpg) | ![Utility Wallet](./assets/phone-2-wallet-utility-topup.jpg) | ![Verified Profile](./assets/phone-3-verified-profile.jpg) |
 
 ### 2.2 Registration (`hot.co.zw/register` Format) & Sign-In
 1. To create a custom account, tap **Sign Out** (top-right) $\rightarrow$ **Sign In** $\rightarrow$ **Create Account**.
@@ -75,6 +79,11 @@ graph TD
 2. Filter records across **All**, **Tokens & PINs**, **Success**, and **Failed**.
    * *(QA Tip: Recharging a target number ending in `0000` in sandbox mode simulates an upstream carrier rejection so you can verify `FAILED` transaction logging and error reasons.)*
 3. Copy or share any **20-digit ZESA token** or **16-digit PIN voucher** offline, or tap **Check Status** to re-verify any transaction via `/query/transaction/{AgentReference}`.
+
+### 2.8 Dynamic All-Products HOT V3 Explorer (`GET /products/0`)
+1. From the **Home Dashboard**, tap **All Live HOT V3 Products (Dynamic Explorer)**.
+2. Filter across all **4 StockAccounts** (`#1 ZiG`, `#2 ZiG Utility`, `#3 USD`, `#4 USD Utility`) or search by Product ID (`100`, `200`, `41`, `40`, `42`, `15`, `47`, `111`, `35`).
+3. Selecting any product automatically generates input fields from its live `requiredOptions` (`ProductCode`, `NotifyNumber`, etc.), fetches dynamic packages via `/query/stock/{ProductId}`, supports `/query/customer` verification, and executes `POST /products/recharge`.
 
 ---
 

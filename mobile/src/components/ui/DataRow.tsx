@@ -44,20 +44,25 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 9,
+    alignItems: 'flex-start',
+    gap: 12,
+    paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(255, 255, 255, 0.05)'
   },
   label: {
     fontSize: 13,
     color: Tokens.colors.textSecondary,
-    fontWeight: '500'
+    fontWeight: '500',
+    flexShrink: 0,
+    maxWidth: '46%'
   },
   value: {
     fontSize: 13,
     color: Tokens.colors.textPrimary,
-    fontWeight: '700'
+    fontWeight: '700',
+    flex: 1,
+    textAlign: 'right'
   },
   monospace: {
     fontFamily: 'monospace',

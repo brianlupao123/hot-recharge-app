@@ -15,6 +15,9 @@ web-build/
 # Build artifacts
 dist/
 build/
+releases/
+*.apk
+*.aab
 *.tmp
 *.log
 

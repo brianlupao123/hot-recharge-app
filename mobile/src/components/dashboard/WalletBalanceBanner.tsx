@@ -26,14 +26,14 @@ export function WalletBalanceBanner({
     <Card style={dashboardStyles.balanceCard}>
       <Card.Content>
         <View style={dashboardStyles.balanceRow}>
-          <View>
+          <View style={{ flex: 1, paddingRight: 10 }}>
             <Text style={dashboardStyles.balanceLabel}>4-Wallet Regulatory StockAccounts</Text>
             <Text style={dashboardStyles.balanceAmount}>
               {currency === 'USD' ? `$${balanceUsd.toFixed(2)}` : `${balanceZig.toFixed(2)}`}{' '}
               <Text style={dashboardStyles.currencyCode}>{currency}</Text>
             </Text>
           </View>
-          <Button variant="primary" size="md" onPress={onDepositPress}>
+          <Button variant="primary" size="sm" onPress={onDepositPress}>
             Stock Wallets
           </Button>
         </View>

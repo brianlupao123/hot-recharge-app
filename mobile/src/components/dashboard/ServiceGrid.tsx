@@ -71,6 +71,18 @@ export function ServiceGrid({ onNavigate }: ServiceGridProps) {
           <Text style={dashboardStyles.tileTitle}>Nyaradzo</Text>
           <Text style={dashboardStyles.tileSubtitle}>Funeral Policy Payments</Text>
         </TouchableOpacity>
+
+        {/* All V3 Dynamic Products Explorer */}
+        <TouchableOpacity
+          style={[dashboardStyles.tile, { borderColor: '#8B5CF6', minWidth: '100%' }]}
+          onPress={() => onNavigate('Catalog')}
+        >
+          <Text style={dashboardStyles.tileEmoji}>🧩</Text>
+          <Text style={dashboardStyles.tileTitle}>All Live HOT V3 Products (Dynamic Explorer)</Text>
+          <Text style={dashboardStyles.tileSubtitle}>
+            Auto-renders requiredOptions, metaData & /query/stock packages across all V3 products
+          </Text>
+        </TouchableOpacity>
       </View>
     </View>
   );

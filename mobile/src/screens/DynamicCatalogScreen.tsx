@@ -1,0 +1,397 @@
+import React from 'react';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import {
+  Container,
+  Card,
+  Input,
+  Button,
+  Badge,
+  PageHeader,
+  KeyboardSafeScroll
+} from '../components/ui';
+import { Tokens } from '../theme/tokens';
+import { useDynamicCatalogViewModel } from '../viewmodels/useDynamicCatalogViewModel';
+
+const WALLET_FILTERS = [
+  { id: 0, label: 'All Wallets' },
+  { id: 3, label: '#3 USD' },
+  { id: 4, label: '#4 USD Utility' },
+  { id: 1, label: '#1 ZiG' },
+  { id: 2, label: '#2 ZiG Utility' }
+];
+
+export default function DynamicCatalogScreen() {
+  const vm = useDynamicCatalogViewModel();
+
+  return (
+    <KeyboardSafeScroll>
+      <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
+        <PageHeader
+          title="Dynamic HOT V3 Product Explorer"
+          subtitle="Auto-discovers live products from GET /products/0 and dynamically builds input forms from requiredOptions, metaData, and /query/stock/{ProductId}."
+          badges={[
+            { label: `${vm.products.length} V3 PRODUCTS DISCOVERED`, variant: 'brand' },
+            { label: 'ZERO-HARDCODE SCHEMA ENGINE', variant: 'success' }
+          ]}
+        />
+
+        {/* Search & StockAccount Filter */}
+        <Card style={{ marginBottom: Tokens.spacing.md }}>
+          <Card.Content>
+            <Input
+              label="Filter Live V3 Products (by ProductID, Carrier, or Service)"
+              placeholder="e.g. 100, 200, ZETDC, TelOne, Nyaradzo, SmartBiz..."
+              value={vm.search}
+              onChangeText={vm.setSearch}
+            />
+            <View style={styles.filterRow}>
+              {WALLET_FILTERS.map((wf) => {
+                const active = vm.walletFilter === wf.id;
+                return (
+                  <TouchableOpacity
+                    key={wf.id}
+                    onPress={() => vm.setWalletFilter(wf.id)}
+                    style={[styles.filterChip, active && styles.filterChipActive]}
+                  >
+                    <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                      {wf.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </Card.Content>
+        </Card>
+
+        {/* Horizontal / Compact Grid of Discovered V3 Products */}
+        <Card style={{ marginBottom: Tokens.spacing.md }}>
+          <Card.Header>
+            <View style={styles.rowBetween}>
+              <Text style={styles.sectionTitle}>
+                Select V3 Product ({vm.filteredProducts.length})
+              </Text>
+              <TouchableOpacity onPress={vm.loadCatalog}>
+                <Text style={{ color: Tokens.colors.hotGold, fontSize: 12, fontWeight: '700' }}>
+                  ↻ Sync /products/0
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </Card.Header>
+          <Card.Content>
+            <View style={styles.productGrid}>
+              {vm.filteredProducts.map((prod) => {
+                const active = vm.selectedProduct?.productId === prod.productId;
+                return (
+                  <TouchableOpacity
+                    key={prod.productId}
+                    onPress={() => vm.selectProduct(prod)}
+                    style={[styles.productPill, active && styles.productPillActive]}
+                  >
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.productIdBadge}>ID #{prod.productId}</Text>
+                      <Text style={styles.walletBadge}>Acct #{prod.accountTypeId}</Text>
+                    </View>
+                    <Text style={styles.productName} numberOfLines={2}>
+                      {prod.name}
+                    </Text>
+                    <Text style={styles.productMeta}>
+                      {prod.currency} • {(prod.requiredOptions || []).length} req opts
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </Card.Content>
+        </Card>
+
+        {/* Dynamic Schema-Driven Form for Selected Product */}
+        {vm.selectedProduct && (
+          <Card style={{ marginBottom: Tokens.spacing.lg, borderColor: Tokens.colors.primary }}>
+            <Card.Header>
+              <View style={styles.rowBetween}>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={styles.selectedTitle}>
+                    #{vm.selectedProduct.productId} • {vm.selectedProduct.name}
+                  </Text>
+                  <Text style={styles.selectedSub}>
+                    {vm.selectedProduct.targetInfo || 'Dynamic V3 schema-driven recharge'}
+                  </Text>
+                </View>
+                <Badge
+                  variant={vm.selectedProduct.accountTypeId === 2 || vm.selectedProduct.accountTypeId === 4 ? 'info' : 'warning'}
+                  label={`StockAccount #${vm.selectedProduct.accountTypeId}`}
+                  size="sm"
+                />
+              </View>
+            </Card.Header>
+
+            <Card.Content>
+              <Input
+                label={vm.selectedProduct.targetType || 'Target Account / Mobile / Meter'}
+                value={vm.target}
+                onChangeText={vm.setTarget}
+                placeholder="Enter target account or subscriber number"
+              />
+
+              {(vm.selectedProduct.supportsCustomerQuery ||
+                [15, 24, 30, 31, 32, 33, 40, 41, 42].includes(vm.selectedProduct.productId)) && (
+                <View style={{ marginBottom: Tokens.spacing.sm }}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    loading={vm.verifyingCustomer}
+                    onPress={vm.verifyCustomer}
+                  >
+                    🔍 Run V3 /query/customer/{String(vm.selectedProduct.productId)}
+                  </Button>
+                  {vm.customerInfo && (
+                    <View style={styles.verifiedBox}>
+                      <Text style={styles.verifiedTitle}>✓ {vm.customerInfo.customerName}</Text>
+                      <Text style={styles.verifiedSub}>{vm.customerInfo.address || 'Verified via HOT V3'}</Text>
+                    </View>
+                  )}
+                </View>
+              )}
+
+              {/* Dynamic Stock / Bundles Picker from /query/stock/{ProductId} */}
+              {vm.stockPackages.length > 0 && (
+                <View style={{ marginBottom: Tokens.spacing.md }}>
+                  <Text style={styles.dynamicHeading}>
+                    Dynamic Packages (/query/stock/{vm.selectedProduct.productId})
+                  </Text>
+                  {vm.stockPackages.slice(0, 8).map((pkg: any) => {
+                    const active = String(vm.optionValues.ProductCode) === String(pkg.productCode);
+                    return (
+                      <TouchableOpacity
+                        key={pkg.productCode}
+                        onPress={() => {
+                          vm.setOptionValue('ProductCode', String(pkg.productCode));
+                          if (pkg.amount) vm.setAmount(String(pkg.amount));
+                        }}
+                        style={[styles.pkgRow, active && styles.pkgRowActive]}
+                      >
+                        <View style={{ flex: 1, paddingRight: 8 }}>
+                          <Text style={{ color: '#FFF', fontSize: 13, fontWeight: '700' }}>
+                            {pkg.name} ({pkg.productCode})
+                          </Text>
+                          {pkg.description ? (
+                            <Text style={{ color: Tokens.colors.textMuted, fontSize: 11 }}>
+                              {pkg.description}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <Text style={{ color: Tokens.colors.hotGold, fontWeight: '900', fontSize: 13 }}>
+                          {pkg.currency === 'USD' ? `$${pkg.amount}` : `${pkg.amount} ZiG`}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+
+              {/* Dynamically Generated requiredOptions Inputs */}
+              {(vm.selectedProduct.requiredOptions || []).map((opt) => (
+                <Input
+                  key={opt.name}
+                  label={`Required Option: ${opt.name} (${opt.parameterType || 'string'})`}
+                  placeholder={opt.description || `Enter ${opt.name}`}
+                  value={vm.optionValues[opt.name] || ''}
+                  onChangeText={(v) => vm.setOptionValue(opt.name, v)}
+                />
+              ))}
+
+              <Input
+                label={`Amount (${vm.selectedProduct.currency}) • Min ${vm.selectedProduct.minimumRecharge ?? 0.1} / Max ${vm.selectedProduct.maxRecharge ?? 10000}`}
+                value={vm.amount}
+                onChangeText={vm.setAmount}
+                keyboardType="decimal-pad"
+              />
+
+              <Button
+                variant="primary"
+                size="lg"
+                loading={vm.submitting}
+                disabled={vm.submitting}
+                onPress={vm.executeDynamicRecharge}
+                fullWidth
+              >
+                Execute POST /products/recharge (#{String(vm.selectedProduct.productId)})
+              </Button>
+
+              {vm.lastResult && (
+                <View style={styles.resultBox}>
+                  <Text style={styles.resultTitle}>
+                    ✓ {vm.lastResult.message || 'Transaction Completed'}
+                  </Text>
+                  {vm.lastResult.token && (
+                    <Text style={styles.resultCode}>TOKEN: {vm.lastResult.token}</Text>
+                  )}
+                  {vm.lastResult.pin && (
+                    <Text style={styles.resultCode}>PIN: {vm.lastResult.pin}</Text>
+                  )}
+                  <Text style={styles.resultSub}>
+                    Ref: {vm.lastResult.reference} • Saved to Offline Vault
+                  </Text>
+                </View>
+              )}
+            </Card.Content>
+          </Card>
+        )}
+      </Container>
+    </KeyboardSafeScroll>
+  );
+}
+
+const styles = StyleSheet.create({
+  rowBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center'
+  },
+  filterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 6
+  },
+  filterChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#0E131D',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)'
+  },
+  filterChipActive: {
+    backgroundColor: 'rgba(229, 25, 55, 0.18)',
+    borderColor: Tokens.colors.primary
+  },
+  filterChipText: {
+    color: Tokens.colors.textSecondary,
+    fontSize: 11,
+    fontWeight: '600'
+  },
+  filterChipTextActive: {
+    color: '#FFF',
+    fontWeight: '800'
+  },
+  sectionTitle: {
+    color: Tokens.colors.textPrimary,
+    fontSize: 15,
+    fontWeight: '800'
+  },
+  productGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8
+  },
+  productPill: {
+    width: '48%',
+    minWidth: 145,
+    flexGrow: 1,
+    backgroundColor: '#0C1018',
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)'
+  },
+  productPillActive: {
+    backgroundColor: 'rgba(229, 25, 55, 0.14)',
+    borderColor: Tokens.colors.primary
+  },
+  productIdBadge: {
+    color: Tokens.colors.hotGold,
+    fontSize: 11,
+    fontWeight: '900'
+  },
+  walletBadge: {
+    color: Tokens.colors.textMuted,
+    fontSize: 10,
+    fontWeight: '700'
+  },
+  productName: {
+    color: Tokens.colors.textPrimary,
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 4
+  },
+  productMeta: {
+    color: Tokens.colors.textSecondary,
+    fontSize: 10,
+    marginTop: 3
+  },
+  selectedTitle: {
+    color: Tokens.colors.textPrimary,
+    fontSize: 16,
+    fontWeight: '900'
+  },
+  selectedSub: {
+    color: Tokens.colors.textSecondary,
+    fontSize: 12,
+    marginTop: 2
+  },
+  dynamicHeading: {
+    color: Tokens.colors.hotGold,
+    fontSize: 12,
+    fontWeight: '800',
+    marginBottom: 8
+  },
+  pkgRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 10,
+    borderRadius: 8,
+    marginBottom: 6,
+    backgroundColor: '#0C1018',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)'
+  },
+  pkgRowActive: {
+    backgroundColor: 'rgba(245, 166, 35, 0.14)',
+    borderColor: Tokens.colors.hotGold
+  },
+  verifiedBox: {
+    marginTop: 8,
+    padding: 10,
+    borderRadius: 8,
+    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.35)'
+  },
+  verifiedTitle: {
+    color: Tokens.colors.zesaGreen,
+    fontSize: 12,
+    fontWeight: '800'
+  },
+  verifiedSub: {
+    color: Tokens.colors.textSecondary,
+    fontSize: 11,
+    marginTop: 2
+  },
+  resultBox: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    borderWidth: 1,
+    borderColor: Tokens.colors.zesaGreen
+  },
+  resultTitle: {
+    color: Tokens.colors.zesaGreen,
+    fontWeight: '800',
+    fontSize: 13
+  },
+  resultCode: {
+    color: '#FFF',
+    fontFamily: 'monospace',
+    fontSize: 16,
+    fontWeight: '900',
+    marginTop: 6
+  },
+  resultSub: {
+    color: Tokens.colors.textSecondary,
+    fontSize: 11,
+    marginTop: 4
+  }
+});

@@ -1,14 +1,16 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Container } from '../ui';
 import { Tokens } from '../../theme/tokens';
 import { useResponsive } from '../../hooks/useResponsive';
 
 export function LandingFooter() {
   const { isWide } = useResponsive();
+  const insets = useSafeAreaInsets();
 
   return (
-    <View style={styles.footerWrapper}>
+    <View style={[styles.footerWrapper, { paddingBottom: Math.max(insets.bottom + 28, Tokens.spacing.xxl) }]}>
       <Container style={[styles.footerContainer, isWide ? styles.footerRow : styles.footerCol]}>
         <View style={styles.brandCol}>
           <Text style={styles.brandTitle}>

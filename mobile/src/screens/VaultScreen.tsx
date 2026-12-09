@@ -1,6 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native';
-import { Container, Card, Input, Tabs, PageHeader } from '../components/ui';
+import { View, Text, StyleSheet, RefreshControl } from 'react-native';
+import { Container, Card, Input, Tabs, PageHeader, KeyboardSafeScroll } from '../components/ui';
 import { Tokens } from '../theme/tokens';
 import { VaultTokenCard } from '../components/vault/VaultTokenCard';
 import { useVaultViewModel } from '../viewmodels/useVaultViewModel';
@@ -9,8 +9,7 @@ export default function VaultScreen() {
   const vm = useVaultViewModel();
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: Tokens.colors.background }}
+    <KeyboardSafeScroll
       refreshControl={<RefreshControl refreshing={vm.refreshing} onRefresh={vm.onRefresh} tintColor={Tokens.colors.hotGold} />}
     >
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
@@ -73,9 +72,9 @@ export default function VaultScreen() {
           ))
         )}
 
-        <View style={{ height: 48 }} />
+        <View style={{ height: 24 }} />
       </Container>
-    </ScrollView>
+    </KeyboardSafeScroll>
   );
 }
 

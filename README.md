@@ -12,9 +12,20 @@
 *An enterprise-grade, MVVM-architected, offline-resilient utility & airtime platform built for the Computer Society of Zimbabwe (CSZ) × HOT Recharge App Hackathon (Round 1: 08 Dec 2026 – 18 Jan 2027).*  
 
 **🌐 Live Public Deployment (Vercel Production):** [https://hot-recharge-zimbabwe.vercel.app](https://hot-recharge-zimbabwe.vercel.app)  
+**📲 Permanent Native Android APK Download Hub:** [https://hot-recharge-zimbabwe.vercel.app/download.html](https://hot-recharge-zimbabwe.vercel.app/download.html)  
 **📋 Round 1 Done vs. Pending Register:** [`docs/ROUND_1_EXECUTION_REGISTER.md`](./docs/ROUND_1_EXECUTION_REGISTER.md)
 
 </div>
+
+---
+
+## 📲 Judge 1-Scan Native Android APK & Physical Hardware Proof
+
+Scan the permanent QR code below with any Android phone camera to install the signed **`zw.co.hotrecharge.app`** `.apk` (Android 7.0 / API 24+, `<2GB RAM` optimized):
+
+| 1-Scan Android APK Install | Physical Device: 4 StockAccounts | Physical Device: 0% VAT Utility Wallet | Physical Device: Verified CSZ Profile |
+| :---: | :---: | :---: | :---: |
+| <img src="./docs/assets/hot-recharge-apk-qr.png" width="180" alt="HOT Recharge APK QR" /> | <img src="./docs/assets/phone-1-home-4-stockaccounts.jpg" width="160" alt="4 StockAccounts on Android" /> | <img src="./docs/assets/phone-2-wallet-utility-topup.jpg" width="160" alt="USD Utility Wallet on Android" /> | <img src="./docs/assets/phone-3-verified-profile.jpg" width="160" alt="Verified Profile on Android" /> |
 
 ---
 
@@ -31,9 +42,10 @@
      - **TelOne Fixed & Broadband:** Voice, Fiber/ADSL, and LTE (`ProductId: 30`, `31`, `40` across ZiG & USD).
      - **Nyaradzo Funeral Services:** Policy verification and premium payments (`ProductId: 15`) with `NotifyNumber` SMS support.
 
-2. **MVVM Architecture & Atomic UI Design System:**
-   - Dedicated ViewModels in `mobile/src/viewmodels/` (`useDashboardViewModel`, `useAirtimeViewModel`, `useUtilitiesViewModel`, `useVaultViewModel`) cleanly decoupling business state from React Native Views.
-   - Reusable UI primitives in `mobile/src/components/ui/`: `<Container>`, `<Card>`, `<Button>`, `<Badge>`, `<Input>`, `<Tabs>`, `<PageHeader>`, `<KpiCard>`, and `<DataRow>`.
+2. **100% Uniform MVVM Architecture & Dynamic V3 Schema Engine:**
+   - Dedicated ViewModels in `mobile/src/viewmodels/` across **every screen** (`useDashboardViewModel`, `useAirtimeViewModel`, `useZesaViewModel`, `useUtilitiesViewModel`, `useDynamicCatalogViewModel`, `useVaultViewModel`, `useWalletViewModel`, `useAuthViewModel`, `useMeterFleetViewModel`, `useAnalyticsViewModel`, `useAgentViewModel`).
+   - **Dynamic HOT V3 Product Explorer (`DynamicCatalogScreen.tsx`):** Consumes `GET /products/0` and auto-generates input fields from any product's `requiredOptions`, `metaData`, and `/query/stock/{ProductId}` with zero hardcoded forms.
+   - Reusable UI primitives in `mobile/src/components/ui/`: `<Container>`, `<Card>`, `<Button>`, `<Badge>`, `<Input>`, `<Tabs>`, `<PageHeader>`, `<KpiCard>`, `<DataRow>`, and `<KeyboardSafeScroll>`.
 
 3. **Transactions, Tokens & PINs Vault (`SUCCESS` & `FAILED` Auditing):**
    - Persists both **20-digit ZETDC electricity tokens** and **16-digit recharge PINs** locally in `@hot_recharge_offline_vault` for zero-data blackout access.

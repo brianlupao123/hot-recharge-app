@@ -1,6 +1,6 @@
 import React from 'react';
-import { ScrollView, View, Text, TouchableOpacity } from 'react-native';
-import { Container, Card, Button, Tabs, Badge, PageHeader } from '../components/ui';
+import { View, Text, TouchableOpacity } from 'react-native';
+import { Container, Card, Button, Tabs, Badge, PageHeader, KeyboardSafeScroll } from '../components/ui';
 import { Tokens } from '../theme/tokens';
 import { useAirtimeViewModel } from '../viewmodels/useAirtimeViewModel';
 
@@ -12,7 +12,7 @@ export default function AirtimeScreen({ route }: any) {
   const vm = useAirtimeViewModel(route?.params?.phone, route?.params?.tab);
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: Tokens.colors.background }}>
+    <KeyboardSafeScroll>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
           title="Airtime, Bundles & PIN Vouchers"
@@ -127,8 +127,8 @@ export default function AirtimeScreen({ route }: any) {
           </Card>
         )}
 
-        <View style={{ height: 48 }} />
+        <View style={{ height: 24 }} />
       </Container>
-    </ScrollView>
+    </KeyboardSafeScroll>
   );
 }

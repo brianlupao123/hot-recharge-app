@@ -17,9 +17,9 @@ Brian Lupao
 
 #### 2. Email Address
 ```
-brianlupao98@gmail.com
+lupaobrian98@gmail.com
 ```
-*(or your official Africa University student email: e.g. `lupaob@africau.edu`)*
+*(or your official Africa University student email: `lupaob@africau.edu`)*
 
 #### 3. Mobile Number
 ```

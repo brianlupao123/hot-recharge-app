@@ -7,9 +7,10 @@ import { useResponsive } from '../../hooks/useResponsive';
 interface LandingHeroProps {
   onSignInPress: () => void;
   onSignUpPress: () => void;
+  onDownloadApkPress?: () => void;
 }
 
-export function LandingHero({ onSignInPress, onSignUpPress }: LandingHeroProps) {
+export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }: LandingHeroProps) {
   const { isWide } = useResponsive();
 
   return (
@@ -37,6 +38,11 @@ export function LandingHero({ onSignInPress, onSignUpPress }: LandingHeroProps) 
             <Button variant="outline" size="md" onPress={onSignUpPress}>
               Create Account
             </Button>
+            {onDownloadApkPress && (
+              <Button variant="secondary" size="md" onPress={onDownloadApkPress}>
+                📲 Scan QR for Android APK
+              </Button>
+            )}
           </View>
 
           <View style={styles.trustBadges}>
