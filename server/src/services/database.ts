@@ -114,7 +114,7 @@ class DatabaseService {
           id: 'USR-AU-001',
           name: 'Brian Lupao',
           phone: '0784529134',
-          email: 'brianlupao123@gmail.com',
+          email: 'brianlupao98@gmail.com',
           pinHash: defaultPinHash,
           salt: defaultSalt,
           walletBalanceUsd: 142.50,

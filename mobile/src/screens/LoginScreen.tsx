@@ -299,7 +299,7 @@ export default function LoginScreen({ navigation, route }: any) {
 
                     <Input
                       label="Email Address"
-                      placeholder="e.g. brianlupao123@gmail.com"
+                      placeholder="e.g. brianlupao98@gmail.com"
                       value={signUpEmail}
                       onChangeText={setSignUpEmail}
                       keyboardType="email-address"

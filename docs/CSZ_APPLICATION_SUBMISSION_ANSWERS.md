@@ -17,7 +17,7 @@ Brian Lupao
 
 #### 2. Email Address
 ```
-brianlupao123@gmail.com
+brianlupao98@gmail.com
 ```
 *(or your official Africa University student email: e.g. `lupaob@africau.edu`)*
 

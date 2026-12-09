@@ -28,7 +28,7 @@ const DEFAULT_ACCOUNT: UserSession = {
   id: 'USR-AU-001',
   name: 'Brian Lupao',
   phone: '0784529134',
-  email: 'brianlupao123@gmail.com',
+  email: 'brianlupao98@gmail.com',
   walletBalanceUsd: 142.50,
   walletBalanceZig: 2850.00,
   fullName: 'Brian Lupao',
@@ -148,7 +148,8 @@ export const AuthService = {
     // 3. Check default verified pre-seeded account (Only if NOT overwritten by custom registration)
     if (
       cleanId === '0784529134' ||
-      cleanId === 'brianlupao123@gmail.com' ||
+      cleanId === 'brianlupao98@gmail.com' ||
+      cleanId === 'lupaob@africau.edu' ||
       cleanId === 'brian'
     ) {
       if (cleanPin === '1234') {

@@ -4,13 +4,13 @@
       "id": "USR-AU-001",
       "name": "Brian Lupao",
       "phone": "0784529134",
-      "email": "brianlupao123@gmail.com",
+      "email": "brianlupao98@gmail.com",
       "pinHash": "40485c4f705d602130ecb0968fe43c2685a96813b45729ab22304dacb9ff33db",
       "salt": "850191f25022a3c2f2a9e00202e37518",
       "walletBalanceUsd": 142.5,
       "walletBalanceZig": 2850,
       "createdAt": "2026-11-19T11:50:16.911Z",
-      "lastLogin": "2026-12-08T10:13:39.190Z"
+      "lastLogin": "2026-12-08T22:10:50.577Z"
     },
     {
       "id": "USR-1795089017004",
@@ -71,6 +71,18 @@
       "walletBalanceZig": 1000,
       "createdAt": "2026-12-08T10:13:39.226Z",
       "lastLogin": "2026-12-08T10:13:39.243Z"
+    },
+    {
+      "id": "USR-1796767850635",
+      "name": "Test Member",
+      "phone": "0784655411",
+      "email": "user1796767850614@africau.edu",
+      "pinHash": "18794f96d301cb1a16614bfb4e6db67601e9f9e269424478cba373dce52a9db4",
+      "salt": "a3949a2783d1d4e796540d65c74261b2",
+      "walletBalanceUsd": 50,
+      "walletBalanceZig": 1000,
+      "createdAt": "2026-12-08T22:10:50.635Z",
+      "lastLogin": "2026-12-08T22:10:50.663Z"
     }
   ],
   "transactions": [
@@ -115,7 +127,7 @@
   "auditLogs": [],
   "meta": {
     "initializedAt": "2026-11-19T11:50:16.916Z",
-    "lastUpdated": "2026-12-08T10:13:39.243Z",
+    "lastUpdated": "2026-12-08T22:10:50.663Z",
     "version": "1.2.0-secure"
   }
 }

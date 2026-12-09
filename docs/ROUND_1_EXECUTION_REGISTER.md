@@ -1,7 +1,7 @@
 # CSZ × HOT Recharge App Hackathon — Round 1 Execution Register
 ## Official Status Ledger: Completed (Done) vs. Pending (Not Yet Done)
 
-**Candidate:** Brian Lupao (`lupaob@africau.edu` / `brianlupao123@gmail.com`)  
+**Candidate:** Brian Lupao (`lupaob@africau.edu` / `brianlupao98@gmail.com`)  
 **Institution:** Africa University — Dept. of Computer Science & Information Technology  
 **Round 1 Window:** **08 December 2026 $\rightarrow$ 18 January 2027** (41 Days)  
 **Last Audited:** 08 December 2026  
@@ -58,7 +58,7 @@ These are the **exact remaining items** required to move from our verified sandb
 | **PEND-05** | **Generic Dynamic Product & `requiredOptions` Explorer Screen** | Takudzwa's email notes: *"The list of products and fields is dynamic – and you would be able to reliably use this to create a dynamically updated list of products."* While Econet, NetOne, Telecel, TelOne, ZESA, and Nyaradzo query `/products` and `/query/stock/{ProductId}`, adding a dynamic **"All Live V3 Products"** browser that auto-generates input fields from any product's `requiredOptions` & `metaData` guarantees future products work with zero code edits. | AI | Week 2 | ⚠️ **PARTIAL (Upgrade Planned)** |
 | **PEND-06** | **Complete 100% Uniform MVVM Across Remaining Screens** | `Dashboard`, `Airtime`, `Utilities`, and `Vault` already use `src/viewmodels/*.ts`. Extracting `useZesaViewModel.ts`, `useWalletViewModel.ts`, `useAuthViewModel.ts`, and `useMeterFleetViewModel.ts` ensures every screen in the codebase is 100% pure MVVM when judges inspect the architecture. | AI | Week 2 | ⚠️ **PARTIAL (4/8 Screens)** |
 | **PEND-07** | **Verify 1:1 Field Parity + Cloudflare Turnstile / Server Captcha on Sign-Up** | After Brian inspects `https://www.hot.co.zw/register` during `TODO-01` (and checks the manual browser test of our `Create Account` tab), align any extra fields (e.g. password complexity vs. 4-digit PIN, 2FA prompt, or Turnstile token validation on `POST /api/auth/register`). | Brian + AI | After `TODO-01` | ⚠️ **NEEDS MANUAL CHECK** |
-| **PEND-08** | **Push Latest Commits (`962de26`, `33af462`, and Docs Commit) to Private GitHub Repo** | Local `main` branch has all Round 1 commits saved, but `git push origin main` was blocked on the current network by `schannel: SEC_E_UNTRUSTED_ROOT` (campus/proxy SSL interception). Run `git push origin main` on a clean hotspot connection. | Brian | Today | ❌ **NOT YET PUSHED** |
+| **PEND-08** | **Push Latest Commits to Private GitHub Repo** | Pushed `156` objects (`main -> main`) cleanly to `https://github.com/brianlupao123/hot-recharge-app.git` (`server/.env` untracked & protected). | Brian | 09 Dec 2026 | ✅ **DONE** |
 
 ---
 
