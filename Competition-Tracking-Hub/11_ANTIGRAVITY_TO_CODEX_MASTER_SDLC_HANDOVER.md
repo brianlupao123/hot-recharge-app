@@ -85,6 +85,7 @@ Read these documents inside `C:\Users\BRIAN LUPAO\Desktop\hot-recharge-app` in t
 3. [`Competition-Tracking-Hub/03_ROUND_1_DONE_VS_PENDING_EXECUTION_REGISTER.md`](file:///C:/Users/BRIAN%20LUPAO/Desktop/hot-recharge-app/Competition-Tracking-Hub/03_ROUND_1_DONE_VS_PENDING_EXECUTION_REGISTER.md) — Frozen baseline register *(Read-only — do not edit!)*.
 4. [`Competition-Tracking-Hub/09_NATIONAL_PILOT_QUALITY_AND_SCALABILITY_BLUEPRINT.md`](file:///C:/Users/BRIAN%20LUPAO/Desktop/hot-recharge-app/Competition-Tracking-Hub/09_NATIONAL_PILOT_QUALITY_AND_SCALABILITY_BLUEPRINT.md) — ISO/IEC 25010, OWASP MASVS, RBZ/POTRAZ/ZIMRA specs & the 7 surgical production gaps (`PILOT-01`..`PILOT-07`).
 5. [`Competition-Tracking-Hub/10_ENTERPRISE_CODE_STRUCTURE_AND_AUDITOR_BLUEPRINT.md`](file:///C:/Users/BRIAN%20LUPAO/Desktop/hot-recharge-app/Competition-Tracking-Hub/10_ENTERPRISE_CODE_STRUCTURE_AND_AUDITOR_BLUEPRINT.md) — Corporate auditor standards, `ORAC-IOS` benchmark patterns, and the locked target Clean-MVVM × ORAC folder structure (`PILOT-08`).
+5b. [`Competition-Tracking-Hub/10B_FRONTEND_UX_STYLING_HELPERS_AND_API_LINKING_AUDIT.md`](file:///C:/Users/BRIAN%20LUPAO/Desktop/hot-recharge-app/Competition-Tracking-Hub/10B_FRONTEND_UX_STYLING_HELPERS_AND_API_LINKING_AUDIT.md) — Deep Frontend UX, Colors/WCAG Contrast, Landing/Dashboard, Guided Helpers, `ORAC_UI_MOCKUP_v7` Patterns & the **4 Critical API-Linking Bugs** Codex must fix in `BATCH-4..7`.
 6. [`Competition-Tracking-Hub/Official-HOT-V3-API-Specs/`](file:///C:/Users/BRIAN%20LUPAO/Desktop/hot-recharge-app/Competition-Tracking-Hub/Official-HOT-V3-API-Specs) — All 11 official HOT V3 OpenAPI specs (`login.md`, `refreshing_token.md`, `balances.md`, `available_products.md`, `check_stock.md`, `check_customer.md`, `recharge_product.md`, `complete_reserved_recharge.md`, `check_transaction.md`).
 7. [`render.yaml`](file:///C:/Users/BRIAN%20LUPAO/Desktop/hot-recharge-app/render.yaml) — Stateful Node container + Managed PostgreSQL production blueprint.
 8. ***(Read-Only Pattern Reference Library — `D:\Projects\orac-ios`, DO NOT MODIFY):*** Adapt these verified commercial ORAC patterns directly into TypeScript + Clean-MVVM:
@@ -183,22 +184,26 @@ flowchart TD
 
 ---
 
-### `BATCH-4` — Mobile Clean-MVVM Layer Split (`core/` + `domain/` + `data/`) & Persistent Encrypted Native Auth (`PILOT-01`, `PILOT-08c`)
-*Goal: Break up the 670-line `mobile/src/services/api.ts` God-file, fix native Android session loss on app restart, and enforce strict MVVM purity.*
+### `BATCH-4` — Mobile Clean-MVVM Layer Split (`core/` + `domain/` + `data/`), API-Linking Bug Fixes & Encrypted Native Auth (`PILOT-01`, `PILOT-08c`)
+*Goal: Break up the 670-line `mobile/src/services/api.ts` God-file, fix the 4 Frontend-to-Backend linking flaws documented in `10B`, fix native Android session loss on app restart, and enforce strict MVVM purity.*
 
-* **`CDX-014` (Mobile Clean-MVVM Restructuring):**
+* **`CDX-014` (Mobile Clean-MVVM Restructuring + Critical API-Linking Fixes from `10B`):**
   * Delete the empty dead folder `mobile/src/store/`.
   * Create clean layered architecture under `mobile/src/`:
+    * `core/config/endpoints.ts` (**FIXES `10B` Bug #1 — Double `/api/v3/api/auth` 404!**): Normalize `SERVER_ROOT_URL = rawUrl.replace(/\/api\/v3\/?$/, '').replace(/\/+$/, '')`, deriving `API_V3_BASE_URL` and `AUTH_BASE_URL` cleanly from one source of truth!
     * `core/http/apiClient.ts` (Axios client attaching `Authorization: Bearer` and `X-Correlation-Id` UUID header)
     * `core/storage/secureSessionStore.ts` (Cross-platform encrypted/persistent session & hashed user registry)
     * `core/storage/vaultStorage.ts` & `core/storage/meterFleetStorage.ts`
-    * `core/sync/singleFlightOutbox.ts` (ORAC-style single-flight store-and-forward offline outbox sync)
+    * `core/sync/singleFlightOutbox.ts` (ORAC-style `inflight` Map single-flight store-and-forward offline outbox sync)
     * `domain/entities/*`, `domain/repositories/IRechargeRepository.ts` & `IAuthRepository.ts`, `domain/services/carrierDetector.ts` & `lifelineEstimator.ts`
     * `data/datasources/hotV3RemoteDataSource.ts`, `data/datasources/v3CatalogSeed.ts` (all 20+ V3 products including `#100`, `#200`, `#41`, `#24`, `#40`, `#30..33`, `#15`, `#42`, `#47`, `#111`, `#16`, `#35`), `data/repositories/rechargeRepository.ts` & `authRepository.ts`.
+  * **FIXES `10B` Bugs #3 & #4:**
+    * Replace the hardcoded `setTimeout` + `Math.random()` token generator inside `PaymentStateMachineModal.tsx` so `ZesaScreen` and `DashboardScreen` Quick Actions execute **real `IRechargeRepository` calls** (`/payments/initiate` + `/recharge/reserve` + `/recharge/complete` or `executeRecharge`), preserving authentic error states on failure!
+    * Wire `useWalletViewModel` deposits through real `/payments/initiate` + `refreshStockAccounts()`, and make `getAnalytics()` compute real multi-currency USD/ZiG/TelOne/Nyaradzo totals dynamically from vault/server transactions.
   * Refactor all **11 MVVM ViewModels** (`mobile/src/viewmodels/use*ViewModel.ts`) and **11 Screens** (`mobile/src/screens/*.tsx`) so Screens bind **only** to ViewModels (zero direct `ApiService`/`axios`/`AsyncStorage` calls inside `screens/`!), and keep thin re-export shims in `mobile/src/services/api.ts` & `auth.ts` only if any subcomponent types reference them.
-* **`CDX-015` (Persistent Native Android Auth & OWASP `MASVS-STORAGE` — Fixes `PILOT-01a`):**
-  * Fix the critical bug found in `mobile/src/services/auth.ts`: currently `saveSession`, `getSession`, and `registeredUsers` only persist on `Platform.OS === 'web'` (`window.localStorage`), meaning native Android loses sessions and newly registered custom accounts whenever the app restarts or Android 7.0 trims memory!
-  * Implement `secureSessionStore.ts` persisting on **both Native (`expo-secure-store` if installed, seamlessly falling back to `AsyncStorage` which IS installed in `mobile/package.json`) and Web (`localStorage`)**:
+* **`CDX-015` (Persistent Native Android Auth & OWASP `MASVS-STORAGE` — Fixes `PILOT-01a` & `10B` Bug #2):**
+  * **FIXES `10B` Bug #2:** When `login()` or `register()` receives HTTP `4xx` (`400`/`401`/`403`/`429`) from `server/`, parse and throw the server's exact security/validation error message immediately — NEVER swallow `4xx` server rejections into local fallback! Use local encrypted fallback ONLY on unreachable network exceptions.
+  * Fix the native persistence bug in `auth.ts`: persist sessions and registered accounts cleanly on **both Native (`expo-secure-store` if installed, falling back seamlessly to `AsyncStorage`) and Web (`localStorage`)**.
     * Store **salted SHA-256 PIN digests** (never store raw plaintext `pin` strings in `AsyncStorage`/`localStorage`!).
     * Enforce 5-attempt local PIN brute-force cooldown (`30s` lockout).
     * On **Sign-Out**, perform a complete secure session wipe (clearing session token, active user, and setting explicit logged-out flag on both Native and Web).
@@ -220,14 +225,16 @@ flowchart TD
 ### `BATCH-6` — Contextual Zimbabwean Field Pilot UX: Outdoor Sunlight Mode, `*180#` GSM Continuity & Pre-Debit Confirmation Sheet (`PILOT-06`)
 *Goal: Deliver real-world usability for Zimbabwean citizens and street airtime/ZESA vendors.*
 
-* **`CDX-019` (Outdoor Sunlight High-Contrast Vendor Mode):**
-  * Create `ThemeContext.tsx` (`'dark' | 'sunlight'`, persisted via `AsyncStorage`) + `sunlightVendorTheme.ts` (`>= 7:1` WCAG AAA contrast ratio: `#FFFFFF` cards, `#F1F5F9` canvas, `#090D16` primary ink, `#1E293B` secondary ink, `#C8102E` HOT Red, `#047857` high-contrast green) for street vendors standing in bright midday sunlight on `250-nit` budget Android 7.0 LCD screens!
-  * Add a crisp 1-tap **`☀️ Sunlight / 🌙 Dark`** toggle pill in `DashboardHeader.tsx` (and `AccountProfileCard.tsx`) and wire dynamic theme tokens into `Container`, `Card`, `PageHeader`, `Input`, `DataRow`, and `AppNavigator`.
+* **`CDX-019` (Outdoor Sunlight High-Contrast Vendor Mode & WCAG Dark Fix):**
+  * Fix Dark-mode `textMuted` from `#64748B` (`~3.85:1` WCAG contrast fail on `#0F1420`) to **`#94A3B8`** (`~6.2:1`) and `textSecondary` to **`#CBD5E1`** (`~11.0:1`).
+  * Create `ThemeContext.tsx` (`'dark' | 'sunlight'`, persisted via `AsyncStorage`) + `sunlightVendorTheme.ts` (`>= 7:1` WCAG AAA contrast ratio: `#FFFFFF` cards, `#F1F5F9` canvas, `#090D16` primary ink, `#334155` secondary ink, `#475569` muted labels, `#C8102E` HOT Red, `#047857` high-contrast green) for street vendors standing in bright midday sunlight on `250-nit` budget Android 7.0 LCD screens!
+  * Add a crisp 1-tap **`☀️ Sunlight / 🌙 Dark`** toggle pill in `LandingNavbar.tsx`, `DashboardHeader.tsx` (and `AccountProfileCard.tsx`) and wire dynamic theme tokens into `Container`, `Card`, `PageHeader`, `Input`, `DataRow`, and `AppNavigator`. Also update `LandingServiceGrid.tsx` to showcase all **6 services** (ZETDC, Airtime/`#100`, TelOne, Nyaradzo, 4 StockAccounts, Offline Vault) + zero-noise visual dimming for empty/zero rows (`is-zero` pattern from `ORAC_UI_MOCKUP_v7`).
 * **`CDX-020` (Live Offline Network Banner & 1-Tap HOT `*180#` USSD / `SMS 180` GSM Continuity):**
   * Create `mobile/src/core/network/ussdFallback.ts` and `mobile/src/components/ConnectivityBanner.tsx`:
     * Tracks live gateway reachability / offline queue count (`singleFlightOutbox`).
     * Whenever offline (or via a dedicated **"No Data? `*180#` GSM"** quick-action pill on Home), provides 1-tap **`📞 Dial HOT *180# USSD`** (`Linking.openURL('tel:*180%23')`), **`💬 SMS 180`** (`Linking.openURL('sms:180')`), and **`🔄 Sync Queued Outbox`** alongside instant access to the Offline Token & PIN Vault!
-* **`CDX-021` (Pre-Debit Trust Confirmation Modal & Accessibility Pass):**
+* **`CDX-021` (Pre-Debit Trust Confirmation Modal, Friendly User Helpers & Accessibility Pass):**
+  * Add plain-English contextual `helperText`, format examples, and a reusable `<HelperBanner>` across all forms (per `10B` Section 3.2: replace raw technical labels like `"NotifyNumber (Required Option SMS)"` $\rightarrow$ `"SMS Receipt Phone Number"`, explain `Account Type` roles on Sign-Up, show 1-tap sample meter/account chips on ZESA/Utilities, and keep V3 technical badges subtle for judges).
   * Create `mobile/src/components/PreDebitConfirmModal.tsx` and wire it before executing mutations on `AirtimeScreen`, `ZesaScreen`, `UtilitiesScreen` (TelOne/Nyaradzo), and `DynamicCatalogScreen`:
     * Displays: **Service & Product ID** (e.g. `#41 ZETDC USD`), **Verified Recipient / Meter Holder**, **Target Account/Phone/Meter**, **Exact Regulatory StockAccount Debited** (`#1 ZiG`, `#2 ZiG Utility`, `#3 USD`, or `#4 USD Utility`), **Statutory Tax Rule** (`0% VAT / IMTT Segregated Utility` vs `15% VAT Standard Telecom`), and **Total Debit Amount** with explicit `Cancel` and `Confirm & Debit` (`>= 48dp` minHeight, `accessibilityRole="button"`, `accessibilityLabel`).
 
