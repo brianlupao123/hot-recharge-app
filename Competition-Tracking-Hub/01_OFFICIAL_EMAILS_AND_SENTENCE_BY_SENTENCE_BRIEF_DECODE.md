@@ -144,3 +144,9 @@
 * **Last Transaction Check (`SUCCESS` & `FAILED`) + Tokens & PINs:** In unstable 2G/3G conditions, being able to check whether the last transaction succeeded or failed (`/query/transaction/{AgentReference}`) and retrieve **20-digit ZESA tokens** and **16-digit PIN vouchers** offline prevents customer panic and double-charging.
 * **Parenthetical Registration Clue:** `"(HOT Recharge to develop API for mobile apps specifically - needing rate limiting from each end-point, captcha, and bot rejection - Cloudflare's WAF)"` — Reveals that HOT Recharge has not yet published a public unauthenticated mobile signup endpoint because it requires strict anti-bot protection! By matching `hot.co.zw/register` fields on `LoginScreen.tsx` **and** implementing per-endpoint sliding-window rate limiters + human CAPTCHA check + scanner bot rejection in `server/src/server.ts`, our architecture directly prototypes the exact security model HOT Recharge wants!
 * **React Native + MVVM:** React Native is an explicitly approved stack with native portability to **iOS / Swift**, and all **11 screens** in `mobile/src/screens/` are strictly backed by `mobile/src/viewmodels/use*ViewModel.ts`.
+
+---
+
+## PART C: BEYOND ROUND 1 — NATIONAL ZIMBABWE COMMERCIAL PILOT STANDARDS
+
+Because the winning entry is intended for nationwide deployment across Zimbabwe (serving millions of citizens and street/retail vendors), all Round 1 features above are further hardened against **ISO/IEC 25010**, **OWASP MASVS v2**, **RBZ S.I. 80 of 2020**, **POTRAZ Cyber & Data Protection Act [Chapter 12:07]**, and **ZIMRA `0%` vs `15%` VAT & IMTT** pilot requirements (`PILOT-01`..`PILOT-07`). See [`09_NATIONAL_PILOT_QUALITY_AND_SCALABILITY_BLUEPRINT.md`](./09_NATIONAL_PILOT_QUALITY_AND_SCALABILITY_BLUEPRINT.md) and [`03_ROUND_1_DONE_VS_PENDING_EXECUTION_REGISTER.md`](./03_ROUND_1_DONE_VS_PENDING_EXECUTION_REGISTER.md).

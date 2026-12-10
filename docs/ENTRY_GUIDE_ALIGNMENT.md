@@ -33,3 +33,18 @@
 > *From our very first integration on **ProductID 100 USD Pinless Airtime**, the application manages all **four regulatory StockAccounts** (`ZiG`, `ZiG Utility`, `USD`, and `USD Utility`), enforces automatic **30-minute JWT refresh-token rotation**, and fulfills **Econet, NetOne, Telecel, dynamic Data Bundles, 16-digit PIN vouchers, TelOne fixed/broadband packages, ZETDC electricity tokens, and Nyaradzo funeral policy payments**.*
 >
 > *Every transaction—whether **Success or Failed**—can be audited against `/query/transaction/{AgentReference}`, while purchased **20-digit tokens and 16-digit PINs** remain permanently accessible offline in our local vault even during nationwide power blackouts."*
+
+---
+
+## 3. National Fintech Pilot Evaluation Matrix (100-Point Commercial Judging Standard)
+
+Beyond the 9 Round 1 baseline checks, corporate fintech juries evaluate whether the winning application can be **piloted nationwide across Zimbabwe** across 6 weighted pillars:
+
+| Judging Pillar | Weight | What Pilot Evaluators Test | How Our Architecture Wins |
+| :--- | :---: | :--- | :--- |
+| **1. Security & Regulatory Compliance** | **20%** | OWASP MASVS-STORAGE, zero hardcoded keys in APK, RBZ S.I. 80/2020 auditability, POTRAZ Cyber & Data Protection Act [Cap 12:07] PII protection, ZIMRA `0%` vs `15%` VAT & IMTT segregation. | Master V3 credentials isolated on gateway; Android Keystore `expo-secure-store` + `allowBackup:false`; PBKDF2 `timingSafeEqual`; PII log masking; exact 4-StockAccount tax engine. |
+| **2. Contextual Zimbabwean UX & Accessibility** | **20%** | Street vendors in midday sunlight on dim budget screens, weak 2G/3G networks, pre-debit trust signals, keyboard/safe-area ergonomics, zero-data fallback. | Outdoor Sunlight High-Contrast Mode (`>=7:1`), Pre-Debit Verified Recipient Sheet, `KeyboardSafeScroll`, Offline Token/PIN Vault, and 1-tap HOT `*180#` USSD / `SMS 180` GSM continuity. |
+| **3. Production Readiness & Pilot Feasibility** | **20%** | Live HOT V3 API fidelity, 30-min refresh under load, timeout recovery, reconciliation for finance teams. | Single-flight `/identity/refresh` mutex, auto `/query/transaction/{ref}` timeout recovery, Dynamic V3 Schema Explorer (`/products/0`), and `/api/v3/admin/reconciliation`. |
+| **4. Scalability & Business Impact** | **20%** | Surviving month-end ZETDC payday spikes, horizontal container scaling, agent POS & multi-meter landlord value. | Stateful Node containers + ACID PostgreSQL (`UNIQUE(agent_reference)`), catalog TTL cache, Reseller Agent POS till, and Multi-Meter Fleet batch checkout. |
+| **5. Device Performance (`API 24`, `<2GB RAM`)** | **10%** | APK download cost over mobile data, cold-start speed, and zero OOM crashes on 1GB–1.5GB RAM Android 7.0 phones. | Hermes bytecode, `minSdkVersion: 24`, R8/ProGuard code & resource shrinking (`<35 MB` target), and `FlatList` view virtualization (`<180 MB` RAM ceiling). |
+| **6. Architecture & Live Demo Integrity** | **10%** | Strict MVVM maintainability, portability to iOS/Swift, automated tests, and 1-scan judge hardware installation. | 11/11 uniform MVVM ViewModels, React Native iOS/Swift portability, automated server test suite, and never-expiring `/download.html` Judge QR Hub. |

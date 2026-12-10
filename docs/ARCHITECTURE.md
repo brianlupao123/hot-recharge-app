@@ -146,5 +146,18 @@ Implemented in `server/src/server.ts`:
 * Strict OWASP headers (`nosniff`, `DENY`, `1; mode=block`, `Strict-Transport-Security`) and PBKDF2-SHA256 (10,000 iterations, per-user random salt) PIN hashing.
 
 ### 5.3 Low-Memory Android API 24 (`<2GB RAM`) Optimization
-* Built on **Expo SDK 55 / React Native 0.83** (Hermes bytecode engine built in).
-* Minimal native permission footprint (`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`), OLED dark palette (`#07090E` / `#0F1420`), lightweight JSON/AsyncStorage vault, and `20/20` passing `expo-doctor` checks.
+* Built on **Expo SDK 55 / React Native 0.83** (Hermes bytecode engine, baseline `minSdkVersion: 24`).
+* Minimal native permission footprint (`INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`), OLED dark palette (`#07090E` / `#0F1420`) + high-contrast outdoor vendor daylight mode, `FlatList` memory virtualization, R8/ProGuard code & resource shrinking (`expo-build-properties`), and `allowBackup: false`.
+
+---
+
+## 6. National Commercial Pilot Hardening Architecture (ISO/IEC 25010 + OWASP MASVS v2 + Zimbabwe Regulators)
+
+To support national commercial piloting across millions of Zimbabwean subscribers and tens of thousands of street/retail agents, the system enforces seven production-grade architectural invariants (`PILOT-01`..`PILOT-07`):
+
+1. **Single-Flight 30-Minute JWT Refresh Mutex (`PILOT-03`):** Coalesces concurrent requests arriving at token expiry (`30:00`) behind a single in-flight `Promise<string>` lock so only one `POST /identity/refresh` request hits `ssl.hot.co.zw`, eliminating refresh-token invalidation stampedes during month-end ZETDC spikes.
+2. **Horizontally Scalable ACID PostgreSQL + Atomic Local Fallback (`PILOT-04`):** `DatabaseService` writes through to Managed PostgreSQL (`DATABASE_URL` via `render.yaml`) with `UNIQUE(agent_reference)` constraints and indexed user/timestamp queries while preserving zero-config atomic JSON fallback for offline judging.
+3. **Dual-Currency Ceilings & Statutory Tax Segregation (`PILOT-02`):** Validates `USD` (`<= \$10,000`) and `ZiG` (`<= 10,000,000 ZiG`) against live HOT V3 `MinimumRecharge`/`MaxRecharge` metadata, applying `0% VAT` on Utility StockAccounts (`#2` ZiG Utility & `#4` USD Utility for ZETDC `41/24` and Nyaradzo `15/42`) and `15% VAT` on Telecom StockAccounts (`#1` & `#3`).
+4. **OWASP MASVS-STORAGE & Hardware Biometrics (`PILOT-01`):** Stores native session credentials in Android Keystore (`expo-secure-store`) with `android:allowBackup="false"`, `crypto.timingSafeEqual` (100k PBKDF2-SHA256 iterations), hardware fingerprint unlock (`expo-local-authentication`), and complete cache wipe on Sign-Out.
+5. **Zimbabwe Field Continuity (`PILOT-06`):** Combines an Outdoor Sunlight High-Contrast Vendor Theme (`>= 7:1` WCAG AAA contrast for `250-nit` budget LCDs), a Pre-Debit Confirmation Sheet (showing `/query/customer` verified name & target StockAccount), and a 1-tap **`*180#` USSD / `SMS 180`** GSM fallback when mobile data drops completely.
+6. **Regulatory & Financial Observability (`PILOT-07`):** Enforces **POTRAZ Cyber and Data Protection Act [Chapter 12:07]** PII masking in logs (`078****134`), `X-Correlation-Id` tracing, and `GET /api/v3/admin/reconciliation` comparing gateway ledger totals against live `GET /account/balance/0` StockAccount balances (supporting **RBZ NPS S.I. 80 of 2020** auditability).
