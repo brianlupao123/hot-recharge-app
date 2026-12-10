@@ -87,7 +87,13 @@ Read these documents inside `C:\Users\BRIAN LUPAO\Desktop\hot-recharge-app` in t
 5. [`Competition-Tracking-Hub/10_ENTERPRISE_CODE_STRUCTURE_AND_AUDITOR_BLUEPRINT.md`](file:///C:/Users/BRIAN%20LUPAO/Desktop/hot-recharge-app/Competition-Tracking-Hub/10_ENTERPRISE_CODE_STRUCTURE_AND_AUDITOR_BLUEPRINT.md) — Corporate auditor standards, `ORAC-IOS` benchmark patterns, and the locked target Clean-MVVM × ORAC folder structure (`PILOT-08`).
 6. [`Competition-Tracking-Hub/Official-HOT-V3-API-Specs/`](file:///C:/Users/BRIAN%20LUPAO/Desktop/hot-recharge-app/Competition-Tracking-Hub/Official-HOT-V3-API-Specs) — All 11 official HOT V3 OpenAPI specs (`login.md`, `refreshing_token.md`, `balances.md`, `available_products.md`, `check_stock.md`, `check_customer.md`, `recharge_product.md`, `complete_reserved_recharge.md`, `check_transaction.md`).
 7. [`render.yaml`](file:///C:/Users/BRIAN%20LUPAO/Desktop/hot-recharge-app/render.yaml) — Stateful Node container + Managed PostgreSQL production blueprint.
-8. *(Optional Read-Only Style Reference)* `D:\Projects\orac-ios\orac-backend\src\router.js` & `D:\Projects\orac-ios\docs\ORAC_LOCKED_FULL_STACK_ARCHITECTURE.md` — Brian Lupao's signature ORAC router, Auth Wall, and guard-test style.
+8. ***(Read-Only Pattern Reference Library — `D:\Projects\orac-ios`, DO NOT MODIFY):*** Adapt these verified commercial ORAC patterns directly into TypeScript + Clean-MVVM:
+   * `D:\Projects\orac-ios\orac-backend\src\router.js` $\rightarrow$ Clean Public-Before-Auth-Wall ingress `router.ts` (`CDX-012`)
+   * `D:\Projects\orac-ios\orac-backend\src\middleware\publicRateLimit.js` $\rightarrow$ Pre-DB / pre-V3 rate limiter + `trust proxy` + `Retry-After` (`CDX-010`)
+   * `D:\Projects\orac-ios\orac-backend\src\idempotency.js` $\rightarrow$ Canonical request SHA-256 payload check + 24h deterministic replay on `POST /api/v3/recharge` (`CDX-010`)
+   * `D:\Projects\orac-ios\orac-backend\src\postgresStore.js` $\rightarrow$ Dual-driver `postgres` (with SSL & row locking) vs atomic JSON test store (`CDX-008`)
+   * `D:\Projects\orac-ios\orac-ios-frontend\src\offlineOutboxSync.js` $\rightarrow$ Single-flight `inflight` Map deduplicating offline outbox retries (`CDX-014`)
+   * `D:\Projects\orac-ios\orac-ios-frontend\tests\uxPrimitiveContrast.test.js` $\rightarrow$ Mathematical WCAG contrast guard across Dark + Sunlight themes (`CDX-022`)
 
 ---
 
