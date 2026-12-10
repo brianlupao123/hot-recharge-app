@@ -244,7 +244,8 @@ flowchart TD
     2. `cd mobile && npx tsc --noEmit && npm test` (`0` errors, all MVVM & WCAG guard tests passing)
     3. `cd mobile && npm run build:web` (`dist/index.html`, `dist/download.html`, and `dist/apk-qr.png` all verified present!)
     4. `git status -s` (confirm `server/.env` is **untracked/invisible**, zero leftover temporary files).
-* **`CDX-025` (Finalize `12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md` for Antigravity Piloting Handback):**
+* **`CDX-025` (Finalize `12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md` & Update `README.md` Tree for Antigravity Handback):**
+  * Update `README.md`'s Directory Layout & Quickstart verification counts so `README.md` accurately mirrors the final refactored Clean-MVVM / ORAC modules (never editing `Competition-Tracking-Hub/00..11`).
   * Complete the final summary section of `12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md` listing every batch commit SHA, total test counts (`server` + `mobile`), confirmed preservation of all 5 live HOT V3 quirks, and exact handback readiness for **Antigravity Phase 3 Piloting (`PEND-02` Cloud Deploy + EAS APK `v4` + `PEND-04` Android 7.0 `<2GB RAM` Benchmark)**.
 
 ---

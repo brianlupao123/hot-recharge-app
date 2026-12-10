@@ -38,6 +38,15 @@ graph TD
     Gateway --> TaxEngine["ZIMRA 0% Utility vs 15% Telecom VAT & RBZ Reconciliation"]
 ```
 
+### 1.1 Tech Stack & iOS (`Swift`) / `.NET` Portability Matrix
+Takudzwa Gatsi's brief specifies **`Flutter, React Native, .NET MAUI, Kotlin (with ability to port for SWIFT)`** paired with **`MVVM Architecture`**:
+
+| Evaluated Stack | Android API 24+ (Round 1) | iOS (`Swift`) Rollout Strategy | Why React Native + Clean-MVVM Was Selected |
+| :--- | :--- | :--- | :--- |
+| **React Native (TypeScript + Expo 55 + Clean MVVM)** *(Selected)* | ✅ Native Hermes bytecode `.apk` (`minSdkVersion: 24`) | ✅ Native iOS UI (`Swift` / Objective-C native bridges) from the **same** codebase | Zero rewrite between Android and iOS; shares TypeScript DTO contracts across Gateway & Mobile; clean MVVM `Model ↔ ViewModel ↔ View` ports cleanly to any native Swift/Kotlin/.NET MAUI codebase. |
+| **Kotlin (Native Android)** | ✅ Native Android | ⚠️ Requires rewriting UI & networking into iOS **Swift** | Explaining *"(with ability to port for SWIFT)"* confirms HOT Recharge prioritizes decoupled MVVM so business logic easily carries over to iOS — satisfied natively here. |
+| **.NET MAUI / Flutter** | ✅ Supported | ✅ Supported | Comparable cross-platform C#/Dart options; React Native pairs seamlessly with web PWA (`vercel.app`) for instant judge evaluation. |
+
 ---
 
 ## 2. Official System User Manual

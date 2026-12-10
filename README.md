@@ -13,9 +13,24 @@
 
 **🌐 Live Public Deployment (Vercel Production):** [https://hot-recharge-zimbabwe.vercel.app](https://hot-recharge-zimbabwe.vercel.app)  
 **📲 Permanent Native Android APK Download Hub:** [https://hot-recharge-zimbabwe.vercel.app/download.html](https://hot-recharge-zimbabwe.vercel.app/download.html)  
+**🧭 Competition & Audit Command Hub (`00`–`12`):** [`Competition-Tracking-Hub/00_MASTER_INDEX_AND_TRACKING_DASHBOARD.md`](./Competition-Tracking-Hub/00_MASTER_INDEX_AND_TRACKING_DASHBOARD.md)  
 **📋 Round 1 Done vs. Pending Register:** [`docs/ROUND_1_EXECUTION_REGISTER.md`](./docs/ROUND_1_EXECUTION_REGISTER.md)
 
 </div>
+
+---
+
+## 🎯 Why React Native + Clean-MVVM (`Android API 24+` & Native `iOS / Swift` Portability)
+
+The official CSZ × HOT Recharge Round 1 Brief calls for **`Flutter, React Native, .NET MAUI, Kotlin (with ability to port for SWIFT)`** combined with **`MVVM Architecture`** — addressing both **business/regulatory compliance** and **engineering maintainability**:
+
+| Design Choice | How It Directly Satisfies HOT Recharge's Engineering & Business Brief |
+| :--- | :--- |
+| **React Native (`Expo 55`, TypeScript) + Hermes** | Explicitly approved cross-platform stack: runs Lean Hermes bytecode on **`Android API 24` (`Android 7.0`, `<2GB RAM`)** today while natively compiling to **iOS (`Swift` / Objective-C)** tomorrow with zero business-logic rewrite. |
+| **100% Uniform MVVM (`11/11` Screens ↔ ViewModels)** | Strict separation of **Views** (`screens/`), **ViewModels** (`viewmodels/`), and **Model/Domain Repositories**, mirroring `.NET MAUI` (`Hot.Web.Api.Sdk`) and iOS `Swift` MVVM conventions for effortless handover. |
+| **RBZ & ZIMRA 4-StockAccount Segregation** | Mirrors HOT V3's 4 regulatory wallets (`#1 ZiG`, `#2 ZiG Utility`, `#3 USD`, `#4 USD Utility`) honoring Zimbabwe's `0% VAT` / IMTT utility rules vs `15% VAT` telecoms. |
+| **30-Min JWT Refresh + Dynamic V3 Explorer** | Auto-rotates 30-min Bearer tokens via `POST /identity/refresh`, prioritizes **`ProductID 100`** USD Pinless, dynamically renders `GET /products/0` & `/query/stock/{id}`, and audits `SUCCESS` & `FAILED` tokens/PINs offline. |
+| **`hot.co.zw/register` Parity + WAF / Rate-Limit Blueprint** | Implements matching onboarding fields alongside per-endpoint rate limiting, CAPTCHA verification, and scanner bot rejection aligned with HOT Recharge's Cloudflare WAF mobile API roadmap. |
 
 ---
 
@@ -114,31 +129,33 @@ hot-recharge-app/
 │   │   ├── navigation/          # AppNavigator.tsx (Bottom Tabs + Stack incl. Utilities)
 │   │   ├── screens/             # Dashboard, Zesa, Airtime, Utilities (TelOne/Nyaradzo),
 │   │   │                        # Vault, Wallet, MeterFleet, Analytics, Agent, Login, Landing
-│   │   ├── viewmodels/          # MVVM ViewModels (Dashboard, Airtime, Utilities, Vault)
-│   │   ├── services/            # api.ts (V3 client, 4 StockAccounts, Outbox, Vault), auth.ts
+│   │   ├── viewmodels/          # 11 Uniform MVVM ViewModels (1:1 per screen across app)
+│   │   ├── services/            # api.ts, auth.ts (V3 client, 4 StockAccounts, Outbox, Vault)
 │   │   ├── theme/               # tokens.ts, theme.ts
 │   │   └── types/               # TypeScript domain interfaces
-│   ├── app.json                 # Expo SDK 55 native configuration
+│   ├── app.json                 # Expo SDK 55 native configuration (Android API 24+)
 │   ├── eas.json                 # EAS Build profiles (APK preview & AAB production)
 │   └── package.json
 │
 ├── server/                      # Enterprise API Gateway & HOT Recharge V3 Adapter
 │   ├── src/
-│   │   ├── adapters/            # hotRechargeV3.ts (30-min Refresh, Stock, Products, Recharge)
+│   │   ├── adapters/            # hotRechargeV3.ts (30-min Refresh, Stock, Products/0, Recharge)
 │   │   ├── routes/              # api.ts (/api/v3/*), auth.ts (/api/auth/*), webhooks.ts
 │   │   ├── services/            # database.ts, mockData.ts, zimraFiscal.ts
-│   │   ├── db/                  # postgres.ts & schema.sql (optional PG adapter)
+│   │   ├── db/                  # postgres.ts & schema.sql (PostgreSQL + atomic JSON fallback)
 │   │   ├── types/               # V3 OpenAPI TypeScript contracts
 │   │   ├── __tests__/           # suite.test.ts (17/17 passing tests across 5 suites)
 │   │   └── server.ts            # Express + WebSockets + Per-Endpoint Rate Limiters
 │   └── package.json
 │
-└── docs/                        # Complete Competition Documentation & Specs
+├── Competition-Tracking-Hub/    # Numbered Pitch, Handover, Email Decode & Audit Vault (00–12)
+└── docs/                        # Canonical Specifications, Dossier, Execution Register & V3 Specs
+    ├── OFFICIAL_COMPETITION_TIMELINE_AND_BRIEF_ANALYSIS.md
     ├── ROUND_1_EXECUTION_REGISTER.md               # Done vs. Not Yet Done master ledger
     ├── HOT_RECHARGE_SYSTEM_DOSSIER_AND_USER_MANUAL.md # Executive dossier & user manual
     ├── ARCHITECTURE.md                             # MVVM, 30-min JWT refresh & V3 flows
     ├── PRD_AND_SPECIFICATION.md                    # Product requirements specification
-    ├── ENTRY_GUIDE_ALIGNMENT.md                    # Round 1 judging criteria matrix
+    ├── ENTRY_GUIDE_ALIGNMENT.md                    # Round 1 judging criteria & pilot rubric
     └── api-specs/                                  # Official HOT API V3 OpenAPI markdown specs
 ```
 

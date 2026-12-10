@@ -19,7 +19,7 @@
 | **5. Check Last Transaction(s) for Success and Failure** | `VaultScreen.tsx` + `useVaultViewModel.ts` persist and filter both `SUCCESS` and `FAILED` transactions and re-query `GET /query/transaction/{AgentReference}`. | **✅ Done & Verified Live** |
 | **6. Show Tokens and PINs Purchased** | `VaultTokenCard.tsx` & `AirtimeScreen.tsx` display both **20-digit ZETDC electricity tokens** and **16-digit recharge PINs** (`ProductId: 35`) with serial numbers and 1-tap copy/share. | **✅ Done & Verified Live** |
 | **7. Sign-Up Matching `hot.co.zw/register` + Rate Limiting & Bot Protection** | `LoginScreen.tsx` mirrors `Account Type`, `Account Name`, `National ID`, `Mobile`, `Email`, `Referred By`, strict PIN, human verification, and `Terms`. `server.ts` enforces per-endpoint rate limits (`register`: 8/min, `login`: 15/min, `recharge`: 45/min) + bot User-Agent guard. | **✅ Done & Mobile Keyboard-Safe** |
-| **8. Suggested Stack & MVVM Architecture** | Built in **React Native (Expo 55 / TypeScript)** — an explicitly approved stack portable to iOS/Swift — with **11 dedicated MVVM ViewModels** across every screen in `mobile/src/viewmodels/`. | **✅ 100% Uniform MVVM Complete** |
+| **8. Suggested Stack & MVVM Architecture (`with ability to port for SWIFT`)** | Built in **React Native (Expo 55 / TypeScript)** — one of the explicitly approved cross-platform stacks compiling natively to **Android API 24+ and iOS (Swift/Objective-C)** — structured with **11 dedicated MVVM ViewModels** (`mobile/src/viewmodels/*`) that map 1:1 to C# `.NET MAUI` / iOS `Swift` MVVM layers. | **✅ 100% Uniform MVVM + iOS/Swift Portable** |
 | **9. Install on Clean Android API 24 (Android 7.0), `<2GB RAM`, Slow CPU** | Signed EAS `.apk` installed on physical Android phone + permanent `/download.html` Judge QR Hub + Hermes bytecode & safe-area ergonomics. | **✅ Signed APK Installed** *(Android 7.0 `<2GB RAM` benchmark in `PEND-04`)* |
 
 ---
@@ -30,7 +30,9 @@
 >
 > *Our Round 1 build delivers the complete HOT Recharge V3 ecosystem in a lean, MVVM-architected React Native application engineered for low-memory Android 7.0 devices and unstable cellular conditions.*
 >
-> *From our very first integration on **ProductID 100 USD Pinless Airtime**, the application manages all **four regulatory StockAccounts** (`ZiG`, `ZiG Utility`, `USD`, and `USD Utility`), enforces automatic **30-minute JWT refresh-token rotation**, and fulfills **Econet, NetOne, Telecel, dynamic Data Bundles, 16-digit PIN vouchers, TelOne fixed/broadband packages, ZETDC electricity tokens, and Nyaradzo funeral policy payments**.*
+> *From our very first integration on **ProductID 100 USD Pinless Airtime**, the application manages all **four regulatory StockAccounts** (`ZiG`, `ZiG Utility`, `USD`, and `USD Utility` for ZIMRA IMTT & 0% VAT segregation), enforces automatic **30-minute JWT refresh-token rotation**, and fulfills **Econet, NetOne, Telecel, dynamic Data Bundles, 16-digit PIN vouchers, TelOne fixed/broadband packages, ZETDC electricity tokens, and Nyaradzo funeral policy payments**.*
+>
+> *To make national commercialization across both Android and iOS (**Swift**) effortless, we chose **React Native + TypeScript with strict MVVM Architecture**: the same Clean-MVVM repositories and ViewModels compile natively for Android 7.0 (`<2GB RAM`) today and iOS App Store tomorrow with zero business-logic rewrite — while mirroring HOT Recharge's own `Hot.Web.Api.Sdk` domain contracts.*
 >
 > *Every transaction—whether **Success or Failed**—can be audited against `/query/transaction/{AgentReference}`, while purchased **20-digit tokens and 16-digit PINs** remain permanently accessible offline in our local vault even during nationwide power blackouts."*
 
