@@ -19,7 +19,7 @@
    * Authored the complete `Competition-Tracking-Hub/` (`00` through `11`), including the **National Pilot Quality & Scalability Study (`#09`)** and the **Enterprise Fintech Code Structure & `ORAC-IOS` Auditor Blueprint (`#10`)**.
 
 2. **What Codex Owns Now (Full-SDLC Implementation — `BATCH-0` through `BATCH-7`):**
-   * Codex takes full ownership of implementing **every remaining software architecture, security, performance, scalability, UX, DevOps, and automated test requirement** (`CDX-001` through `CDX-025`) so the codebase reaches **100% corporate auditor & national Zimbabwean pilot grade**.
+   * Codex takes full ownership of implementing **every remaining software architecture, security, performance, scalability, UX, DevOps, and automated test requirement** (`CDX-001` through `CDX-027`) so the codebase reaches **100% corporate auditor & national Zimbabwean pilot grade**.
 
 3. **What Happens After Codex Finishes (Handback to Antigravity for Piloting):**
    * Once Codex completes `BATCH-7` with `0` TypeScript errors, `100%` passing unit/integration/guard tests, clean web bundle export, and a clean Git working tree, **Antigravity** resumes control to audit `12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md` against the frozen baseline register (`03`), deploy the stateful cloud container + Managed PostgreSQL (`PEND-02`), build the new signed Android `.apk` on EAS, benchmark Android 7.0 (`API 24`, `<2GB RAM`) hardware (`PEND-04`), and execute the live `\$1` `ProductID 100` reconciliation proof.
@@ -38,7 +38,7 @@
 ### Rule G2 — CREATE ONE NEW DEDICATED MARKING LEDGER (`12_...`)
 * At the start of `BATCH-0`, Codex **MUST create a new file**:
   **`C:\Users\BRIAN LUPAO\Desktop\hot-recharge-app\Competition-Tracking-Hub\12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md`**
-* Use this new document as your **official append-only SDLC Marking List of Work Done**. After every completed task (`CDX-001` .. `CDX-025`) and batch (`BATCH-0` .. `BATCH-7`), record:
+* Use this new document as your **official append-only SDLC Marking List of Work Done**. After every completed task (`CDX-001` .. `CDX-027`) and batch (`BATCH-0` .. `BATCH-7`), record:
   1. `Task ID` & `Batch`
   2. `Status` (`DONE` / `PARTIAL` / `BLOCKED`)
   3. `Git Commit SHA`
@@ -149,9 +149,9 @@ flowchart TD
   * Add **`TTL` in-memory cache** for `GET /products/0` (`5 min` TTL) and `GET /query/stock/{ProductId}` (`2 min` TTL) with `forceRefresh?: boolean` bypass.
   * Add **Upstream Timeout Auto-Reconciliation**: if `POST /products/recharge` times out (`ECONNABORTED` / `504`), automatically query `GET /query/transaction/{AgentReference}` up to 2 times with short backoff before returning `PENDING` or `FAILED`, preventing lost ZESA tokens or double-charges!
   * Track operational telemetry: `loginCount`, `refreshCount`, `lastRefreshAt`, `cacheHits`, and a bounded 200-sample ring buffer of upstream V3 latencies (`p50Ms`, `p95Ms`).
-* **`CDX-008` (`server/migrations/001_initial_fintech_ledger.sql` & `server/src/infrastructure/persistence/` — Fixes `PILOT-04a`):**
-  * Write complete SQL schema `001_initial_fintech_ledger.sql` (`users`, `transactions` with `UNIQUE(agent_reference)` and `INDEX(user_id, timestamp DESC)`, `reservations`, `audit_logs` with append-only semantics).
-  * Implement `postgresLedgerStore.ts` (using `pg` if installed/installable, auto-running idempotent `CREATE TABLE IF NOT EXISTS` migration on connect), `atomicJsonLedgerStore.ts` (serialized async write queue + temp-file-and-rename durability), and `configuredLedgerStore.ts` (routing transparently by `STORE_DRIVER` so production uses PostgreSQL and CI/offline tests use isolated JSON files).
+* **`CDX-008` (`server/migrations/001_initial_fintech_ledger.sql` & `server/src/infrastructure/persistence/` — Fixes `PILOT-04a` & `10B` 4-Wallet DB Gap):**
+  * Write complete SQL schema `001_initial_fintech_ledger.sql` upgrading old 2-wallet `schema.sql` (`users` incl. `account_type`/`national_id`, `stock_accounts` for all **4 regulatory StockAccounts `account_type_id 1..4`** with `(user_id, account_type_id)` uniqueness, `transactions` with `UNIQUE(agent_reference)` + `pin` + `pin_serial` + `account_type_id` + `vat_rate` + `INDEX(user_id, timestamp DESC)`, `reservations`, `audit_logs` append-only).
+  * Implement `postgresLedgerStore.ts` (using `pg` if installed/installable, auto-running idempotent `CREATE TABLE IF NOT EXISTS` migration on connect and wrapping mutations with ORAC's `BEGIN; SET LOCAL lock_timeout = '5s'; SET LOCAL statement_timeout = '10s'; SELECT ... FOR UPDATE;`), `atomicJsonLedgerStore.ts` (serialized async write queue + temp-file-and-rename durability), and `configuredLedgerStore.ts` (routing transparently by `STORE_DRIVER` so production uses PostgreSQL and CI/offline tests use isolated JSON files).
 * **`CDX-009` (`server/src/infrastructure/security/` — Fixes `PILOT-04b`):**
   * Upgrade PIN hashing in `pinCrypto.ts` to **100,000-iteration PBKDF2-SHA256** (supporting backward-compatible verification of existing 10,000-iteration seeded records) and constant-time **`crypto.timingSafeEqual`** digest comparison.
   * Add **5-attempt failed-login brute-force lockout** (`lockedUntil` cooldown per identifier/IP).
@@ -237,6 +237,12 @@ flowchart TD
   * Add plain-English contextual `helperText`, format examples, and a reusable `<HelperBanner>` across all forms (per `10B` Section 3.2: replace raw technical labels like `"NotifyNumber (Required Option SMS)"` $\rightarrow$ `"SMS Receipt Phone Number"`, explain `Account Type` roles on Sign-Up, show 1-tap sample meter/account chips on ZESA/Utilities, and keep V3 technical badges subtle for judges).
   * Create `mobile/src/components/PreDebitConfirmModal.tsx` and wire it before executing mutations on `AirtimeScreen`, `ZesaScreen`, `UtilitiesScreen` (TelOne/Nyaradzo), and `DynamicCatalogScreen`:
     * Displays: **Service & Product ID** (e.g. `#41 ZETDC USD`), **Verified Recipient / Meter Holder**, **Target Account/Phone/Meter**, **Exact Regulatory StockAccount Debited** (`#1 ZiG`, `#2 ZiG Utility`, `#3 USD`, or `#4 USD Utility`), **Statutory Tax Rule** (`0% VAT / IMTT Segregated Utility` vs `15% VAT Standard Telecom`), and **Total Debit Amount** with explicit `Cancel` and `Confirm & Debit` (`>= 48dp` minHeight, `accessibilityRole="button"`, `accessibilityLabel`).
+* **`CDX-026` (Pure Per-Field Form Validation + Atmospheric Auth Backdrop — ORAC `Field.jsx` & `AuthShell.jsx` Patterns):**
+  * Create pure `mobile/src/domain/validation/authFormModel.ts` & `rechargeFormModel.ts` (`validateSignIn`, `validateSignUp`, `problemFor`, `withoutProblems`) modeled on `D:\Projects\orac-ios\orac-ios-frontend\src\authFormModel.js`. Upgrade `<Input>` to display `(required)`, inline format hints, and specific per-field errors with alert indicator directly below each offending field (`Sign-Up` shows field-level errors on `Account Name`, `National ID`, `Mobile`, `Email`, `PIN`, `Confirm PIN`, and `Anti-Bot` instead of one bottom banner!).
+  * Upgrade `LoginScreen` with a crisp, zero-heavy-image layered **Atmospheric Energy Backdrop** (`AuthBackdrop` using lightweight obsidian-to-crimson vector horizon/pylon arcs so `<2GB RAM` Android 7.0 boots in `<5ms` with focused elevated auth card contrast, modeled on `AuthShell.jsx` & `BrandPanel.jsx`).
+* **`CDX-027` (Role-Tailored Client Flows & 100% Providerless Deterministic HOT Copilot — ORAC `aiController.js` Pattern):**
+  * Adapt Dashboard highlights cleanly to the user's `accountType` (`Individuals`, `Retail` street vendors, `Corporates`, `API Users`) so each customer/business persona immediately surfaces its highest-value workflow (`POS/Sunlight` for `Retail`, `Fleet/ZIMRA` for `Corporates`, `Dynamic V3/Reconciliation` for `API Users`).
+  * Implement a lightweight, **100% providerless deterministic read-only Assistant (`modules/assistant/` on server + `💡 Copilot` drawer modal in mobile)** inspired by `D:\Projects\orac-ios\orac-backend\src\controllers\aiController.js`: runs at `\$0` API cost, never mutates state, and answers real questions (*"Which StockAccount pays ZESA?"*, *"Why did my last transaction fail?"*, *"Calculate ZESA units for \$10"*, *"NetOne PIN vs Product #100?"*) grounded strictly in live Vault, Tariff & V3 Catalog state with deep-link buttons!
 
 ---
 
@@ -276,7 +282,7 @@ Codex must create `Competition-Tracking-Hub/12_CODEX_SDLC_IMPLEMENTATION_MARKING
 - **Baseline Register Mutated?** `NO — 03_ROUND_1_DONE_VS_PENDING_EXECUTION_REGISTER.md left 100% untouched`
 - **Secrets (`server/.env`) Touched or Read?** `NO`
 
-## 1. Task-by-Task SDLC Marking Checklist (`CDX-001` – `CDX-025`)
+## 1. Task-by-Task SDLC Marking Checklist (`CDX-001` – `CDX-027`)
 
 | Task ID | Batch | Summary | Status | Commit SHA | Key Files | Verification Evidence |
 | :--- | :---: | :--- | :---: | :--- | :--- | :--- |
@@ -301,11 +307,11 @@ Once you top up your Codex credits and select its top reasoning/coding model on 
 ```text
 You are taking over Full-SDLC implementation on C:\Users\BRIAN LUPAO\Desktop\hot-recharge-app for the CSZ x HOT Recharge National App Competition.
 
-FIRST: Read Competition-Tracking-Hub/11_ANTIGRAVITY_TO_CODEX_MASTER_SDLC_HANDOVER.md in full, along with all documents listed in its Section 3 reading list (00, 01, 03, 09, 10, Official-HOT-V3-API-Specs, and render.yaml).
+FIRST: Read Competition-Tracking-Hub/11_ANTIGRAVITY_TO_CODEX_MASTER_SDLC_HANDOVER.md in full, along with all documents listed in its Section 3 reading list (00, 01, 03, 09, 10, 10B, Official-HOT-V3-API-Specs, and render.yaml).
 
 STRICT NON-NEGOTIABLE RULES:
 1. DO NOT edit or overwrite Competition-Tracking-Hub/03_ROUND_1_DONE_VS_PENDING_EXECUTION_REGISTER.md, docs/ROUND_1_EXECUTION_REGISTER.md, or any existing 00..11 document in Competition-Tracking-Hub/. Instead, create and maintain Competition-Tracking-Hub/12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md as your dedicated marking ledger of work done.
 2. NEVER read, print, modify, or commit server/.env, and NEVER disable TLS/SSL verification.
 3. Preserve all 5 verified live HOT V3 API rules documented in Rule G4 of 11_ANTIGRAVITY_TO_CODEX_MASTER_SDLC_HANDOVER.md (especially GET /products/${productId ?? 0}, POST /products/recharge, ProductIDs 100/200/41/24/15/42/40/30..33/35/47/111, AllNetworks check order, and Brian Lupao's verified emails).
-4. Execute BATCH-0 through BATCH-7 (Tasks CDX-001 through CDX-025) systematically in dependency order with zero shortcuts. Run TypeScript, unit/integration/guard tests, and web build verification after every batch, commit atomically per batch, and update 12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md until all 25 tasks are 100% DONE and verified green for Antigravity piloting handback.
+4. Execute BATCH-0 through BATCH-7 (Tasks CDX-001 through CDX-027) systematically in dependency order with zero shortcuts. Run TypeScript, unit/integration/guard tests, and web build verification after every batch, commit atomically per batch, and update 12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md until all 27 tasks are 100% DONE and verified green for Antigravity piloting handback.
 ```
