@@ -159,7 +159,7 @@ flowchart TD
   * Extract clean single-purpose middlewares: `correlationId.ts` (reads/generates `X-Correlation-Id` and attaches to response + audit logs), `securityHeaders.ts`, `rateLimiter.ts` (sliding-window per scope), `botWafGuard.ts`, `authenticate.ts` (HMAC/JWT session verifier + optional public/guest preview mode compatibility so existing mobile preview flows never break!), `validate.ts` (declarative schema validation middleware), `idempotency.ts`, `piiAuditLogger.ts`, and `errorHandler.ts`.
 * **`CDX-011` (`server/src/modules/*` & `GET /api/v3/admin/reconciliation` — Fixes `PILOT-07`):**
   * Organize endpoints into 7 clean autonomous domain modules (`routes.ts`, controller, service, schema):
-    1. `modules/auth/` (`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`)
+    1. `modules/auth/` (`POST /api/auth/register` enforcing `hot.co.zw/register` fields, Terms, & server-side anti-bot/CAPTCHA verification alongside `botWafGuard` + `rateLimiter`, `POST /api/auth/login`, `GET /api/auth/me`)
     2. `modules/accounts/` (`GET /api/v3/account/balance/:accountTypeId?`)
     3. `modules/catalog/` (`GET /api/v3/products`, `GET /api/v3/stock/:productId`, `GET /api/v3/bundles`)
     4. `modules/customers/` (`GET /api/v3/customer/:productId/:accountNumber`, `GET /api/v3/zesa/estimate`)
