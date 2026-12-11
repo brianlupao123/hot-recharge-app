@@ -1,0 +1,27 @@
+import { Router } from 'express';
+import { authenticate } from './middleware/authenticate';
+import { piiAuditLogger } from './middleware/piiAuditLogger';
+import { accountRoutes } from './modules/accounts/routes';
+import { adminRoutes, healthRoutes } from './modules/admin/routes';
+import { publicAuthRoutes, privateAuthRoutes } from './modules/auth/routes';
+import { catalogRoutes } from './modules/catalog/routes';
+import { customerRoutes } from './modules/customers/routes';
+import { fiscalRoutes } from './modules/fiscal/routes';
+import { webhookRoutes } from './modules/fiscal/webhooks';
+import { rechargeRoutes } from './modules/recharges/routes';
+import type { AppServices } from './modules/serviceContext';
+
+export function apiRouter(services: AppServices) {
+  const router = Router();
+
+  router.use(healthRoutes());
+  router.use(piiAuditLogger(services.database));
+  router.use('/auth', publicAuthRoutes(services.database, services.sessionSecret));
+  router.use('/webhooks', webhookRoutes(services));
+
+  router.use(authenticate(services.database, services.sessionSecret));
+  router.use('/auth', privateAuthRoutes());
+  router.use('/v3', accountRoutes(services), catalogRoutes(services), customerRoutes(services),
+    rechargeRoutes(services), fiscalRoutes(services), adminRoutes(services));
+  return router;
+}

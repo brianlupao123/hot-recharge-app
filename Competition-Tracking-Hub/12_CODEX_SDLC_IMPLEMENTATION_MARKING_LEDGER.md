@@ -19,6 +19,10 @@
 | CDX-007 | BATCH-2 | Single-flight refresh, catalog and stock caching, timeout reconciliation, telemetry | DONE | `feat(batch-2): add resilient gateway and durable storage` | Moved the adapter to `infrastructure/hot-v3/hotRechargeV3Adapter.ts`. Kept the original adapter import as a shim. |
 | CDX-008 | BATCH-2 | Configure PostgreSQL and atomic JSON ledger drivers | DONE | Same as CDX-007 | Created `migrations/001_initial_fintech_ledger.sql` and `infrastructure/persistence/{ledgerStore,ledgerSeed,postgresLedgerStore,atomicJsonLedgerStore,configuredLedgerStore}.ts`. Updated `services/database.ts`, `db/postgres.ts`, `routes/{api,auth,webhooks}.ts`, the ledger entities, and server package manifests. |
 | CDX-009 | BATCH-2 | Upgrade PIN verification, lock out repeated failures, and mask audit PII | DONE | Same as CDX-007 | Created `infrastructure/security/{pinCrypto,piiMasker}.ts` and `server/tests/setup.cjs`. Updated the original suite to await durable writes. |
+| CDX-010 | BATCH-3 | Extract request security, validation, durable idempotency and audit middleware | DONE | `feat(batch-3): modularize gateway and verify route contracts` | Created `server/src/middleware/{authenticate,botWafGuard,correlationId,errorHandler,idempotency,piiAuditLogger,rateLimiter,securityHeaders,validate}.ts`. Extended the ledger stores and migration for idempotency. |
+| CDX-011 | BATCH-3 | Implement seven API modules, settlement reporting and finance access | DONE | Same as CDX-010 | Created `server/src/modules/{accounts,admin,auth,catalog,customers,fiscal,recharges}/` and `modules/serviceContext.ts`. Removed `server/src/routes/{api,auth,webhooks}.ts`. Added fiscal invoice storage and verification. Updated the mobile auth service, context and ViewModel to pass the existing Terms and human-verification values to the server. |
+| CDX-012 | BATCH-3 | Separate the Express factory, router and listener | DONE | Same as CDX-010 | Created `server/src/{app,router}.ts`. Updated `server/src/server.ts` for HTTP, WebSockets and shutdown. Updated `server/Dockerfile` to copy ledger migrations. |
+| CDX-013 | BATCH-3 | Cover money, security, transport and live route contracts with offline tests | DONE | Same as CDX-010 | Added 47 tests under `server/tests/{unit,integration,guards}/`, including `guards/routeWiring.test.ts`. Added two test helpers, `run.cjs` and `tsconfig.json`. Updated `server/package.json` and isolated the test environment in `tests/setup.cjs`. |
 
 ## 2. Batch gate verification log
 
@@ -31,3 +35,13 @@ The current batch is identified by its commit subject. The next batch appends th
 - BATCH-1 passed. Server 17/17, 0 failures. Server and mobile TypeScript reported 0 errors. Mobile guards skipped. Both Judge QR Hub assets present. The original tests ran with the same isolated ledger preload used in BATCH-0.
 - BATCH-1 commit `0e5db29cd2c23b50969490391e458806bd03b414`.
 - BATCH-2 passed. Server 17/17, 0 failures. Server and mobile TypeScript reported 0 errors. Mobile guards skipped. Both Judge QR Hub assets present. The npm registry was reachable over verified HTTPS outside the DNS-restricted sandbox and installed `pg`. The gate used isolated JSON storage. A real PostgreSQL service and HOT V3 float were outside the gate.
+- BATCH-2 commit `4e87acfefc153a6cf385de39e377cca3812c117b`.
+- BATCH-3 passed. Server 64/64, including the original 17/17 and 47 new tests. Server source, server test sources and mobile TypeScript checks reported 0 errors. Mobile guards skipped because the package has no test script. Both Judge QR Hub assets were present.
+- PostgreSQL migration smoke test. An in-memory PostgreSQL engine applied the migration twice, found all nine tables and rejected all three audit log mutations (update, delete and truncate).
+
+## 3. Checkpoint 1 handback
+
+- The BATCH-3 commit is identified by `git log -1 --format=%H --fixed-strings --grep="feat(batch-3): modularize gateway and verify route contracts"`. Use `git diff-tree --no-commit-id --name-status -r -M <batch-commit>` for the exact Git file manifest.
+- Offline mocks and guards covered the indexed catalog URL and Universal classification, both official recharge routes and completion fields, the verified product IDs and fallback alias, and all three accepted candidate email identifiers.
+- Live upstream access uses `HOT_LIVE_OPERATOR_USER_IDS`. Finance access uses `RECONCILIATION_USER_IDS`. Production callbacks require the corresponding provider signing secret. Guest preview transactions use isolated demo storage when live V3 is configured.
+- The checkpoint verifies the application with offline HOT transport and JSON ledger tests and verifies the migration separately. Managed PostgreSQL connectivity, live provider callbacks and HOT float reconciliation belong to the pilot.

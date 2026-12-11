@@ -87,3 +87,13 @@ CREATE TRIGGER audit_log_immutable BEFORE UPDATE OR DELETE ON audit_logs
 DROP TRIGGER IF EXISTS audit_log_no_truncate ON audit_logs;
 CREATE TRIGGER audit_log_no_truncate BEFORE TRUNCATE ON audit_logs
   FOR EACH STATEMENT EXECUTE FUNCTION audit_log_immutable();
+
+CREATE TABLE IF NOT EXISTS idempotency (
+  key text PRIMARY KEY,
+  data jsonb NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS fiscal_invoices (
+  receipt_number text PRIMARY KEY,
+  data jsonb NOT NULL
+);

@@ -7,7 +7,7 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "dev": "ts-node src/server.ts",
-    "test": "node --require ./tests/setup.cjs -r ts-node/register --test src/__tests__/suite.test.ts"
+    "test": "tsc --noEmit -p tests/tsconfig.json && node ./tests/run.cjs"
   },
   "dependencies": {
     "axios": "^1.7.7",

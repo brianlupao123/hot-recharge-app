@@ -23,6 +23,8 @@ releases/
 
 # Environment variables (NEVER commit server/.env secrets)
 server/.env
+server/data/production_ledger.json
+server/data/*.tmp
 .env
 !mobile/.env
 .env.local

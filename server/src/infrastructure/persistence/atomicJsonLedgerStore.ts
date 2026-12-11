@@ -3,35 +3,44 @@ import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { LedgerState, LedgerStore } from './ledgerStore';
 
+const pendingWrites = new Map<string, Promise<void>>();
+
 export class AtomicJsonLedgerStore implements LedgerStore {
-  private queue: Promise<void> = Promise.resolve();
+  private initial?: LedgerState;
 
   constructor(public readonly location: string, private readonly seed: () => LedgerState) {}
 
   private async load(): Promise<LedgerState> {
     try {
       const persisted: LedgerState = JSON.parse(await readFile(this.location, 'utf8'));
-      return { ...persisted, attempts: persisted.attempts ?? {} };
+      return { ...persisted, attempts: persisted.attempts ?? {}, idempotency: persisted.idempotency ?? {}, fiscalInvoices: persisted.fiscalInvoices ?? {} };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return this.seed();
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        this.initial ??= this.seed();
+        return structuredClone(this.initial);
+      }
       throw error;
     }
   }
 
   async read<T>(project: (state: LedgerState) => T): Promise<T> {
-    await this.queue;
+    await pendingWrites.get(this.location);
     return project(await this.load());
   }
 
   mutate<T>(apply: (state: LedgerState) => T): Promise<T> {
-    const pending = this.queue.then(async () => {
+    const pending = (pendingWrites.get(this.location) ?? Promise.resolve()).then(async () => {
       const next = await this.load();
       const result = apply(next);
       next.meta.lastUpdated = new Date().toISOString();
       await this.persist(next);
       return result;
     });
-    this.queue = pending.then(() => undefined, () => undefined);
+    const barrier = pending.then(() => undefined, () => undefined);
+    pendingWrites.set(this.location, barrier);
+    void barrier.then(() => {
+      if (pendingWrites.get(this.location) === barrier) pendingWrites.delete(this.location);
+    });
     return pending;
   }
 
@@ -53,6 +62,6 @@ export class AtomicJsonLedgerStore implements LedgerStore {
   }
 
   async close(): Promise<void> {
-    await this.queue;
+    await pendingWrites.get(this.location);
   }
 }

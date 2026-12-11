@@ -96,7 +96,7 @@ export const AuthService = {
 
     // 1. Check against live server if available
     try {
-      const apiUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000';
+      const apiUrl = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000').replace(/\/+$/, '').replace(/\/api\/v3$/, '');
       const res = await fetch(`${apiUrl}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -171,7 +171,7 @@ export const AuthService = {
     phone: string,
     email: string,
     pin: string,
-    extra?: { accountType?: string; nationalId?: string; referredBy?: string }
+    extra?: { accountType?: string; nationalId?: string; referredBy?: string; termsAccepted?: boolean; captchaAnswer?: string }
   ): Promise<UserSession> {
     const cleanPhone = phone.trim();
     const cleanEmail = email.trim().toLowerCase();
@@ -183,7 +183,7 @@ export const AuthService = {
     }
 
     try {
-      const apiUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000';
+      const apiUrl = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000').replace(/\/+$/, '').replace(/\/api\/v3$/, '');
       const res = await fetch(`${apiUrl}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -194,7 +194,9 @@ export const AuthService = {
           pin: cleanPin,
           accountType: extra?.accountType || 'API Users',
           nationalId: extra?.nationalId,
-          referredBy: extra?.referredBy
+          referredBy: extra?.referredBy,
+          termsAccepted: extra?.termsAccepted,
+          captchaAnswer: extra?.captchaAnswer
         })
       });
       if (res.ok) {

@@ -26,8 +26,16 @@ export function readConfig(env = process.env) {
   if (production && !env.JWT_SECRET) throw new Error('JWT_SECRET is required in production.');
   if (env.DATABASE_SSL && !['true', 'false'].includes(env.DATABASE_SSL)) throw new Error('DATABASE_SSL must be true or false.');
 
+  const trustProxyHops = Number(env.TRUST_PROXY_HOPS ?? (env.RENDER === 'true' ? 1 : 0));
+  if (!Number.isSafeInteger(trustProxyHops) || trustProxyHops < 0 || trustProxyHops > 4) throw new Error('Invalid TRUST_PROXY_HOPS.');
+  const identifiers = (value?: string) => new Set((value ?? '').split(',').map(id => id.trim()).filter(Boolean));
+
   return Object.freeze({
-    port, production, storeDriver, databaseUrl,
+    port, production, storeDriver, databaseUrl, trustProxyHops,
+    liveOperatorUsers: identifiers(env.HOT_LIVE_OPERATOR_USER_IDS),
+    reconciliationUsers: identifiers(env.RECONCILIATION_USER_IDS),
+    ecocashSecret: env.ECOCASH_WEBHOOK_SECRET,
+    onemoneySecret: env.ONEMONEY_WEBHOOK_SECRET,
     databaseSsl: env.DATABASE_SSL === 'true' || production,
     ledgerPath: env.LEDGER_PATH,
     jwtSecret: env.JWT_SECRET,

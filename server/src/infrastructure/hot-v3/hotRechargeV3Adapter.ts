@@ -92,6 +92,10 @@ function normalizeProduct(raw: any): Product {
   };
 }
 
+export function completionReference(originalReference: string): string {
+  return 'CMP-' + createHash('sha256').update(originalReference).digest('hex').slice(0, 32);
+}
+
 export class HotRechargeV3Adapter implements IHotV3Gateway {
   private baseUrl: string;
   private accessCode?: string;
@@ -241,7 +245,7 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
       return await this.measure(() => exec(token));
     } catch (error: any) {
       if (error?.response?.status !== 401 || this.isMockMode) throw error;
-      const refreshed = revision !== this.tokenRevision ? this.apiToken : await this.getBearerToken(true);
+      const refreshed = token !== this.apiToken || revision !== this.tokenRevision ? this.apiToken : await this.getBearerToken(true);
       if (!refreshed || (refreshed === token && revision === this.tokenRevision)) throw error;
       return this.measure(() => exec(refreshed));
     }
@@ -538,7 +542,7 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
           })
         );
 
-        if (response.data) {
+        if (typeof response.data?.successful === 'boolean') {
           const data = response.data;
           const rData = data.rechargeData || {};
           const succeeded = data.successful !== false;
@@ -700,7 +704,8 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
   public async completeReservedRecharge(
     originalReference: string,
     confirmed: boolean = true,
-    confirmationData?: string
+    confirmationData?: string,
+    persisted?: RechargeResponse
   ): Promise<RechargeResponse> {
     if (!this.isMockMode) {
       try {
@@ -708,7 +713,7 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
           this.httpClient.post(
             'products/recharge/complete',
             {
-              AgentReference: 'CMP-' + createHash('sha256').update(originalReference).digest('hex').slice(0, 32),
+              AgentReference: completionReference(originalReference),
               OriginalReference: originalReference,
               Confirmed: confirmed,
               ConfirmationData: confirmationData || 'Mobile Payment Confirmed'
@@ -719,7 +724,7 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
           )
         );
 
-        if (response.data) {
+        if (typeof response.data?.successful === 'boolean') {
           const rData = response.data.rechargeData || {};
           return {
             reference: response.data.rechargeId ? `HOT-${response.data.rechargeId}` : `HOT-COMP-${Date.now()}`,
@@ -744,7 +749,7 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
       throw new Error('HOT V3 returned no reservation completion result.');
     }
 
-    const existing = this.transactionStore.get(originalReference);
+    const existing = this.transactionStore.get(originalReference) ?? persisted;
     if (!existing) {
       throw new Error(`Reserved transaction ${originalReference} not found`);
     }

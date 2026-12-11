@@ -8,6 +8,6 @@ export interface IHotV3Gateway {
   getStockAccounts(accountTypeId?: number): Promise<StockAccountBalance[]>;
   verifyCustomer(productId: number, accountNumber: string): Promise<CustomerVerification>;
   recharge(request: RechargeRequest): Promise<RechargeResponse>;
-  completeReservedRecharge(reference: string, confirmed?: boolean, confirmationData?: string): Promise<RechargeResponse>;
+  completeReservedRecharge(reference: string, confirmed?: boolean, confirmationData?: string, persisted?: RechargeResponse): Promise<RechargeResponse>;
   checkTransaction(reference: string): Promise<RechargeResponse | undefined>;
 }

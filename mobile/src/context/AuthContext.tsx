@@ -13,7 +13,7 @@ interface AuthContextType {
     phone: string,
     email: string,
     pin: string,
-    extra?: { accountType?: string; nationalId?: string; referredBy?: string }
+    extra?: Parameters<typeof AuthService.register>[4]
   ) => Promise<UserProfile>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -57,7 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     phone: string,
     email: string,
     pin: string,
-    extra?: { accountType?: string; nationalId?: string; referredBy?: string }
+    extra?: Parameters<typeof AuthService.register>[4]
   ): Promise<UserProfile> => {
     const registered = await AuthService.register(name, phone, email, pin, extra);
     const session = await AuthService.getSession();

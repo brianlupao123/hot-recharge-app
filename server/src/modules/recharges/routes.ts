@@ -1,0 +1,83 @@
+import { randomUUID } from 'node:crypto';
+import { Router } from 'express';
+import { Money } from '../../domain/value-objects/Money';
+import { validate } from '../../middleware/validate';
+import { asyncHandler, HttpError } from '../../middleware/errorHandler';
+import { AppServices, requestGateway, requestDatabase } from '../serviceContext';
+import { batchSchema, completeSchema, rechargeSchema } from './schema';
+import { RechargeService } from './service';
+
+export function rechargeRoutes(services: AppServices) {
+  const router = Router();
+  const serviceFor = (req: Parameters<typeof requestGateway>[0], debit = false) => new RechargeService(
+    requestDatabase(req, services), requestGateway(req, services, debit), req.user?.id
+  );
+
+  router.post('/recharge', validate(rechargeSchema), asyncHandler(async (req, res) => {
+    res.json(await serviceFor(req, true).submit(res.locals.input));
+  }));
+  router.post('/recharge/reserve', validate(rechargeSchema), asyncHandler(async (req, res) => {
+    res.json(await serviceFor(req, true).submit(res.locals.input, true));
+  }));
+  router.post('/recharge/complete', validate(completeSchema), asyncHandler(async (req, res) => {
+    res.json(await serviceFor(req, true).complete(res.locals.input));
+  }));
+  router.post('/recharge/batch', validate(batchSchema), asyncHandler(async (req, res) => {
+    const service = serviceFor(req, true);
+    const results = [];
+    for (const input of res.locals.input) {
+      try { results.push(await service.submit(input)); }
+      catch (error) {
+        if (!(error instanceof HttpError) || error.status >= 500) throw error;
+        results.push({ success: false, agentReference: input.agentReference, error: error.message });
+      }
+    }
+    res.json({ success: results.every(result => result.success), count: results.length, results });
+  }));
+  router.get('/transactions/:reference', asyncHandler(async (req, res) => {
+    const transaction = await serviceFor(req).transaction(req.params.reference);
+    res.json({ success: true, transaction });
+  }));
+  router.get('/transactions', asyncHandler(async (req, res) => {
+    const transactions = await ownTransactions(services, req, 100);
+    res.json({ success: true, count: transactions.length, transactions });
+  }));
+  router.get('/fleet/meters', asyncHandler(async (req, res) => {
+    const transactions = await ownTransactions(services, req);
+    const meters = new Map();
+    for (const row of transactions) {
+      if (row.status === 'SUCCESS' && [24, 41].includes(row.productId) && !meters.has(row.target)) {
+        meters.set(row.target, { meterNumber: row.target, customerName: row.customerName, lastRechargeAt: row.timestamp });
+      }
+    }
+    res.json({ success: true, count: meters.size, meters: [...meters.values()] });
+  }));
+  router.get(['/analytics', '/agent/metrics'], asyncHandler(async (req, res) => {
+    const transactions = await ownTransactions(services, req);
+    const settled = transactions.filter(item => item.status === 'SUCCESS');
+    const total = (currency: 'USD' | 'ZiG') => settled.filter(row => row.currency === currency)
+      .reduce((sum, row) => sum + Money.minorUnits(row.amount), 0) / 100;
+    const metrics = { transactionCount: transactions.length, successCount: settled.length,
+      failedCount: transactions.filter(row => row.status === 'FAILED').length, totalSpentUsd: total('USD'), totalSpentZig: total('ZiG') };
+    res.json(req.path === '/analytics' ? { success: true, analytics: metrics } : { success: true, metrics });
+  }));
+  router.post('/payments/initiate', (req, res) => {
+    const { amount, currency, phoneNumber, paymentMethod } = req.body ?? {};
+    try { Money.recharge(amount, currency); }
+    catch (error) { throw new HttpError(400, (error as Error).message); }
+    if (typeof phoneNumber !== 'string' || !phoneNumber.trim()
+        || !['EcoCash', 'OneMoney', 'InnBucks', 'Card', 'Wallet'].includes(paymentMethod)) throw new HttpError(400, 'Invalid payment details.');
+    const preview = requestGateway(req, services).getAuthStatus().mode === 'SANDBOX_FALLBACK';
+    res.json({
+      success: true, paymentReference: 'PAY-' + randomUUID(), status: preview ? 'SUCCESS' : 'PENDING',
+      promptSentTo: phoneNumber,
+      message: preview ? `Payment of ${currency} ${amount.toFixed(2)} received via ${paymentMethod}.`
+        : 'Awaiting payment provider confirmation.'
+    });
+  });
+  return router;
+}
+
+function ownTransactions(services: AppServices, req: Parameters<typeof requestGateway>[0], limit = Infinity) {
+  return requestDatabase(req, services).store.read(state => state.transactions.filter(item => item.userId === req.user?.id).slice(0, limit));
+}

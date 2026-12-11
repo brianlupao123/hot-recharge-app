@@ -1,3 +1,16 @@
+import type { FiscalInvoiceResult } from '../domain/entities/fiscal';
+import { TIMEZONE } from '../config/constants';
+export type { FiscalInvoiceResult } from '../domain/entities/fiscal';
+
+const harareClock = new Intl.DateTimeFormat('en-GB', {
+  timeZone: TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+});
+
+function harareTime(time: Date) {
+  const parts = Object.fromEntries(harareClock.formatToParts(time).map(part => [part.type, part.value]));
+  return { date: parts.year + parts.month + parts.day, clock: parts.hour + parts.minute + parts.second };
+}
 import { Money } from '../domain/value-objects/Money';
 import { statutoryTaxPolicy } from '../domain/tariffs/statutoryTaxPolicy';
 import crypto from 'crypto';
@@ -11,22 +24,8 @@ export interface FiscalInvoiceRequest {
   currency: 'USD' | 'ZiG';
   productDescription: string;
   deviceId?: string;
+  receiptCounter?: number;
   accountTypeId?: number;
-}
-
-export interface FiscalInvoiceResult {
-  invoiceNumber: string;
-  fiscalDay: string;
-  receiptCounter: number;
-  subTotal: number;
-  vatRate: number; // 0.15 (15%)
-  vatAmount: number;
-  totalAmount: number;
-  currency: 'USD' | 'ZiG';
-  fiscalSignature: string;
-  qrCodeUrl: string;
-  formattedVerificationText: string;
-  timestamp: string;
 }
 
 export class ZimraFiscalService {
@@ -43,11 +42,10 @@ export class ZimraFiscalService {
    * Generates a ZIMRA S.I. 127 compliant fiscal tax invoice
    */
   public generateFiscalInvoice(req: FiscalInvoiceRequest): FiscalInvoiceResult {
-    this.receiptCounter += 1;
+    const counter = req.receiptCounter ?? ++this.receiptCounter;
     const now = new Date();
-    const dateStr = now.toISOString().split('T')[0].replace(/-/g, '');
-    const timeStr = now.toTimeString().split(' ')[0].replace(/:/g, '');
-    const invoiceNumber = `FIS-${this.deviceId.slice(-4)}-${dateStr}-${this.receiptCounter}`;
+    const { date: dateStr, clock: timeStr } = harareTime(now);
+    const invoiceNumber = `FIS-${this.deviceId.slice(-4)}-${dateStr}-${counter}`;
 
     const grossCents = Money.minorUnits(req.amount);
     const { vatRate, vatAmount, netCents } = statutoryTaxPolicy(grossCents, req.accountTypeId ?? (req.currency === 'USD' ? 3 : 1));
@@ -77,7 +75,7 @@ export class ZimraFiscalService {
 
     const formattedVerificationText = `ZIMRA FISCAL TAX INVOICE\n` +
       `Device: ${this.deviceId} | Invoice: ${invoiceNumber}\n` +
-      `Date: ${now.toLocaleDateString('en-GB')} ${now.toLocaleTimeString('en-GB')}\n` +
+      `Date: ${now.toLocaleDateString('en-GB', { timeZone: TIMEZONE })} ${now.toLocaleTimeString('en-GB', { timeZone: TIMEZONE })}\n` +
       `Buyer: ${req.customerName}\n` +
       `Product: ${req.productDescription}\n` +
       `Total: ${req.currency} ${req.amount.toFixed(2)} (Incl. ${vatRate * 100}% VAT: ${req.currency} ${vatAmount.toFixed(2)})\n` +
@@ -86,7 +84,7 @@ export class ZimraFiscalService {
     return {
       invoiceNumber,
       fiscalDay: dateStr,
-      receiptCounter: this.receiptCounter,
+      receiptCounter: counter,
       subTotal,
       vatRate,
       vatAmount,
@@ -102,6 +100,11 @@ export class ZimraFiscalService {
   /**
    * Validates whether an incoming fiscal invoice signature matches genuine cryptographic issuance
    */
+  verifyIssuedInvoice(invoice: FiscalInvoiceResult): boolean {
+    const { date, clock } = harareTime(new Date(invoice.timestamp));
+    return this.verifySignature(invoice.invoiceNumber, invoice.totalAmount, invoice.vatAmount, invoice.currency, date, clock, invoice.fiscalSignature);
+  }
+
   public verifySignature(
     invoiceNumber: string,
     amount: number,
@@ -129,7 +132,7 @@ export class ZimraFiscalService {
       .slice(0, 32)
       .toUpperCase();
 
-    return expected === signature.toUpperCase();
+    return /^[a-f0-9]{32}$/i.test(signature) && crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(signature, 'hex'));
   }
 }
 

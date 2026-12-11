@@ -97,7 +97,9 @@ export function useAuthViewModel(initialTab?: string, onAuthenticated?: () => vo
       const user = await register(signUpName, signUpPhone, signUpEmail, signUpPin, {
         accountType,
         nationalId: nationalId.trim(),
-        referredBy
+        referredBy,
+        termsAccepted,
+        captchaAnswer: captchaInput.trim()
       });
       setSignUpLoading(false);
       Alert.alert(

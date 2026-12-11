@@ -4,7 +4,7 @@ import { hashPin } from '../security/pinCrypto';
 export function ledgerSeed(isPreview: boolean): LedgerState {
   if (!isPreview) {
     const now = new Date().toISOString();
-    return { users: [], transactions: [], reservations: [], auditLogs: [], attempts: {}, meta: { initializedAt: now, lastUpdated: now, version: '3' } };
+    return { users: [], transactions: [], reservations: [], auditLogs: [], attempts: {}, idempotency: {}, fiscalInvoices: {}, meta: { initializedAt: now, lastUpdated: now, version: '3' } };
   }
 
   const digest = hashPin('1234');
@@ -68,6 +68,8 @@ export function ledgerSeed(isPreview: boolean): LedgerState {
     reservations: [],
     auditLogs: [],
     attempts: {},
+    idempotency: {},
+    fiscalInvoices: {},
     meta: {
       initializedAt: new Date().toISOString(),
       lastUpdated: new Date().toISOString(),

@@ -47,7 +47,7 @@ export class PostgresLedgerStore implements LedgerStore {
       const inserted = await client.query(
         'INSERT INTO ledger_control (meta) VALUES ($1) ON CONFLICT DO NOTHING RETURNING singleton', [seed.meta]
       );
-      if (inserted.rows.length) await this.writeChanges(client, { ...seed, users: [], transactions: [], reservations: [], auditLogs: [], attempts: {} }, seed);
+      if (inserted.rows.length) await this.writeChanges(client, { ...seed, users: [], transactions: [], reservations: [], auditLogs: [], attempts: {}, idempotency: {}, fiscalInvoices: {} }, seed);
     }).catch((error) => {
       this.ready = undefined;
       throw error;
@@ -98,12 +98,16 @@ export class PostgresLedgerStore implements LedgerStore {
     const { rows: reservations } = await client.query('SELECT data FROM reservations');
     const { rows: audit } = await client.query('SELECT data FROM audit_logs ORDER BY timestamp DESC LIMIT 200');
     const { rows: attempts } = await client.query('SELECT * FROM login_attempts');
+    const { rows: idempotency } = await client.query('SELECT key, data FROM idempotency');
+    const { rows: invoices } = await client.query('SELECT receipt_number, data FROM fiscal_invoices');
     return {
       meta: control.meta,
       users: users.map(row => row.data),
       transactions: transactions.map(row => row.data),
       reservations: reservations.map(row => row.data),
       auditLogs: audit.map(row => row.data),
+      idempotency: Object.fromEntries(idempotency.map(row => [row.key, row.data])),
+      fiscalInvoices: Object.fromEntries(invoices.map(row => [row.receipt_number, row.data])),
       attempts: Object.fromEntries(attempts.map(row => [row.attempt_key, { count: row.failed_attempts, expiresAt: Number(row.expires_at) }]))
     };
   }
@@ -147,6 +151,16 @@ export class PostgresLedgerStore implements LedgerStore {
         [log.id,log.timestamp,log.endpoint,log.method,log.statusCode,log.correlationId,log]);
     }
 
+    for (const key of Object.keys(before.idempotency)) {
+      if (!(key in next.idempotency)) await client.query('DELETE FROM idempotency WHERE key=$1', [key]);
+    }
+    for (const [key, row] of Object.entries(next.idempotency)) {
+      if (JSON.stringify(row) === JSON.stringify(before.idempotency[key])) continue;
+      await client.query('INSERT INTO idempotency VALUES ($1,$2) ON CONFLICT(key) DO UPDATE SET data=EXCLUDED.data', [key,row]);
+    }
+    for (const [key, row] of Object.entries(next.fiscalInvoices)) {
+      if (!before.fiscalInvoices[key]) await client.query('INSERT INTO fiscal_invoices VALUES ($1,$2)', [key,row]);
+    }
     for (const key of Object.keys(before.attempts)) {
       if (!(key in next.attempts)) await client.query('DELETE FROM login_attempts WHERE attempt_key=$1', [key]);
     }
