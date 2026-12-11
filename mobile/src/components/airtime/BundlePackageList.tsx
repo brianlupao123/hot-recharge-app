@@ -1,6 +1,7 @@
 import React from 'react';
-import { View, Text, TouchableOpacity } from 'react-native';
-import { Card, Badge } from '../ui';
+import { View, Text, TouchableOpacity, FlatList, Platform } from 'react-native';
+import { Card, Badge, Container } from '../ui';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { airtimeStyles } from './airtime.styles';
 
 export interface BundleItem {
@@ -12,27 +13,42 @@ export interface BundleItem {
 
 export interface BundlePackageListProps {
   bundles: BundleItem[];
+  header: React.ReactElement;
+  footer: React.ReactElement;
   selectedBundle: string;
   onSelectBundle: (code: string) => void;
 }
 
 export function BundlePackageList({
   bundles,
+  header,
+  footer,
   selectedBundle,
   onSelectBundle
 }: BundlePackageListProps) {
+  const { bottom } = useSafeAreaInsets();
   return (
-    <Card style={airtimeStyles.sectionCard}>
-      <Card.Header>
-        <Card.Title>Select Data or WhatsApp Bundle</Card.Title>
-        <Card.Description>Official MNO data packages provisioned via HOT V3</Card.Description>
-      </Card.Header>
-      <Card.Content>
-        {bundles.map((bundle) => {
+    <FlatList
+      data={bundles}
+      keyExtractor={item => item.code}
+      extraData={selectedBundle}
+      initialNumToRender={8}
+      maxToRenderPerBatch={8}
+      windowSize={5}
+      removeClippedSubviews={Platform.OS === 'android'}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+      contentContainerStyle={{ paddingBottom: Math.max(bottom, 24) }}
+      ListHeaderComponent={<Container maxWidth={920}>{header}<Card.Header><Card.Title>Choose a data bundle</Card.Title></Card.Header></Container>}
+      ListFooterComponent={<Container maxWidth={920}>{footer}</Container>}
+      ListEmptyComponent={<Container maxWidth={920}><Card.Description>No bundle packages are available.</Card.Description></Container>}
+      renderItem={({ item: bundle }) => {
           const isSelected = selectedBundle === bundle.code;
           return (
+            <Container maxWidth={920}>
             <TouchableOpacity
-              key={bundle.code}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isSelected }}
               style={[airtimeStyles.bundleItem, isSelected && airtimeStyles.bundleItemActive]}
               onPress={() => onSelectBundle(bundle.code)}
             >
@@ -49,9 +65,9 @@ export function BundlePackageList({
                 {isSelected && <Badge variant="warning" label="SELECTED" size="sm" />}
               </View>
             </TouchableOpacity>
+            </Container>
           );
-        })}
-      </Card.Content>
-    </Card>
+      }}
+    />
   );
 }

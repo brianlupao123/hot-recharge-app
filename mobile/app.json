@@ -21,7 +21,8 @@
         "backgroundColor": "#E51937"
       },
       "package": "zw.co.hotrecharge.app",
-      "versionCode": 3,
+      "versionCode": 4,
+      "allowBackup": false,
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "INTERNET",

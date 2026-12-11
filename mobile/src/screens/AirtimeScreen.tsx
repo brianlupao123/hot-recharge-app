@@ -11,9 +11,8 @@ import { BundlePackageList } from '../components/airtime/BundlePackageList';
 export default function AirtimeScreen({ route }: any) {
   const vm = useAirtimeViewModel(route?.params?.phone, route?.params?.tab);
 
-  return (
-    <KeyboardSafeScroll>
-      <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
+  const header = (
+    <View style={{ paddingTop: Tokens.spacing.lg }}>
         <PageHeader
           title="Airtime, Bundles & PIN Vouchers"
           subtitle="MVVM-powered HOT Recharge V3 integration featuring recommended Product #100 USD Pinless, MNO auto-detection, dynamic bundles, and 16-digit PINs."
@@ -43,13 +42,10 @@ export default function AirtimeScreen({ route }: any) {
           currency={vm.currency}
         />
 
-        {vm.mode === 'bundles' ? (
-          <BundlePackageList
-            bundles={vm.bundles}
-            selectedBundle={vm.selectedBundle}
-            onSelectBundle={vm.setSelectedBundle}
-          />
-        ) : vm.mode === 'pins' ? (
+    </View>
+  );
+
+  const controls = vm.mode === 'pins' ? (
           <Card style={{ marginBottom: Tokens.spacing.md }}>
             <Card.Header>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -97,8 +93,10 @@ export default function AirtimeScreen({ route }: any) {
             currency={vm.currency}
             onToggleCurrency={vm.toggleCurrency}
           />
-        )}
+        );
 
+  const footer = (
+    <>
         <Button
           variant="primary"
           size="lg"
@@ -128,6 +126,18 @@ export default function AirtimeScreen({ route }: any) {
         )}
 
         <View style={{ height: 24 }} />
+    </>
+  );
+
+  if (vm.mode === 'bundles') return <BundlePackageList bundles={vm.bundles} selectedBundle={vm.selectedBundle}
+    onSelectBundle={vm.setSelectedBundle} header={header} footer={footer} />;
+
+  return (
+    <KeyboardSafeScroll>
+      <Container maxWidth={920}>
+        {header}
+        {controls}
+        {footer}
       </Container>
     </KeyboardSafeScroll>
   );

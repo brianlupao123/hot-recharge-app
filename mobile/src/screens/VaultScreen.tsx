@@ -1,18 +1,30 @@
 import React from 'react';
-import { View, Text, StyleSheet, RefreshControl } from 'react-native';
-import { Container, Card, Input, Tabs, PageHeader, KeyboardSafeScroll } from '../components/ui';
+import { View, Text, StyleSheet, FlatList, Platform } from 'react-native';
+import { Container, Card, Input, Tabs, PageHeader } from '../components/ui';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tokens } from '../theme/tokens';
 import { VaultTokenCard } from '../components/vault/VaultTokenCard';
 import { useVaultViewModel } from '../viewmodels/useVaultViewModel';
 
 export default function VaultScreen() {
   const vm = useVaultViewModel();
+  const { bottom } = useSafeAreaInsets();
 
   return (
-    <KeyboardSafeScroll
-      refreshControl={<RefreshControl refreshing={vm.refreshing} onRefresh={vm.onRefresh} tintColor={Tokens.colors.hotGold} />}
-    >
-      <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
+    <FlatList
+      data={vm.filtered}
+      keyExtractor={item => item.id}
+      initialNumToRender={8}
+      maxToRenderPerBatch={8}
+      windowSize={5}
+      removeClippedSubviews={Platform.OS === 'android'}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+      contentContainerStyle={{ paddingBottom: Math.max(bottom, 24) }}
+      refreshing={vm.refreshing}
+      onRefresh={vm.onRefresh}
+      ListHeaderComponent={
+        <Container maxWidth={920} style={{ paddingTop: Tokens.spacing.lg }}>
         <PageHeader
           title="Transactions, Tokens & PINs Vault"
           subtitle="Audit last transactions (Success & Failure) via /query/transaction/{AgentReference} and access stored 20-digit ZESA tokens and 16-digit PIN vouchers offline."
@@ -49,7 +61,10 @@ export default function VaultScreen() {
           </Text>
         </View>
 
-        {vm.filtered.length === 0 ? (
+        </Container>
+      }
+      ListEmptyComponent={
+        <Container maxWidth={920}>
           <Card style={styles.emptyCard}>
             <Card.Content>
               <Text style={styles.emptyIcon}>📂</Text>
@@ -59,22 +74,20 @@ export default function VaultScreen() {
               </Text>
             </Card.Content>
           </Card>
-        ) : (
-          vm.filtered.map((item) => (
-            <VaultTokenCard
-              key={item.id}
-              item={item}
-              onCopyToken={vm.copyDigits}
-              onShareToken={vm.shareRecord}
-              onRecheckStatus={vm.recheckTransactionStatus}
-              checking={vm.checkingRef === item.id}
-            />
-          ))
-        )}
-
-        <View style={{ height: 24 }} />
-      </Container>
-    </KeyboardSafeScroll>
+        </Container>
+      }
+      renderItem={({ item }) => (
+        <Container maxWidth={920}>
+          <VaultTokenCard
+            item={item}
+            onCopyToken={vm.copyDigits}
+            onShareToken={vm.shareRecord}
+            onRecheckStatus={vm.recheckTransactionStatus}
+            checking={vm.checkingRef === item.id}
+          />
+        </Container>
+      )}
+    />
   );
 }
 
