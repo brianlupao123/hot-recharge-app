@@ -5,6 +5,13 @@ export interface DbUser {
   email: string;
   pinHash: string;
   salt: string;
+  pinIterations?: number;
+  accountType?: string;
+  nationalId?: string;
+  canReconcile?: boolean;
+  failedAttempts?: number;
+  lockedUntil?: number;
+  stockBalances?: number[];
   walletBalanceUsd: number;
   walletBalanceZig: number;
   createdAt: string;
@@ -44,7 +51,7 @@ export interface DbReservation {
   currency: 'USD' | 'ZiG';
   reservedAt: string;
   expiresAt: string;
-  status: 'RESERVED' | 'COMPLETED' | 'EXPIRED';
+  status: 'RESERVED' | 'COMPLETED' | 'EXPIRED' | 'CANCELLED';
 }
 
 export interface DbAuditLog {
@@ -55,4 +62,5 @@ export interface DbAuditLog {
   statusCode: number;
   ip?: string;
   durationMs: number;
+  correlationId?: string;
 }

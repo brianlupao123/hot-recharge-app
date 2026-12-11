@@ -144,29 +144,29 @@ describe('HOT Recharge V3 Adapter & Two-Stage Idempotency', () => {
 describe('Database User Authentication & Security', () => {
   const { Database } = require('../services/database');
 
-  test('User Authentication: Existing user Brian Lupao authenticates with PIN 1234', () => {
-    const user = Database.authenticateUser('0784529134', '1234');
+  test('User Authentication: Existing user Brian Lupao authenticates with PIN 1234', async () => {
+    const user = await Database.authenticateUser('0784529134', '1234');
     assert.ok(user, 'User should authenticate successfully');
     assert.strictEqual(user.name, 'Brian Lupao');
     assert.ok(user.walletBalanceUsd > 0);
   });
 
-  test('User Authentication: Fails with incorrect PIN', () => {
-    const user = Database.authenticateUser('0784529134', '9999');
+  test('User Authentication: Fails with incorrect PIN', async () => {
+    const user = await Database.authenticateUser('0784529134', '9999');
     assert.strictEqual(user, null, 'Authentication must fail with incorrect PIN');
   });
 
-  test('User Registration: Creates new user with hashed PIN and initial wallet float', () => {
+  test('User Registration: Creates new user with hashed PIN and initial wallet float', async () => {
     const testPhone = `078${Math.floor(1000000 + Math.random() * 9000000)}`;
     const testEmail = `user${Date.now()}@africau.edu`;
-    const newUser = Database.registerUser('Test Member', testPhone, testEmail, '5678');
+    const newUser = await Database.registerUser('Test Member', testPhone, testEmail, '5678');
 
     assert.ok(newUser.id.startsWith('USR-'));
     assert.strictEqual(newUser.name, 'Test Member');
     assert.strictEqual(newUser.walletBalanceUsd, 50.0);
 
     // Verify authentication immediately works
-    const auth = Database.authenticateUser(testPhone, '5678');
+    const auth = await Database.authenticateUser(testPhone, '5678');
     assert.ok(auth, 'Newly registered user should authenticate immediately');
   });
 });

@@ -1,302 +1,190 @@
-import fs from 'fs';
-import path from 'path';
-import crypto from 'crypto';
-
+import { createHash, randomUUID } from 'node:crypto';
+import { readConfig } from '../config';
 import type { DbUser, DbTransaction, DbReservation, DbAuditLog } from '../domain/entities/ledger';
 import type { ILedgerRepository } from '../domain/repositories/ILedgerRepository';
+import { Money } from '../domain/value-objects/Money';
+import { statutoryTaxPolicy } from '../domain/tariffs/statutoryTaxPolicy';
+import { configuredLedgerStore } from '../infrastructure/persistence/configuredLedgerStore';
+import type { LedgerState, LedgerStore } from '../infrastructure/persistence/ledgerStore';
+import { hashPin, verifyPin, PIN_ITERATIONS } from '../infrastructure/security/pinCrypto';
+import { sanitizeLog } from '../infrastructure/security/piiMasker';
+import { ledgerSeed } from '../infrastructure/persistence/ledgerSeed';
+
 export type { DbUser, DbTransaction, DbReservation, DbAuditLog } from '../domain/entities/ledger';
 
-interface DatabaseSchema {
-  users: DbUser[];
-  transactions: DbTransaction[];
-  reservations: DbReservation[];
-  auditLogs: DbAuditLog[];
-  meta: {
-    initializedAt: string;
-    lastUpdated: string;
-    version: string;
-  };
+const LOCKOUT_MS = 15 * 60 * 1000;
+const MAX_ATTEMPTS = 5;
+const DUMMY_DIGEST = '0'.repeat(64);
+const CANDIDATE_IDENTIFIERS = new Set(['brianlupao98@gmail.com', 'lupaobrian98@gmail.com', 'lupaob@africau.edu']);
+
+export function transactionStockAccount(tx: Pick<DbTransaction, 'productId' | 'currency' | 'accountTypeId'>) {
+  if (tx.accountTypeId) return tx.accountTypeId;
+  const utility = [15, 24, 41, 42].includes(tx.productId);
+  return (tx.currency === 'USD' ? 3 : 1) + Number(utility);
 }
 
-const DATA_DIR = path.resolve(__dirname, '../../data');
-const DB_FILE = path.join(DATA_DIR, 'hot_recharge_ledger.json');
-
-function hashPin(pin: string, salt: string): string {
-  return crypto.pbkdf2Sync(pin, salt, 10000, 32, 'sha256').toString('hex');
+function findUser(state: LedgerState, identifier: string): DbUser | undefined {
+  const clean = identifier.trim().toLowerCase();
+  return state.users.find((user) =>
+    user.phone.toLowerCase() === clean || user.email.toLowerCase() === clean || user.id.toLowerCase() === clean
+    || (user.id === 'USR-AU-001' && CANDIDATE_IDENTIFIERS.has(clean)));
 }
 
-class DatabaseService implements ILedgerRepository {
-  private data: DatabaseSchema;
-  private writeLock: boolean = false;
+export function saveLedgerTransaction(state: LedgerState, tx: DbTransaction): DbTransaction {
+  const previous = state.transactions.find(item => item.agentReference === tx.agentReference);
+  const accountTypeId = transactionStockAccount(tx);
+  const tax = statutoryTaxPolicy(Money.minorUnits(tx.amount), accountTypeId);
+  const record = { ...tx, id: previous?.id ?? tx.id, accountTypeId, vatRate: tax.vatRate, vatAmount: tax.vatAmount };
+  state.transactions = [record, ...state.transactions.filter(item => item.agentReference !== tx.agentReference)];
+  return record;
+}
 
-  constructor() {
-    this.ensureDirectory();
-    this.data = this.load();
+export class DatabaseService implements ILedgerRepository {
+  constructor(public readonly store: LedgerStore) {}
+
+  async registerUser(name: string, phone: string, email: string, pin: string, profile?: { accountType?: string; nationalId?: string }): Promise<DbUser> {
+    const digest = hashPin(pin);
+    return this.store.mutate(state => {
+      if (findUser(state, phone) || findUser(state, email)) throw new Error('An account with this phone number or email already exists.');
+      const now = new Date().toISOString();
+      const user: DbUser = {
+        id: 'USR-' + randomUUID(),
+        name: name.trim(), phone: phone.trim(), email: email.trim().toLowerCase(),
+        ...digest, ...profile,
+        walletBalanceUsd: 50, walletBalanceZig: 1_000,
+        stockBalances: [1_000, 0, 50, 0], createdAt: now, lastLogin: now
+      };
+      state.users.push(user);
+      return user;
+    });
   }
 
-  private ensureDirectory() {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-  }
-
-  private load(): DatabaseSchema {
-    try {
-      if (fs.existsSync(DB_FILE)) {
-        const raw = fs.readFileSync(DB_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        if (!parsed.users) parsed.users = [];
-        return parsed;
+  async attemptLogin(identifier: string, pin: string, ip = 'local', now = Date.now()): Promise<{ user: DbUser | null; retryAfter?: number }> {
+    return this.store.mutate(state => {
+      const user = findUser(state, identifier);
+      const scope = (user?.id || identifier.trim().toLowerCase()) + '\0' + ip;
+      const key = createHash('sha256').update(scope).digest('hex');
+      for (const [attemptKey, attempt] of Object.entries(state.attempts)) {
+        if (attempt.expiresAt <= now) delete state.attempts[attemptKey];
       }
-    } catch (err) {
-      console.warn('[Database] Error loading database file, creating new seed:', err);
-    }
+      const previous = state.attempts[key];
+      if (previous?.count >= MAX_ATTEMPTS) return { user: null, retryAfter: Math.ceil((previous.expiresAt - now) / 1000) };
 
-    const defaultSalt = crypto.randomBytes(16).toString('hex');
-    const defaultPinHash = hashPin('1234', defaultSalt);
+      const valid = user
+        ? verifyPin(pin, user.salt, user.pinHash, user.pinIterations)
+        : verifyPin(pin, 'unregistered-login', DUMMY_DIGEST, PIN_ITERATIONS);
 
-    const seed: DatabaseSchema = {
-      users: [
-        {
-          id: 'USR-AU-001',
-          name: 'Brian Lupao',
-          phone: '0784529134',
-          email: 'brianlupao98@gmail.com',
-          pinHash: defaultPinHash,
-          salt: defaultSalt,
-          walletBalanceUsd: 142.50,
-          walletBalanceZig: 2850.00,
-          createdAt: new Date().toISOString(),
-          lastLogin: new Date().toISOString()
+      if (!valid || !user) {
+        const count = (previous?.count ?? 0) + 1;
+        const expiresAt = count === MAX_ATTEMPTS ? now + LOCKOUT_MS : previous?.expiresAt ?? now + LOCKOUT_MS;
+        state.attempts[key] = { count, expiresAt };
+        if (user) {
+          user.failedAttempts = count;
+          user.lockedUntil = count === MAX_ATTEMPTS ? expiresAt : undefined;
         }
-      ],
-      transactions: [
-        {
-          id: 'TXN-HOT-9948201',
-          userId: 'USR-AU-001',
-          reference: 'HOT-TXN-9948201',
-          agentReference: 'AGY-AU-448',
-          productId: 41,
-          productName: 'ZETDC Prepaid Electricity (USD)',
-          target: '04192837461',
-          customerName: 'Brian Lupao',
-          amount: 20.0,
-          currency: 'USD',
-          token: '4921-8832-1094-5531-2849',
-          kwh: 114.5,
-          receiptNumber: 'REC-9948201',
-          status: 'SUCCESS',
-          timestamp: new Date(Date.now() - 86400000 * 2).toISOString(),
-          vatAmount: 3.0,
-          paymentRail: 'EcoCash USD'
-        },
-        {
-          id: 'TXN-HOT-9948202',
-          userId: 'USR-AU-001',
-          reference: 'HOT-TXN-9948202',
-          agentReference: 'AGY-AU-449',
-          productId: 101,
-          productName: 'Econet Mobile Airtime (USD)',
-          target: '0784529134',
-          customerName: 'Brian Lupao',
-          amount: 5.0,
-          currency: 'USD',
-          receiptNumber: 'REC-9948202',
-          status: 'SUCCESS',
-          timestamp: new Date(Date.now() - 86400000).toISOString(),
-          vatAmount: 0.75,
-          paymentRail: 'OneMoney'
-        }
-      ],
-      reservations: [],
-      auditLogs: [],
-      meta: {
-        initializedAt: new Date().toISOString(),
-        lastUpdated: new Date().toISOString(),
-        version: '2.0.0-enterprise'
+        return { user: null, retryAfter: count === MAX_ATTEMPTS ? LOCKOUT_MS / 1000 : undefined };
       }
-    };
 
-    this.saveDirect(seed);
-    return seed;
+      delete state.attempts[key];
+      user.failedAttempts = 0;
+      user.lockedUntil = undefined;
+      user.lastLogin = new Date(now).toISOString();
+      if (user.pinIterations !== PIN_ITERATIONS) Object.assign(user, hashPin(pin));
+      return { user };
+    });
   }
 
-  /**
-   * Atomic file persistence: writes to temporary file first, then atomically renames.
-   * Guarantees zero file corruption on unexpected power cuts, kill signals, or concurrent calls.
-   */
-  private saveDirect(payload: DatabaseSchema) {
-    const tmpFile = `${DB_FILE}.tmp.${Date.now()}.${Math.floor(Math.random() * 10000)}`;
-    try {
-      fs.writeFileSync(tmpFile, JSON.stringify(payload, null, 2), 'utf-8');
-      fs.renameSync(tmpFile, DB_FILE);
-    } catch (err) {
-      console.error('[Database] Atomic write failed:', err);
-      // Clean up tmp if failed
-      if (fs.existsSync(tmpFile)) {
-        try { fs.unlinkSync(tmpFile); } catch {}
-      }
-    }
+  async authenticateUser(identifier: string, pin: string): Promise<DbUser | null> {
+    return (await this.attemptLogin(identifier, pin)).user;
   }
 
-  private persist() {
-    this.data.meta.lastUpdated = new Date().toISOString();
-    this.saveDirect(this.data);
+  getUserById(id: string) {
+    return this.store.read(state => state.users.find(user => user.id === id));
   }
 
-  // --- USER AUTHENTICATION & MANAGEMENT ---
-  public registerUser(name: string, phone: string, email: string, pin: string): DbUser {
-    const existing = this.findUser(phone) || this.findUser(email);
-    if (existing) {
-      throw new Error('An account with this phone number or email already exists.');
-    }
-
-    const salt = crypto.randomBytes(16).toString('hex');
-    const pinHash = hashPin(pin, salt);
-
-    const newUser: DbUser = {
-      id: `USR-${Date.now()}`,
-      name: name.trim(),
-      phone: phone.trim(),
-      email: email.trim().toLowerCase(),
-      pinHash,
-      salt,
-      walletBalanceUsd: 50.00, // Verified initial account float
-      walletBalanceZig: 1000.00,
-      createdAt: new Date().toISOString(),
-      lastLogin: new Date().toISOString()
-    };
-
-    this.data.users.push(newUser);
-    this.persist();
-    return newUser;
+  deductUserBalance(userId: string, amount: number, currency: 'USD' | 'ZiG') {
+    if (amount <= 0) return Promise.resolve(false);
+    return this.changeBalance(userId, -amount, currency);
   }
 
-  public authenticateUser(identifier: string, pin: string): DbUser | null {
-    const user = this.findUser(identifier);
-    if (!user) return null;
-
-    const computed = hashPin(pin, user.salt);
-    if (computed !== user.pinHash) return null;
-
-    user.lastLogin = new Date().toISOString();
-    this.persist();
-    return user;
+  depositUserBalance(userId: string, amount: number, currency: 'USD' | 'ZiG') {
+    if (amount <= 0) return Promise.resolve(false);
+    return this.changeBalance(userId, amount, currency);
   }
 
-  public findUser(identifier: string): DbUser | undefined {
-    const clean = identifier.trim().toLowerCase();
-    return this.data.users.find(
-      (u) => u.phone.toLowerCase() === clean || u.email.toLowerCase() === clean || u.id === clean
-    );
-  }
-
-  public getUserById(id: string): DbUser | undefined {
-    return this.data.users.find((u) => u.id === id);
-  }
-
-  /**
-   * Thread-safe balance deduction with atomic check to eliminate double-spend race conditions.
-   */
-  public deductUserBalance(userId: string, amount: number, currency: 'USD' | 'ZiG'): boolean {
-    const user = this.getUserById(userId);
-    if (!user) return false;
-
-    if (currency === 'USD') {
-      if (user.walletBalanceUsd < amount) return false;
-      user.walletBalanceUsd = parseFloat((user.walletBalanceUsd - amount).toFixed(2));
-    } else {
-      if (user.walletBalanceZig < amount) return false;
-      user.walletBalanceZig = parseFloat((user.walletBalanceZig - amount).toFixed(2));
-    }
-
-    this.persist();
-    return true;
-  }
-
-  public depositUserBalance(userId: string, amount: number, currency: 'USD' | 'ZiG'): boolean {
-    const user = this.getUserById(userId);
-    if (!user) return false;
-
-    if (currency === 'USD') {
-      user.walletBalanceUsd = parseFloat((user.walletBalanceUsd + amount).toFixed(2));
-    } else {
-      user.walletBalanceZig = parseFloat((user.walletBalanceZig + amount).toFixed(2));
-    }
-
-    this.persist();
-    return true;
-  }
-
-  // --- TRANSACTIONS ---
-  public saveTransaction(tx: DbTransaction) {
-    this.data.transactions.unshift(tx);
-    this.persist();
-    return tx;
-  }
-
-  public getTransactions(limit = 50, userId?: string): DbTransaction[] {
-    if (userId) {
-      return this.data.transactions.filter((t) => t.userId === userId).slice(0, limit);
-    }
-    return this.data.transactions.slice(0, limit);
-  }
-
-  public getTransactionByReference(ref: string): DbTransaction | undefined {
-    return this.data.transactions.find((t) => t.reference === ref || t.agentReference === ref);
-  }
-
-  // --- TWO-STAGE RESERVATIONS (Idempotency Engine) ---
-  public saveReservation(reservation: DbReservation) {
-    this.data.reservations = this.data.reservations.filter((r) => r.reference !== reservation.reference);
-    this.data.reservations.push(reservation);
-    this.persist();
-    return reservation;
-  }
-
-  public getReservation(reference: string): DbReservation | undefined {
-    return this.data.reservations.find((r) => r.reference === reference);
-  }
-
-  public completeReservation(reference: string): boolean {
-    const res = this.getReservation(reference);
-    if (res) {
-      res.status = 'COMPLETED';
-      this.persist();
+  private changeBalance(userId: string, amount: number, currency: 'USD' | 'ZiG') {
+    const cents = Money.minorUnits(amount);
+    return this.store.mutate(state => {
+      const user = state.users.find(item => item.id === userId);
+      if (!user) return false;
+      const key = currency === 'USD' ? 'walletBalanceUsd' : 'walletBalanceZig';
+      const balance = Money.minorUnits(user[key]) + cents;
+      if (balance < 0) return false;
+      user[key] = balance / 100;
+      user.stockBalances ??= [user.walletBalanceZig, 0, user.walletBalanceUsd, 0];
+      user.stockBalances[currency === 'USD' ? 2 : 0] = user[key];
       return true;
-    }
-    return false;
+    });
   }
 
-  // --- AUDIT LOGS ---
-  public logAudit(log: DbAuditLog) {
-    this.data.auditLogs.unshift(log);
-    if (this.data.auditLogs.length > 200) {
-      this.data.auditLogs = this.data.auditLogs.slice(0, 200);
-    }
-    this.persist();
+  saveTransaction(tx: DbTransaction) {
+    return this.store.mutate(state => saveLedgerTransaction(state, tx));
   }
 
-  public getAuditLogs(limit = 50): DbAuditLog[] {
-    return this.data.auditLogs.slice(0, limit);
+  getTransactions(limit = 50, userId?: string) {
+    return this.store.read(state => state.transactions.filter(t => !userId || t.userId === userId).slice(0, limit));
   }
 
-  public getStats() {
-    return {
-      totalUsers: this.data.users.length,
-      totalTransactions: this.data.transactions.length,
-      totalVolumeUsd: this.data.transactions
-        .filter((t) => t.currency === 'USD')
-        .reduce((sum, t) => sum + t.amount, 0),
-      totalVolumeZig: this.data.transactions
-        .filter((t) => t.currency === 'ZiG')
-        .reduce((sum, t) => sum + t.amount, 0),
-      activeReservations: this.data.reservations.filter((r) => r.status === 'RESERVED').length,
-      auditLogCount: this.data.auditLogs.length,
-      databasePath: DB_FILE,
-      meta: this.data.meta
-    };
+  getTransactionByReference(reference: string) {
+    return this.store.read(state => state.transactions.find(t => t.reference === reference || t.agentReference === reference));
+  }
+
+  saveReservation(reservation: DbReservation) {
+    return this.store.mutate(state => {
+      state.reservations = [...state.reservations.filter(item => item.reference !== reservation.reference), reservation];
+      return reservation;
+    });
+  }
+
+  getReservation(reference: string) {
+    return this.store.read(state => state.reservations.find(item => item.reference === reference));
+  }
+
+  completeReservation(reference: string) {
+    return this.store.mutate(state => {
+      const reservation = state.reservations.find(item => item.reference === reference);
+      if (!reservation) return false;
+      reservation.status = 'COMPLETED';
+      return true;
+    });
+  }
+
+  logAudit(log: DbAuditLog) {
+    return this.store.mutate(state => {
+      state.auditLogs.unshift(sanitizeLog(log) as DbAuditLog);
+    });
+  }
+
+  getAuditLogs(limit = 50) {
+    return this.store.read(state => state.auditLogs.slice(0, limit));
+  }
+
+  getStats() {
+    return this.store.read(state => ({
+      totalUsers: state.users.length,
+      totalTransactions: state.transactions.length,
+      totalVolumeUsd: state.transactions.filter(t => t.currency === 'USD').reduce((sum, t) => sum + t.amount, 0),
+      totalVolumeZig: state.transactions.filter(t => t.currency === 'ZiG').reduce((sum, t) => sum + t.amount, 0),
+      activeReservations: state.reservations.filter(t => t.status === 'RESERVED').length,
+      auditLogCount: state.auditLogs.length,
+      databasePath: this.store.location,
+      meta: state.meta
+    }));
   }
 }
 
-export const Database = new DatabaseService();
+export function createDatabase(config = readConfig()) {
+  return new DatabaseService(configuredLedgerStore(config, () => ledgerSeed(!config.production)));
+}
+
+export const Database = createDatabase();

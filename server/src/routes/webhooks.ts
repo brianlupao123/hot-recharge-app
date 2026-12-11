@@ -47,13 +47,13 @@ router.post('/ecocash', async (req: Request, res: Response) => {
 
       // 1. Credit User Wallet in Ledger
       const targetUserId = userId || 'USR-AU-001';
-      Database.depositUserBalance(targetUserId, numAmount, isZig ? 'ZiG' : 'USD');
+      await Database.depositUserBalance(targetUserId, numAmount, isZig ? 'ZiG' : 'USD');
 
       // 2. If correlated with a pending reserved recharge, complete it automatically!
       if (clientCorrelator && (clientCorrelator.startsWith('APP-') || clientCorrelator.startsWith('RES-'))) {
         try {
           await hotRechargeAdapter.completeReservedRecharge(clientCorrelator);
-          Database.completeReservation(clientCorrelator);
+          await Database.completeReservation(clientCorrelator);
           console.log(`[EcoCash Webhook] Auto-completed reserved recharge for ${clientCorrelator}`);
         } catch (err: any) {
           console.warn(`[EcoCash Webhook] Could not auto-complete reservation: ${err?.message}`);
@@ -68,7 +68,7 @@ router.post('/ecocash', async (req: Request, res: Response) => {
 
     return res.status(200).json({ responseCode: '01', message: 'Status recorded' });
   } catch (err: any) {
-    console.error('[EcoCash Webhook] Error processing callback:', err);
+    console.error('[EcoCash Webhook] Error processing callback.');
     return res.status(500).json({ error: 'Internal webhook processing failure' });
   }
 });
@@ -84,12 +84,12 @@ router.post('/onemoney', async (req: Request, res: Response) => {
     if (status === 'SUCCESS' || status === '00') {
       const targetUserId = userId || 'USR-AU-001';
       const isZig = currency === 'ZiG' || currency === 'ZWG';
-      Database.depositUserBalance(targetUserId, parseFloat(amount), isZig ? 'ZiG' : 'USD');
+      await Database.depositUserBalance(targetUserId, parseFloat(amount), isZig ? 'ZiG' : 'USD');
 
       if (agentReference) {
         try {
           await hotRechargeAdapter.completeReservedRecharge(agentReference);
-          Database.completeReservation(agentReference);
+          await Database.completeReservation(agentReference);
         } catch {}
       }
     }

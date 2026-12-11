@@ -48,7 +48,7 @@ function verifyToken(token: string): { sub: string } | null {
 }
 
 // 1. REGISTER
-authRouter.post('/register', (req: Request, res: Response) => {
+authRouter.post('/register', async (req: Request, res: Response) => {
   try {
     const { name, phone, email, pin } = req.body;
 
@@ -66,7 +66,7 @@ authRouter.post('/register', (req: Request, res: Response) => {
       });
     }
 
-    const user = Database.registerUser(name, phone, email, String(pin));
+    const user = await Database.registerUser(name, phone, email, String(pin));
     const token = generateToken(user.id);
 
     return res.status(201).json({
@@ -92,7 +92,7 @@ authRouter.post('/register', (req: Request, res: Response) => {
 });
 
 // 2. LOGIN
-authRouter.post('/login', (req: Request, res: Response) => {
+authRouter.post('/login', async (req: Request, res: Response) => {
   try {
     const { identifier, pin } = req.body;
 
@@ -103,7 +103,10 @@ authRouter.post('/login', (req: Request, res: Response) => {
       });
     }
 
-    const user = Database.authenticateUser(String(identifier), String(pin));
+    const { user, retryAfter } = await Database.attemptLogin(String(identifier), String(pin), req.ip);
+    if (retryAfter) {
+      return res.set('Retry-After', String(retryAfter)).status(429).json({ success: false, error: 'Too many login attempts. Try again later.' });
+    }
     if (!user) {
       return res.status(401).json({
         success: false,
@@ -137,7 +140,7 @@ authRouter.post('/login', (req: Request, res: Response) => {
 });
 
 // 3. GET CURRENT PROFILE (/api/auth/me)
-authRouter.get('/me', (req: Request, res: Response) => {
+authRouter.get('/me', async (req: Request, res: Response) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ success: false, error: 'Unauthorized. Token required.' });
@@ -149,7 +152,7 @@ authRouter.get('/me', (req: Request, res: Response) => {
     return res.status(401).json({ success: false, error: 'Invalid or expired session token.' });
   }
 
-  const user = Database.getUserById(decoded.sub);
+  const user = await Database.getUserById(decoded.sub);
   if (!user) {
     return res.status(404).json({ success: false, error: 'User account not found.' });
   }

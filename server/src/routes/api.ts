@@ -14,7 +14,7 @@ export const apiRouter = Router();
 apiRouter.use((req: Request, res: Response, next: NextFunction) => {
   const start = Date.now();
   res.on('finish', () => {
-    Database.logAudit({
+    void Database.logAudit({
       id: `AUD-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       timestamp: new Date().toISOString(),
       endpoint: req.originalUrl || req.url,
@@ -22,7 +22,7 @@ apiRouter.use((req: Request, res: Response, next: NextFunction) => {
       statusCode: res.statusCode,
       ip: (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress,
       durationMs: Date.now() - start
-    });
+    }).catch(() => console.error('Audit log write failed.'));
   });
   next();
 });
@@ -125,7 +125,7 @@ apiRouter.post('/recharge', async (req: Request, res: Response) => {
 
     // Idempotency check: prevent duplicate charges on network retries
     if (body.agentReference) {
-      const existing = Database.getTransactionByReference(body.agentReference);
+      const existing = await Database.getTransactionByReference(body.agentReference);
       if (existing) {
         return res.status(200).json({
           success: true,
@@ -141,7 +141,7 @@ apiRouter.post('/recharge', async (req: Request, res: Response) => {
     const rechargeResult = await hotRechargeAdapter.recharge(body);
 
     // Persist BOTH SUCCESS and FAILED transactions to Ledger for Round 1 status auditing
-    Database.saveTransaction({
+    await Database.saveTransaction({
       id: rechargeResult.reference || `TXN-${Date.now()}`,
       reference: rechargeResult.reference,
       agentReference: body.agentReference,
@@ -191,7 +191,7 @@ apiRouter.post('/recharge/reserve', async (req: Request, res: Response) => {
 
     const reservedResult = await hotRechargeAdapter.recharge(body);
 
-    Database.saveReservation({
+    await Database.saveReservation({
       reference: body.agentReference,
       productId: body.productId,
       target: body.target,
@@ -217,7 +217,7 @@ apiRouter.post('/recharge/complete', async (req: Request, res: Response) => {
     }
 
     const completedResult = await hotRechargeAdapter.completeReservedRecharge(agentReference);
-    Database.completeReservation(agentReference);
+    await Database.completeReservation(agentReference);
 
     res.json({ success: true, recharge: completedResult });
   } catch (err: any) {
@@ -228,7 +228,7 @@ apiRouter.post('/recharge/complete', async (req: Request, res: Response) => {
 // 8. Query Transaction by Reference (from Database)
 apiRouter.get('/transactions/:reference', async (req: Request, res: Response) => {
   try {
-    const tx = Database.getTransactionByReference(req.params.reference) ||
+    const tx = (await Database.getTransactionByReference(req.params.reference)) ||
                await hotRechargeAdapter.checkTransaction(req.params.reference);
     if (!tx) {
       return res.status(404).json({ success: false, error: 'Transaction reference not found' });
@@ -240,19 +240,19 @@ apiRouter.get('/transactions/:reference', async (req: Request, res: Response) =>
 });
 
 // 9. All Recent Transactions (from Database Ledger)
-apiRouter.get('/transactions', (_req: Request, res: Response) => {
-  const transactions = Database.getTransactions(100);
+apiRouter.get('/transactions', async (_req: Request, res: Response) => {
+  const transactions = await Database.getTransactions(100);
   res.json({ success: true, count: transactions.length, transactions });
 });
 
 // 10. Database Metrics & Health
-apiRouter.get('/database/stats', (_req: Request, res: Response) => {
-  res.json({ success: true, database: Database.getStats() });
+apiRouter.get('/database/stats', async (_req: Request, res: Response) => {
+  res.json({ success: true, database: await Database.getStats() });
 });
 
 // 11. Audit Logs for Security Audit
-apiRouter.get('/database/audit', (_req: Request, res: Response) => {
-  const logs = Database.getAuditLogs(100);
+apiRouter.get('/database/audit', async (_req: Request, res: Response) => {
+  const logs = await Database.getAuditLogs(100);
   res.json({ success: true, count: logs.length, logs });
 });
 
