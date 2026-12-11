@@ -1,4 +1,9 @@
 import axios, { AxiosInstance } from 'axios';
+import { readConfig } from '../config';
+import { RECHARGE_LIMITS } from '../config/constants';
+import type { IHotV3Gateway } from '../domain/repositories/IHotV3Gateway';
+import { accountCurrency } from '../domain/tariffs/statutoryTaxPolicy';
+import { calculateZesaUnits } from '../domain/tariffs/zetdcTariffEngine';
 import {
   Product,
   StockAccountBalance,
@@ -11,11 +16,11 @@ import {
   PRODUCTS,
   STOCK_ACCOUNTS_DEFAULT,
   PRODUCT_STOCK_CATALOG,
-  MOCK_CUSTOMERS,
-  calculateZesaUnits,
+  FALLBACK_CUSTOMERS,
+  fallbackProductId,
   generateZesaToken,
   generateVoucherPin
-} from '../services/mockData';
+} from '../infrastructure/hot-v3/hotV3FallbackCatalog';
 
 export interface HotV3AuthResponse {
   token: string;
@@ -41,10 +46,16 @@ function parseJwtExpiryMs(token: string): number {
 
 function normalizeProduct(raw: any): Product {
   const meta = raw.metaData || {};
-  const currency: 'USD' | 'ZiG' =
-    meta.Currency === 'USD' || String(raw.name || '').toUpperCase().includes('USD')
-      ? 'USD'
-      : 'ZiG';
+  const providedId = Number(raw.accountTypeId);
+  const accountTypeId = [1, 2, 3, 4].includes(providedId)
+    ? providedId
+    : (meta.Currency === 'USD' || String(raw.name || '').toUpperCase().includes('USD') ? 3 : 1);
+  const currency = accountCurrency(accountTypeId);
+  const limits = RECHARGE_LIMITS[currency];
+  const amountLimit = (value: unknown, fallback: number) => {
+    const number = Number(value);
+    return Number.isFinite(number) && number > 0 ? number : fallback;
+  };
   const networkRaw = String(meta.Network || '').toLowerCase();
   let network: Product['network'] = 'Universal';
   if (networkRaw.includes('allnetworks')) network = 'Universal';
@@ -66,13 +77,13 @@ function normalizeProduct(raw: any): Product {
   return {
     productId: Number(raw.productId),
     name: raw.name || `Product ${raw.productId}`,
-    accountTypeId: Number(raw.accountTypeId || (currency === 'USD' ? 3 : 1)),
+    accountTypeId: accountTypeId,
     category,
     currency,
     network,
     networkPrefix: meta.NetworkPrefix,
-    minimumRecharge: parseFloat(meta.MinimumRecharge || '0.10'),
-    maxRecharge: parseFloat(meta.MaxRecharge || '10000'),
+    minimumRecharge: amountLimit(raw.minimumRecharge ?? meta.MinimumRecharge ?? meta.minimumRecharge, limits.minimum),
+    maxRecharge: amountLimit(raw.maxRecharge ?? meta.MaxRecharge ?? meta.maxRecharge, limits.maximum),
     targetType: meta.TargetType || 'Account / Mobile Number',
     targetInfo: meta.TargetInfo || 'Enter target account or mobile number',
     requiredOptions: Array.isArray(raw.requiredOptions) ? raw.requiredOptions : [],
@@ -80,7 +91,7 @@ function normalizeProduct(raw: any): Product {
   };
 }
 
-export class HotRechargeV3Adapter {
+export class HotRechargeV3Adapter implements IHotV3Gateway {
   private baseUrl: string;
   private accessCode?: string;
   private password?: string;
@@ -93,14 +104,11 @@ export class HotRechargeV3Adapter {
   private httpClient: AxiosInstance;
 
   constructor() {
-    this.baseUrl = (
-      process.env.HOT_RECHARGE_BASE_URL ||
-      process.env.HOT_API_BASE_URL ||
-      'https://ssl.hot.co.zw/api/v3/'
-    ).replace(/\/?$/, '/');
-    this.accessCode = process.env.HOT_RECHARGE_ACCESS_CODE || process.env.HOT_API_EMAIL;
-    this.password = process.env.HOT_RECHARGE_PASSWORD || process.env.HOT_API_PASSWORD;
-    this.apiToken = process.env.HOT_RECHARGE_API_TOKEN;
+    const { hot } = readConfig();
+    this.baseUrl = hot.baseUrl;
+    this.accessCode = hot.accessCode;
+    this.password = hot.password;
+    this.apiToken = hot.apiToken;
 
     // Default to high-resilience sandbox mode unless live credentials are configured
     this.isMockMode = (!this.accessCode || !this.password) && !this.apiToken;
@@ -294,7 +302,7 @@ export class HotRechargeV3Adapter {
       }
     }
     if (productId) {
-      return PRODUCTS.filter((p) => p.productId === productId);
+      return PRODUCTS.filter((p) => p.productId === fallbackProductId(productId));
     }
     return PRODUCTS;
   }
@@ -363,8 +371,8 @@ export class HotRechargeV3Adapter {
       }
     }
 
-    if (MOCK_CUSTOMERS[cleanAccount]) {
-      return MOCK_CUSTOMERS[cleanAccount];
+    if (FALLBACK_CUSTOMERS[cleanAccount]) {
+      return { ...FALLBACK_CUSTOMERS[cleanAccount], productId };
     }
 
     // ZETDC Meters (41 USD, 24 ZiG)
@@ -388,7 +396,7 @@ export class HotRechargeV3Adapter {
     }
 
     // Nyaradzo Policy (15)
-    if (productId === 15) {
+    if (productId === 15 || productId === 42) {
       if (cleanAccount.length >= 5) {
         return {
           productId,
@@ -396,7 +404,7 @@ export class HotRechargeV3Adapter {
           customerName: `Policy Holder (${cleanAccount})`,
           address: 'Nyaradzo Life Assurance Active Policy',
           balance: 150.0,
-          currency: 'ZiG',
+          currency: productId === 42 ? 'USD' : 'ZiG',
           isValid: true
         };
       }
@@ -564,10 +572,10 @@ export class HotRechargeV3Adapter {
     }
 
     // High-Fidelity Sandbox Response
-    const productDef = PRODUCTS.find((p) => p.productId === req.productId);
+    const productDef = PRODUCTS.find((p) => p.productId === fallbackProductId(req.productId));
     const isZesa = req.productId === 41 || req.productId === 24;
     const isPinVoucher = req.productId === 35 || productDef?.category === 'PIN Voucher';
-    const isNyaradzo = req.productId === 15;
+    const isNyaradzo = req.productId === 15 || req.productId === 42;
     const isTelOne = [30, 31, 32, 33, 40].includes(req.productId);
 
     let token: string | undefined;
@@ -606,7 +614,7 @@ export class HotRechargeV3Adapter {
       message = `Nyaradzo policy ${req.target} payment confirmed.`;
     } else if (isTelOne) {
       message = `TelOne account ${req.target} credited successfully.`;
-    } else if (req.productId === 100 || req.productId === 110) {
+    } else if (req.productId === 100 || fallbackProductId(req.productId) === 200) {
       message = `Universal pinless airtime (${req.currency}) credited to ${req.target}.`;
     }
 

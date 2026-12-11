@@ -1,4 +1,4 @@
-import { Product, CustomerVerification, StockAccountBalance, StockItem } from '../types';
+import { Product, CustomerVerification, StockAccountBalance, StockItem } from '../../domain/entities/hotV3';
 
 export const STOCK_ACCOUNTS_DEFAULT: StockAccountBalance[] = [
   {
@@ -35,7 +35,7 @@ export const STOCK_ACCOUNTS_DEFAULT: StockAccountBalance[] = [
   }
 ];
 
-export const PRODUCTS: Product[] = [
+const BASE_PRODUCTS: Product[] = [
   // Recommended First Integration: Universal USD Pinless Airtime
   {
     productId: 100,
@@ -49,21 +49,21 @@ export const PRODUCTS: Product[] = [
     targetType: 'Mobile Number',
     targetInfo: 'Auto-routes USD pinless airtime across Econet, NetOne, and Telecel',
     requiredOptions: [],
-    metaData: { RechargeType: 'Pinless', Currency: 'USD' }
+    metaData: { RechargeType: 'Pinless', Currency: 'USD', Network: 'AllNetworks,Econet,NetOne,Telecel' }
   },
   {
-    productId: 110,
+    productId: 200,
     name: 'Airtime ZiG (Universal Pinless)',
     accountTypeId: 1,
     category: 'Airtime',
     currency: 'ZiG',
     network: 'Universal',
-    minimumRecharge: 0.1,
+    minimumRecharge: 5,
     maxRecharge: 200000.0,
     targetType: 'Mobile Number',
     targetInfo: 'Auto-routes ZiG pinless airtime across Econet, NetOne, and Telecel',
     requiredOptions: [],
-    metaData: { RechargeType: 'Pinless', Currency: 'ZiG' }
+    metaData: { RechargeType: 'Pinless', Currency: 'ZiG', Network: 'AllNetworks,Econet,NetOne,Telecel' }
   },
 
   // ZETDC Prepaid Electricity (Utility Accounts 2 & 4)
@@ -141,7 +141,7 @@ export const PRODUCTS: Product[] = [
     currency: 'ZiG',
     network: 'Econet',
     networkPrefix: '77,78',
-    minimumRecharge: 0.1,
+    minimumRecharge: 5,
     maxRecharge: 200000.0,
     targetType: 'Econet Mobile Number',
     targetInfo: 'Mobile number starting with 077 or 078',
@@ -222,7 +222,7 @@ export const PRODUCTS: Product[] = [
     currency: 'ZiG',
     network: 'Telecel',
     networkPrefix: '73',
-    minimumRecharge: 0.1,
+    minimumRecharge: 5,
     maxRecharge: 200000.0,
     targetType: 'Telecel Mobile Number',
     targetInfo: 'Mobile number starting with 073',
@@ -301,7 +301,25 @@ export const PRODUCTS: Product[] = [
   }
 ];
 
-export const MOCK_CUSTOMERS: Record<string, CustomerVerification> = {
+function variant(productId: number, baseId: number, overrides: Partial<Product>): Product {
+  const base = BASE_PRODUCTS.find((product) => product.productId === baseId)!;
+  return { ...base, ...overrides, productId };
+}
+
+export const PRODUCTS: Product[] = [
+  ...BASE_PRODUCTS,
+  variant(8, 102, { name: 'NetOne ZiG Airtime', currency: 'ZiG', accountTypeId: 1, minimumRecharge: 5, maxRecharge: 200_000, metaData: { Currency: 'ZiG', RechargeType: 'Pinless' } }),
+  variant(32, 31, { name: 'TelOne Blaze LTE (ZiG)', targetType: 'TelOne LTE Number' }),
+  variant(33, 30, { name: 'TelOne VoIP (ZiG)', targetType: 'TelOne VoIP Number' }),
+  variant(42, 15, { name: 'Nyaradzo Funeral Policy (USD)', currency: 'USD', accountTypeId: 4, minimumRecharge: 2, maxRecharge: 5_000, metaData: { Currency: 'USD', RechargeType: 'Utility', AccountQuery: 'Can query Nyaradzo account details' } }),
+  variant(47, 111, { name: 'Econet SmartBiz USD', targetType: 'Econet SmartBiz Line', minimumRecharge: 5, maxRecharge: 250 })
+];
+
+export function fallbackProductId(productId: number): number {
+  return productId === 110 ? 200 : productId;
+}
+
+export const FALLBACK_CUSTOMERS: Record<string, CustomerVerification> = {
   // Demo ZESA Meters
   '04192837461': {
     productId: 41,
@@ -387,6 +405,15 @@ export const PRODUCT_STOCK_CATALOG: Record<number, StockItem[]> = {
     { productId: 31, productCode: '201', name: 'TelOne ZiG Home 40GB', description: 'ZiG Monthly Broadband Bundle', amount: 450.0, currency: 'ZiG', walletTypeId: 1 },
     { productId: 31, productCode: '202', name: 'TelOne ZiG Fiber 100GB', description: 'ZiG High-Speed Fiber Bundle', amount: 950.0, currency: 'ZiG', walletTypeId: 1 }
   ],
+  47: [
+    { productId: 47, productCode: 'SMARTBIZ-DEMO', name: 'SmartBiz Demo Package', description: 'Offline demonstration package', amount: 10, currency: 'USD', walletTypeId: 3 }
+  ],
+  32: [
+    { productId: 32, productCode: 'BLAZE-DEMO', name: 'Blaze LTE Demo Package', description: 'Offline demonstration package', amount: 450, currency: 'ZiG', walletTypeId: 1 }
+  ],
+  33: [
+    { productId: 33, productCode: 'VOIP-DEMO', name: 'VoIP Demo Package', description: 'Offline demonstration package', amount: 120, currency: 'ZiG', walletTypeId: 1 }
+  ],
   30: [
     { productId: 30, productCode: '301', name: 'TelOne Landline Voice 120 Mins', description: 'On-net Fixed Line Voice Pack', amount: 120.0, currency: 'ZiG', walletTypeId: 1 }
   ]
@@ -400,41 +427,6 @@ export function generateVoucherPin(): string {
     blocks.push(block);
   }
   return blocks.join('-');
-}
-
-// Calculation of ZESA Tariff & KWh based on ZETDC Step Tariff
-export function calculateZesaUnits(amountUsd: number): { kwh: number; tariffTier: string; breakdown: string } {
-  // Approximate Lifeline stepped tariff
-  // Tier 1 (Lifeline 1-50 kWh): ~$0.06 / kWh
-  // Tier 2 (51-200 kWh): ~$0.12 / kWh
-  // Tier 3 (>200 kWh): ~$0.19 / kWh
-  let kwh = 0;
-  let remaining = amountUsd;
-  let tariffTier = 'Tier 1 (Lifeline Subsidized)';
-
-  if (remaining <= 3.0) {
-    kwh = remaining / 0.06;
-    tariffTier = 'Tier 1 (Subsidized Lifeline)';
-  } else if (remaining <= 21.0) {
-    const tier1 = 50; // 50 * 0.06 = $3
-    const tier2Amount = remaining - 3.0;
-    const tier2Kwh = tier2Amount / 0.12;
-    kwh = tier1 + tier2Kwh;
-    tariffTier = 'Tier 2 (Standard Domestic)';
-  } else {
-    const tier1 = 50;
-    const tier2 = 150; // 150 * 0.12 = $18
-    const tier3Amount = remaining - 21.0;
-    const tier3Kwh = tier3Amount / 0.19;
-    kwh = tier1 + tier2 + tier3Kwh;
-    tariffTier = 'Tier 3 (High-Usage Domestic)';
-  }
-
-  return {
-    kwh: Math.round(kwh * 10) / 10,
-    tariffTier,
-    breakdown: `${Math.round(kwh * 10) / 10} kWh issued at ${tariffTier}`
-  };
 }
 
 // Generate realistic 20-digit token formatted in groups of 4

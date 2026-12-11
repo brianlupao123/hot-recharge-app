@@ -1,6 +1,9 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { hotRechargeAdapter } from '../adapters/hotRechargeV3';
-import { DATA_BUNDLES, calculateZesaUnits } from '../services/mockData';
+import { DATA_BUNDLES } from '../infrastructure/hot-v3/hotV3FallbackCatalog';
+import { calculateZesaUnits } from '../domain/tariffs/zetdcTariffEngine';
+import { statutoryTaxPolicy } from '../domain/tariffs/statutoryTaxPolicy';
+import { Money } from '../domain/value-objects/Money';
 import { RechargeRequest, PaymentInitiationRequest } from '../types';
 import { Database } from '../services/database';
 import { zimraFiscalService } from '../services/zimraFiscal';
@@ -93,32 +96,32 @@ apiRouter.get('/zesa/estimate', (req: Request, res: Response) => {
   res.json({ success: true, amount, ...estimate });
 });
 
+async function rechargeTerms(body: RechargeRequest, res: Response) {
+  if (!body || typeof body.target !== 'string' || !body.target.trim()
+      || !Number.isInteger(body.productId) || body.productId <= 0 || body.amount == null) {
+    res.status(400).json({ success: false, error: 'Missing required parameters: target, amount, or productId' });
+    return;
+  }
+  const [product] = await hotRechargeAdapter.getProducts(body.productId);
+  if (!product || product.currency !== body.currency) {
+    res.status(400).json({ success: false, error: 'Product and currency must match the HOT V3 catalog.' });
+    return;
+  }
+  try {
+    const amount = Money.recharge(body.amount, body.currency, product);
+    return { accountTypeId: product.accountTypeId, ...statutoryTaxPolicy(amount.cents, product.accountTypeId) };
+  } catch (error) {
+    res.status(400).json({ success: false, error: (error as Error).message });
+  }
+}
+
 // 5. Direct Recharge Execution (with Idempotency Protection)
 apiRouter.post('/recharge', async (req: Request, res: Response) => {
   try {
     const body: RechargeRequest = req.body;
 
-    // Strict Input Validation
-    if (!body.target || !body.amount || !body.productId) {
-      return res.status(400).json({
-        success: false,
-        error: 'Missing required parameters: target, amount, or productId'
-      });
-    }
-
-    if (typeof body.amount !== 'number' || isNaN(body.amount) || body.amount < 0.10 || body.amount > 5000) {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid amount. Minimum recharge is $0.10, maximum is $5,000.00'
-      });
-    }
-
-    if (body.currency !== 'USD' && body.currency !== 'ZiG') {
-      return res.status(400).json({
-        success: false,
-        error: 'Invalid currency. Must be USD or ZiG'
-      });
-    }
+    const terms = await rechargeTerms(body, res);
+    if (!terms) return;
 
     // Idempotency check: prevent duplicate charges on network retries
     if (body.agentReference) {
@@ -147,7 +150,7 @@ apiRouter.post('/recharge', async (req: Request, res: Response) => {
         ? 'ZETDC Electricity'
         : rechargeResult.pin
         ? 'PIN Voucher Recharge'
-        : body.productId === 15
+        : [15, 42].includes(body.productId)
         ? 'Nyaradzo Funeral Policy'
         : [30, 31, 32, 33, 40].includes(body.productId)
         ? 'TelOne Fixed / Broadband'
@@ -164,7 +167,9 @@ apiRouter.post('/recharge', async (req: Request, res: Response) => {
       status: rechargeResult.status,
       message: rechargeResult.message,
       timestamp: rechargeResult.timestamp || new Date().toISOString(),
-      vatAmount: Math.round(body.amount * 0.15 * 100) / 100
+      accountTypeId: terms.accountTypeId,
+      vatRate: terms.vatRate,
+      vatAmount: terms.vatAmount
     });
 
     res.json({ success: rechargeResult.status !== 'FAILED', recharge: rechargeResult });
@@ -177,7 +182,9 @@ apiRouter.post('/recharge', async (req: Request, res: Response) => {
 apiRouter.post('/recharge/reserve', async (req: Request, res: Response) => {
   try {
     const body: RechargeRequest = req.body;
-    body.rechargeOptions = { makeReservation: true };
+    const terms = await rechargeTerms(body, res);
+    if (!terms) return;
+    body.rechargeOptions = { ...body.rechargeOptions, makeReservation: true };
     if (!body.agentReference) {
       body.agentReference = `RES-${Date.now()}-${Math.floor(Math.random() * 9000)}`;
     }
@@ -264,9 +271,9 @@ apiRouter.post('/payments/initiate', (req: Request, res: Response) => {
 });
 
 // 13. ZIMRA S.I. 127 Fiscal Tax Invoice Generation & Verification
-apiRouter.post('/fiscal/invoice', (req: Request, res: Response) => {
+apiRouter.post('/fiscal/invoice', async (req: Request, res: Response) => {
   try {
-    const { transactionId, receiptNumber, customerName, amount, currency, productDescription, taxPayerNumber } = req.body;
+    const { transactionId, receiptNumber, customerName, amount, currency, productDescription, taxPayerNumber, accountTypeId, productId } = req.body;
     if (!amount || !customerName) {
       return res.status(400).json({ success: false, error: 'Missing required parameters: amount, customerName' });
     }
@@ -276,6 +283,7 @@ apiRouter.post('/fiscal/invoice', (req: Request, res: Response) => {
       receiptNumber: receiptNumber || `REC-${Date.now().toString().slice(-7)}`,
       customerName,
       taxPayerNumber,
+      accountTypeId: productId ? (await hotRechargeAdapter.getProducts(Number(productId)))[0]?.accountTypeId : accountTypeId,
       amount: typeof amount === 'number' ? amount : parseFloat(amount),
       currency: currency || 'USD',
       productDescription: productDescription || 'ZETDC Electricity / Airtime Recharge'

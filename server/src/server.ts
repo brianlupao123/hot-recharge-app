@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
+import { readConfig } from './config';
+import { REQUESTS_PER_MINUTE } from './config/constants';
 import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { apiRouter } from './routes/api';
@@ -8,7 +10,7 @@ import { authRouter } from './routes/auth';
 import webhooksRouter from './routes/webhooks';
 
 const app = express();
-const port = process.env.PORT || 5000;
+const { port } = readConfig();
 
 // Security Headers Middleware
 app.use((_req: Request, res: Response, next: NextFunction) => {
@@ -58,10 +60,10 @@ app.use('/api/auth/register', (req: Request, res: Response, next: NextFunction) 
   next();
 });
 
-app.use('/api/auth/register', createEndpointLimiter(8, 'register'));
-app.use('/api/auth/login', createEndpointLimiter(15, 'login'));
-app.use('/api/v3/recharge', createEndpointLimiter(45, 'recharge'));
-app.use(createEndpointLimiter(120, 'global'));
+app.use('/api/auth/register', createEndpointLimiter(REQUESTS_PER_MINUTE.register, 'register'));
+app.use('/api/auth/login', createEndpointLimiter(REQUESTS_PER_MINUTE.login, 'login'));
+app.use('/api/v3/recharge', createEndpointLimiter(REQUESTS_PER_MINUTE.recharge, 'recharge'));
+app.use(createEndpointLimiter(REQUESTS_PER_MINUTE.global, 'global'));
 
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));

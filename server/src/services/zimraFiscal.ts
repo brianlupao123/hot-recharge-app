@@ -1,3 +1,5 @@
+import { Money } from '../domain/value-objects/Money';
+import { statutoryTaxPolicy } from '../domain/tariffs/statutoryTaxPolicy';
 import crypto from 'crypto';
 
 export interface FiscalInvoiceRequest {
@@ -9,6 +11,7 @@ export interface FiscalInvoiceRequest {
   currency: 'USD' | 'ZiG';
   productDescription: string;
   deviceId?: string;
+  accountTypeId?: number;
 }
 
 export interface FiscalInvoiceResult {
@@ -46,9 +49,9 @@ export class ZimraFiscalService {
     const timeStr = now.toTimeString().split(' ')[0].replace(/:/g, '');
     const invoiceNumber = `FIS-${this.deviceId.slice(-4)}-${dateStr}-${this.receiptCounter}`;
 
-    const vatRate = 0.15; // Statutory 15% VAT in Zimbabwe
-    const subTotal = Math.round((req.amount / (1 + vatRate)) * 100) / 100;
-    const vatAmount = Math.round((req.amount - subTotal) * 100) / 100;
+    const grossCents = Money.minorUnits(req.amount);
+    const { vatRate, vatAmount, netCents } = statutoryTaxPolicy(grossCents, req.accountTypeId ?? (req.currency === 'USD' ? 3 : 1));
+    const subTotal = netCents / 100;
 
     // Cryptographic signature as mandated by ZIMRA FDMS Web Services specs
     const rawSignaturePayload = [
@@ -77,7 +80,7 @@ export class ZimraFiscalService {
       `Date: ${now.toLocaleDateString('en-GB')} ${now.toLocaleTimeString('en-GB')}\n` +
       `Buyer: ${req.customerName}\n` +
       `Product: ${req.productDescription}\n` +
-      `Total: ${req.currency} ${req.amount.toFixed(2)} (Incl. 15% VAT: ${req.currency} ${vatAmount.toFixed(2)})\n` +
+      `Total: ${req.currency} ${req.amount.toFixed(2)} (Incl. ${vatRate * 100}% VAT: ${req.currency} ${vatAmount.toFixed(2)})\n` +
       `Fiscal Sig: ${fiscalSignature.slice(0, 8)}-${fiscalSignature.slice(8, 16)}`;
 
     return {

@@ -1,6 +1,7 @@
 import assert from 'node:assert';
 import { test, describe } from 'node:test';
-import { calculateZesaUnits, generateZesaToken, PRODUCTS, MOCK_CUSTOMERS } from '../services/mockData';
+import { calculateZesaUnits } from '../domain/tariffs/zetdcTariffEngine';
+import { generateZesaToken, PRODUCTS } from '../infrastructure/hot-v3/hotV3FallbackCatalog';
 import { hotRechargeAdapter } from '../adapters/hotRechargeV3';
 
 describe('HOT Recharge V3 Business Logic & Calculations', () => {

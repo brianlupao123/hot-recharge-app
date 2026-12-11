@@ -1,0 +1,50 @@
+export function readConfig(env = process.env) {
+  const production = env.NODE_ENV === 'production';
+  const port = Number(env.PORT ?? 5000);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be between 1 and 65535.');
+
+  const databaseUrl = env.DATABASE_URL || undefined;
+  const storeDriver = env.STORE_DRIVER || (databaseUrl ? 'postgres' : 'json');
+  if (storeDriver !== 'json' && storeDriver !== 'postgres') throw new Error('STORE_DRIVER must be json or postgres.');
+  if (storeDriver === 'postgres' && !databaseUrl) throw new Error('DATABASE_URL is required for the PostgreSQL store.');
+  if (storeDriver === 'postgres' && !/^postgres(?:ql)?:\/\//.test(databaseUrl!)) {
+    throw new Error('DATABASE_URL must be a PostgreSQL connection URL.');
+  }
+
+  const baseUrl = env.HOT_RECHARGE_BASE_URL || env.HOT_API_BASE_URL || 'https://ssl.hot.co.zw/api/v3/';
+  let hotUrl: URL;
+  try { hotUrl = new URL(baseUrl); }
+  catch { throw new Error('HOT_RECHARGE_BASE_URL must be a valid API URL.'); }
+  if (hotUrl.protocol !== 'https:' || hotUrl.username || hotUrl.password || hotUrl.search || hotUrl.hash) {
+    throw new Error('HOT_RECHARGE_BASE_URL must use HTTPS and contain only the host and path.');
+  }
+
+  const accessCode = env.HOT_RECHARGE_ACCESS_CODE || env.HOT_API_EMAIL;
+  const password = env.HOT_RECHARGE_PASSWORD || env.HOT_API_PASSWORD;
+  const apiToken = env.HOT_RECHARGE_API_TOKEN;
+  if (Boolean(accessCode) !== Boolean(password)) throw new Error('HOT V3 login requires both credentials.');
+  if (production && !env.JWT_SECRET) throw new Error('JWT_SECRET is required in production.');
+  if (env.DATABASE_SSL && !['true', 'false'].includes(env.DATABASE_SSL)) throw new Error('DATABASE_SSL must be true or false.');
+
+  return Object.freeze({
+    port, production, storeDriver, databaseUrl,
+    databaseSsl: env.DATABASE_SSL === 'true' || production,
+    ledgerPath: env.LEDGER_PATH,
+    jwtSecret: env.JWT_SECRET,
+    corsOrigin: env.CORS_ORIGIN,
+    hot: Object.freeze({ baseUrl: hotUrl.href.replace(/\/?$/, '/'), accessCode, password, apiToken })
+  });
+}
+
+export type Config = ReturnType<typeof readConfig>;
+
+export function getRedactedConfigSummary(config = readConfig()) {
+  return {
+    production: config.production,
+    port: config.port,
+    storeDriver: config.storeDriver,
+    hotCredentialsConfigured: Boolean(config.hot.apiToken || config.hot.accessCode),
+    databaseConfigured: Boolean(config.databaseUrl),
+    jwtConfigured: Boolean(config.jwtSecret)
+  };
+}
