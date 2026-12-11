@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Alert, Platform, Share } from 'react-native';
-import { ApiService, AnalyticsSummary, StoredToken } from '../services/api';
+import { ApiService } from '../data/repositories/rechargeRepository';
+import type { AnalyticsSummary, StoredToken } from '../domain/entities/recharge';
 
 /**
  * MVVM ViewModel for Financial Reports & ZIMRA S.I. 127 Fiscal Tax Invoices

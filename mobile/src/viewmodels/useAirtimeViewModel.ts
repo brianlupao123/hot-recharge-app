@@ -1,6 +1,7 @@
+import { carrierDetector } from '../domain/services/carrierDetector';
 import { useState, useEffect, useCallback } from 'react';
 import { Alert } from 'react-native';
-import { ApiService } from '../services/api';
+import { ApiService } from '../data/repositories/rechargeRepository';
 import { useWallet } from '../context/WalletContext';
 import { Tokens } from '../theme/tokens';
 import { CarrierInfo } from '../components/airtime/CarrierInputCard';
@@ -8,7 +9,7 @@ import { CarrierInfo } from '../components/airtime/CarrierInputCard';
 export type AirtimeMode = 'universal_100' | 'airtime' | 'bundles' | 'pins';
 
 export function useAirtimeViewModel(initialPhone?: string, initialTab?: string) {
-  const { currency, toggleCurrency, deductBalance } = useWallet();
+  const { currency, toggleCurrency, refreshStockAccounts } = useWallet();
   const [phoneNumber, setPhoneNumber] = useState(initialPhone || '0784529134');
   const [mode, setMode] = useState<AirtimeMode>(
     initialTab === 'bundles' ? 'bundles' : initialTab === 'pins' ? 'pins' : 'universal_100'
@@ -59,17 +60,17 @@ export function useAirtimeViewModel(initialPhone?: string, initialTab?: string) 
         code: 'UNIVERSAL'
       };
     }
-    const clean = num.replace(/[^0-9]/g, '');
-    if (clean.startsWith('077') || clean.startsWith('078')) {
+    const detected = carrierDetector(num);
+    if (detected === 'Econet') {
       return { name: 'Econet Wireless', color: Tokens.colors.econetBlue, productId: currency === 'USD' ? 101 : 7, code: 'ECONET' };
     }
-    if (clean.startsWith('071')) {
-      return { name: 'NetOne Cellular', color: Tokens.colors.netOneOrange, productId: 102, code: 'NETONE' };
+    if (detected === 'NetOne') {
+      return { name: 'NetOne Cellular', color: Tokens.colors.netOneOrange, productId: currency === 'USD' ? 102 : 8, code: 'NETONE' };
     }
-    if (clean.startsWith('073')) {
+    if (detected === 'Telecel') {
       return { name: 'Telecel Zimbabwe', color: Tokens.colors.telecelRed, productId: currency === 'USD' ? 103 : 6, code: 'TELECEL' };
     }
-    return { name: 'Universal Route (Product 100)', color: Tokens.colors.textMuted, productId: 100, code: 'UNIVERSAL' };
+    return { name: 'Universal Route (Product 100)', color: Tokens.colors.textMuted, productId: currency === 'USD' ? 100 : 200, code: 'UNIVERSAL' };
   };
 
   const carrier = getCarrier(phoneNumber);
@@ -105,14 +106,18 @@ export function useAirtimeViewModel(initialPhone?: string, initialTab?: string) 
         productId,
         target: phoneNumber,
         amount: rechargeAmount,
-        currency,
+        currency: isBundle || isPin ? "USD" : currency,
         productCode,
         customerSMS: isBundle
           ? `Bundle ${bundleObj?.name} credited to ${phoneNumber}`
           : `Airtime ${currency} ${rechargeAmount} credited to ${phoneNumber}`
       });
+      if (res.status !== 'SUCCESS') {
+        Alert.alert('Confirmation pending', res.message || 'Check the Vault for the latest status.');
+        return;
+      }
 
-      deductBalance(rechargeAmount, currency, false);
+      void refreshStockAccounts();
       setLastReceipt(res);
 
       if (res.pin) {

@@ -64,19 +64,7 @@ export default function ZesaScreen({ route }: any) {
           }}
         />
 
-        <PaymentStateMachineModal
-          visible={vm.pipelineVisible}
-          onDismiss={() => vm.setPipelineVisible(false)}
-          onComplete={vm.handlePipelineComplete}
-          orderDetails={{
-            target: vm.meterNumber,
-            customerName: vm.customerInfo?.customerName || 'Brian Lupao',
-            amount: parseFloat(vm.amount || '20'),
-            currency: vm.currency,
-            paymentMethod: vm.paymentMethod,
-            isZesa: true
-          }}
-        />
+        <PaymentStateMachineModal {...vm.payment} onDismiss={vm.payment.dismiss} />
 
         <TokenSuccessModal
           visible={vm.modalVisible}

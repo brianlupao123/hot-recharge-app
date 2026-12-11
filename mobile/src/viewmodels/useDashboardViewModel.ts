@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
-import { ApiService, StoredToken } from '../services/api';
+import { ApiService } from '../data/repositories/rechargeRepository';
+import type { StoredToken } from '../domain/entities/recharge';
+import { usePaymentFlow } from './usePaymentFlow';
 import { useAuth } from '../context/AuthContext';
 import { useWallet } from '../context/WalletContext';
 
@@ -23,17 +25,27 @@ export function useDashboardViewModel() {
   }, [refreshStockAccounts]);
 
   useEffect(() => {
-    loadDashboardData();
+    void loadDashboardData().catch(() => undefined);
   }, [loadDashboardData]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await loadDashboardData();
-    setRefreshing(false);
+    try { await loadDashboardData(); } finally { setRefreshing(false); }
   }, [loadDashboardData]);
+
+  const payment = usePaymentFlow(() => { void loadDashboardData().catch(() => undefined); });
+  const runQuickZesaRecharge = () => payment.start({ target: '04192837461', amount: 20, currency: 'USD',
+    paymentMethod: 'EcoCash', isZesa: true, phone: user?.phone });
+  const runQuickAirtimeRecharge = () => {
+    if (!user?.phone) return;
+    void payment.start({ target: user.phone, amount: 5, currency: 'USD', paymentMethod: 'OneMoney', isZesa: false, phone: user.phone });
+  };
 
   return {
     user,
+    payment,
+    runQuickZesaRecharge,
+    runQuickAirtimeRecharge,
     currency,
     toggleCurrency,
     balanceUsd,

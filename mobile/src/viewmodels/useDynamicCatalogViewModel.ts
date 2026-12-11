@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Alert } from 'react-native';
-import { ApiService } from '../services/api';
+import { ApiService } from '../data/repositories/rechargeRepository';
 import { useWallet } from '../context/WalletContext';
 
 export interface DynamicV3Product {
@@ -28,7 +28,7 @@ export interface DynamicV3Product {
  * MVVM ViewModel for Generic Dynamic HOT V3 Product Explorer (/products/0 + requiredOptions + /query/stock/{ProductId})
  */
 export function useDynamicCatalogViewModel() {
-  const { deductBalance, refreshStockAccounts } = useWallet();
+  const { refreshStockAccounts } = useWallet();
   const [products, setProducts] = useState<DynamicV3Product[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [search, setSearch] = useState('');
@@ -52,7 +52,7 @@ export function useDynamicCatalogViewModel() {
       const list = await ApiService.getProducts();
       setProducts(list);
       if (list.length > 0 && !selectedProduct) {
-        selectProduct(list[0]);
+        void selectProduct(list[0]);
       }
     } finally {
       setLoadingCatalog(false);
@@ -60,7 +60,7 @@ export function useDynamicCatalogViewModel() {
   };
 
   useEffect(() => {
-    loadCatalog();
+    void loadCatalog().catch(() => undefined);
   }, []);
 
   const selectProduct = async (prod: DynamicV3Product) => {
@@ -117,6 +117,8 @@ export function useDynamicCatalogViewModel() {
             setAmount(String(pkgs[0].amount));
           }
         }
+      } catch {
+        setStockPackages([]);
       } finally {
         setLoadingStock(false);
       }
@@ -173,9 +175,13 @@ export function useDynamicCatalogViewModel() {
         notifyNumber: optionValues.NotifyNumber || undefined,
         rechargeOptions: optionValues
       });
+      if (res.status !== 'SUCCESS') {
+        Alert.alert('Confirmation pending', res.message || 'Check the Vault for the latest status.');
+        return;
+      }
       setLastResult(res);
       const isUtility = selectedProduct.accountTypeId === 2 || selectedProduct.accountTypeId === 4;
-      deductBalance(numericAmount, selectedProduct.currency, isUtility);
+
       await refreshStockAccounts();
 
       Alert.alert(

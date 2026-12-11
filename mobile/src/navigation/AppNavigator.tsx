@@ -4,7 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../theme/theme';
-import { AuthService } from '../services/auth';
+import { useAuth } from '../context/AuthContext';
 
 import LandingScreen from '../screens/LandingScreen';
 import LoginScreen from '../screens/LoginScreen';
@@ -30,7 +30,8 @@ function TabIconBadge({ symbol, focused }: { symbol: string; focused: boolean })
   );
 }
 
-function BottomTabs({ navigation }: any) {
+function BottomTabs() {
+  const { logout } = useAuth();
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, 10);
 
@@ -48,8 +49,7 @@ function BottomTabs({ navigation }: any) {
         headerRight: () => (
           <TouchableOpacity
             onPress={async () => {
-              await AuthService.logout();
-              navigation.replace('Landing');
+              await logout();
             }}
             style={styles.signOutBtn}
           >
@@ -123,9 +123,12 @@ function BottomTabs({ navigation }: any) {
 }
 
 export default function AppNavigator() {
+  const { user, isLoading, sessionReset } = useAuth();
+  if (isLoading) return null;
   return (
     <Stack.Navigator
-      initialRouteName="MainTabs"
+      key={sessionReset}
+      initialRouteName={user ? "MainTabs" : "Landing"}
       screenOptions={{
         headerStyle: {
           backgroundColor: Colors.background

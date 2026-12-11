@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Alert } from 'react-native';
 import { useAuth } from '../context/AuthContext';
-import { AuthService } from '../services/auth';
+import { AuthService } from '../data/repositories/authRepository';
 
 export type AccountCategory = 'Individuals' | 'Retail' | 'Corporates' | 'API Users';
 
@@ -115,14 +115,10 @@ export function useAuthViewModel(initialTab?: string, onAuthenticated?: () => vo
 
   const handleBiometricUnlock = async () => {
     try {
-      const session = await AuthService.getSession();
-      if (session.user) {
-        onAuthenticated?.();
-      } else {
-        Alert.alert('Biometric Login', 'Please sign in with your PIN first to register biometrics.');
-      }
-    } catch {
-      Alert.alert('Biometric Login', 'Please sign in with your PIN first.');
+      await AuthService.unlockBiometrically();
+      onAuthenticated?.();
+    } catch (error) {
+      setSignInError(error instanceof Error ? error.message : 'Biometric verification was not completed.');
     }
   };
 

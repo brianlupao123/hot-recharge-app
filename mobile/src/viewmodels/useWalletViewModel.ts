@@ -1,3 +1,4 @@
+import { ApiService } from '../data/repositories/rechargeRepository';
 import { useState } from 'react';
 import { Alert } from 'react-native';
 import { useAuth } from '../context/AuthContext';
@@ -7,37 +8,44 @@ import { useWallet } from '../context/WalletContext';
  * MVVM ViewModel for 4-StockAccount Multi-Currency Treasury Wallet
  */
 export function useWalletViewModel(onSignedOut?: () => void) {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const {
     balanceUsd,
     balanceZig,
     stockAccounts,
     refreshStockAccounts,
     currency,
-    setCurrency,
-    deposit
+    setCurrency
   } = useWallet();
 
   const [depositAmount, setDepositAmount] = useState('25');
   const [paymentRail, setPaymentRail] = useState('EcoCash');
   const [loading, setLoading] = useState(false);
 
-  const handleDeposit = () => {
+  const handleDeposit = async () => {
+    if (loading) return;
     const num = parseFloat(depositAmount);
     if (isNaN(num) || num <= 0) {
       Alert.alert('Invalid Amount', 'Please enter a valid deposit amount.');
       return;
     }
 
+    if (!user?.phone) {
+      Alert.alert('Phone number required', 'Sign in to add funds using your mobile number.');
+      return;
+    }
     setLoading(true);
-    setTimeout(() => {
+    try {
+      const payment = await ApiService.initiateMobilePayment({ method: paymentRail, phone: user.phone,
+        amount: num, currency, purpose: 'deposit' });
+      await Promise.all([refreshUser(), refreshStockAccounts()]);
+      Alert.alert(payment.status === 'SUCCESS' ? 'Deposit confirmed' : payment.status === 'FAILED' ? 'Deposit declined' : 'Deposit pending',
+        payment.message || 'Check your wallet for the latest balance.');
+    } catch (error) {
+      Alert.alert('Deposit', error instanceof Error ? error.message : 'The deposit could not be submitted.');
+    } finally {
       setLoading(false);
-      deposit(num, currency);
-      Alert.alert(
-        'Deposit Confirmed! 💳',
-        `An approval prompt for ${currency === 'USD' ? `$${num.toFixed(2)}` : `${num.toFixed(2)} ZiG`} was processed via ${paymentRail}.\nYour StockAccount balance has been updated.`
-      );
-    }, 800);
+    }
   };
 
   const handleSignOut = () => {

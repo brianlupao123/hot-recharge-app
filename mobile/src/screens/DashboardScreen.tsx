@@ -1,11 +1,10 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   View,
   RefreshControl
 } from 'react-native';
 import { Container, KeyboardSafeScroll } from '../components/ui';
 import { Tokens } from '../theme/tokens';
-import { ApiService } from '../services/api';
 import { useDashboardViewModel } from '../viewmodels/useDashboardViewModel';
 import ExecutiveSpeedBar from '../components/ExecutiveSpeedBar';
 import PaymentStateMachineModal from '../components/PaymentStateMachineModal';
@@ -27,58 +26,8 @@ export default function DashboardScreen({ navigation }: any) {
     vaultItems,
     refreshing,
     onRefresh,
-    reloadVault
+    payment, runQuickZesaRecharge, runQuickAirtimeRecharge
   } = useDashboardViewModel();
-  const [modalVisible, setModalVisible] = useState(false);
-  const [activeOrder, setActiveOrder] = useState<any>({
-    target: '04192837461',
-    customerName: user?.fullName || user?.name || 'Brian Lupao',
-    amount: 20,
-    currency: 'USD',
-    paymentMethod: 'EcoCash USD',
-    isZesa: true
-  });
-
-  const runQuickZesaRecharge = () => {
-    setActiveOrder({
-      target: '04192837461',
-      customerName: 'Brian Lupao (Stand 448 Fairview)',
-      amount: 20,
-      currency: 'USD',
-      paymentMethod: 'EcoCash USD',
-      isZesa: true
-    });
-    setModalVisible(true);
-  };
-
-  const runQuickAirtimeRecharge = () => {
-    setActiveOrder({
-      target: '0784529134',
-      customerName: user?.fullName || 'Brian Lupao',
-      amount: 5,
-      currency: 'USD',
-      paymentMethod: 'OneMoney',
-      isZesa: false
-    });
-    setModalVisible(true);
-  };
-
-  const handleOrderComplete = async (res: any) => {
-    await ApiService.saveToOfflineVault({
-      id: `HOT-${Date.now()}`,
-      type: activeOrder.isZesa ? 'ZESA' : 'AIRTIME',
-      target: activeOrder.target,
-      customerName: activeOrder.customerName,
-      amount: activeOrder.amount,
-      currency: activeOrder.currency,
-      token: res.token,
-      kwh: res.kwh,
-      receiptNumber: res.receiptNumber,
-      timestamp: new Date().toISOString()
-    });
-    reloadVault();
-  };
-
   return (
     <KeyboardSafeScroll
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Tokens.colors.hotGold} />}
@@ -121,12 +70,7 @@ export default function DashboardScreen({ navigation }: any) {
         />
 
         {/* 5-Stage Payment Pipeline Modal */}
-        <PaymentStateMachineModal
-          visible={modalVisible}
-          onDismiss={() => setModalVisible(false)}
-          onComplete={handleOrderComplete}
-          orderDetails={activeOrder}
-        />
+        <PaymentStateMachineModal {...payment} onDismiss={payment.dismiss} />
 
         <View style={{ height: 24 }} />
       </Container>

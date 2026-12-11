@@ -1,3 +1,5 @@
+import { useAuth } from '../context/AuthContext';
+import { Button } from '../components/ui';
 import React, { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { KeyboardSafeScroll } from '../components/ui';
@@ -12,6 +14,7 @@ import { Tokens } from '../theme/tokens';
 export default function LandingScreen({ navigation }: any) {
   const [qrVisible, setQrVisible] = useState(false);
 
+  const { preview } = useAuth();
   return (
     <>
       <KeyboardSafeScroll includeBottomInset={false} style={styles.screen} contentContainerStyle={styles.content}>
@@ -26,6 +29,7 @@ export default function LandingScreen({ navigation }: any) {
           onSignUpPress={() => navigation.navigate('Login', { initialTab: 'signup' })}
           onDownloadApkPress={() => setQrVisible(true)}
         />
+        <Button onPress={() => { void preview().then(() => navigation.replace("MainTabs")); }}>Open demo preview</Button>
         <LandingServiceGrid
           onServiceSelect={() => navigation.navigate('Login')}
         />

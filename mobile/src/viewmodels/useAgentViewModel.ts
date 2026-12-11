@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Alert } from 'react-native';
-import { ApiService, AgentMetrics } from '../services/api';
+import { ApiService } from '../data/repositories/rechargeRepository';
+import type { AgentMetrics } from '../domain/entities/recharge';
 
 /**
  * MVVM ViewModel for Merchant & Reseller Agent Point-of-Sale Console

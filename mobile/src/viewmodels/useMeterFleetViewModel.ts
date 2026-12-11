@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Alert } from 'react-native';
-import { ApiService, SavedMeter } from '../services/api';
+import { ApiService } from '../data/repositories/rechargeRepository';
+import type { SavedMeter } from '../domain/entities/recharge';
 
 /**
  * MVVM ViewModel for Multi-Property ZETDC Meter Fleet Batch Checkout
@@ -62,26 +63,8 @@ export function useMeterFleetViewModel() {
       const results = await ApiService.batchRecharge(toRecharge);
       setBatchResults(results);
 
-      for (const res of results) {
-        await ApiService.saveToOfflineVault({
-          id: `BATCH-${Date.now()}-${res.target}`,
-          type: 'ZESA',
-          target: res.target,
-          customerName: res.customerName || 'Property Fleet Meter',
-          amount: res.amount || 20,
-          currency: 'USD',
-          token: res.token,
-          kwh: res.kwh,
-          receiptNumber: res.receiptNumber,
-          status: 'SUCCESS',
-          timestamp: new Date().toISOString()
-        });
-      }
-
-      Alert.alert(
-        'Batch Purchase Succeeded! 🎉',
-        `Successfully generated tokens for ${results.length} property meters!\nTotal USD $${calculateTotal().toFixed(2)} charged.\nTokens committed to your Offline Vault.`
-      );
+      const settled = results.filter(result => result.status === 'SUCCESS');
+      Alert.alert('Batch status', settled.length + ' of ' + results.length + ' recharges settled. Check the Vault for each result.');
     } catch (err: any) {
       Alert.alert('Batch Failed', err?.message || 'Failed to complete batch recharge');
     } finally {

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Alert, Clipboard, Share, Platform } from 'react-native';
-import { ApiService, StoredToken } from '../services/api';
+import { ApiService } from '../data/repositories/rechargeRepository';
+import type { StoredToken } from '../domain/entities/recharge';
 
 export type VaultFilter = 'ALL' | 'TOKENS_PINS' | 'SUCCESS' | 'FAILED';
 

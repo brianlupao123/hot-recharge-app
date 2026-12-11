@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Alert } from 'react-native';
-import { ApiService } from '../services/api';
+import { ApiService } from '../data/repositories/rechargeRepository';
 import { useWallet } from '../context/WalletContext';
 
 export type UtilityProvider = 'TELONE' | 'NYARADZO';
 
 export function useUtilitiesViewModel(initialProvider?: UtilityProvider) {
-  const { currency, toggleCurrency, deductBalance } = useWallet();
+  const { currency, toggleCurrency, refreshStockAccounts } = useWallet();
   const [provider, setProvider] = useState<UtilityProvider>(initialProvider || 'TELONE');
   const [accountNumber, setAccountNumber] = useState(
     initialProvider === 'NYARADZO' ? 'NYR-884920' : '0242700123'
@@ -43,7 +43,7 @@ export function useUtilitiesViewModel(initialProvider?: UtilityProvider) {
 
   useEffect(() => {
     if (provider === 'TELONE') {
-      loadTeloneCatalog();
+      void loadTeloneCatalog().catch(() => undefined);
     }
   }, [provider, loadTeloneCatalog]);
 
@@ -57,6 +57,8 @@ export function useUtilitiesViewModel(initialProvider?: UtilityProvider) {
       const productId = provider === 'NYARADZO' ? (currency === 'USD' ? 42 : 15) : currency === 'USD' ? 40 : 31;
       const res = await ApiService.verifyCustomer(productId, accountNumber);
       setCustomerInfo(res);
+    } catch (error) {
+      Alert.alert('Account lookup', error instanceof Error ? error.message : 'The account could not be verified.');
     } finally {
       setVerifying(false);
     }
@@ -83,8 +85,12 @@ export function useUtilitiesViewModel(initialProvider?: UtilityProvider) {
         productCode: isNyaradzo ? undefined : selectedCode,
         notifyNumber: notifyNumber.trim() || '0784529134'
       });
+      if (res.status !== 'SUCCESS') {
+        Alert.alert('Confirmation pending', res.message || 'Check the Vault for the latest status.');
+        return;
+      }
 
-      deductBalance(numAmount, payCurrency, isNyaradzo);
+      void refreshStockAccounts();
 
       Alert.alert(
         `${isNyaradzo ? 'Nyaradzo Policy Paid' : 'TelOne Credited'} ✅`,

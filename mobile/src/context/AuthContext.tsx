@@ -1,12 +1,15 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { UserProfile } from '../types';
-import { AuthService } from '../services/auth';
+import { AuthService } from '../data/repositories/authRepository';
+import { subscribeToSession } from '../core/storage/secureSessionStore';
 
 interface AuthContextType {
   user: UserProfile | null;
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  sessionReset: number;
+  preview: () => Promise<void>;
   login: (identifier: string, pin: string) => Promise<UserProfile>;
   register: (
     name: string,
@@ -24,6 +27,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [sessionReset, setSessionReset] = useState(0);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const initAuth = async () => {
@@ -41,7 +45,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
-    initAuth();
+    const unsubscribe = subscribeToSession(session => {
+      setUser(session.user);
+      setToken(session.token);
+      if (session.signedOut) setSessionReset(previous => previous + 1);
+    });
+    void initAuth();
+    return unsubscribe;
   }, []);
 
   const login = async (identifier: string, pin: string): Promise<UserProfile> => {
@@ -73,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const refreshUser = async (): Promise<void> => {
-    const current = await AuthService.getUser();
+    const current = await AuthService.refreshProfile();
     setUser(current);
   };
 
@@ -84,6 +94,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         token,
         isAuthenticated: !!user,
         isLoading,
+        sessionReset,
+        preview: AuthService.preview,
         login,
         register,
         logout,

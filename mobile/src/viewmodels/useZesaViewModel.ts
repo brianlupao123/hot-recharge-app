@@ -1,14 +1,17 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Alert, Clipboard, Platform, Share } from 'react-native';
-import { ApiService } from '../services/api';
+import { ApiService } from '../data/repositories/rechargeRepository';
 import { useWallet } from '../context/WalletContext';
+import { useAuth } from '../context/AuthContext';
+import { usePaymentFlow } from './usePaymentFlow';
+import { lifelineEstimator } from '../domain/services/lifelineEstimator';
 import { PaymentRailType } from '../components/zesa/PaymentRailSelector';
 
 /**
  * MVVM ViewModel for ZETDC / ZESA Prepaid Electricity (ProductID 41 USD & ProductID 24 ZiG)
  */
 export function useZesaViewModel(initialMeter?: string) {
-  const { currency, toggleCurrency, deductBalance } = useWallet();
+  const { currency, toggleCurrency, refreshStockAccounts } = useWallet();
   const [meterNumber, setMeterNumberState] = useState(initialMeter || '04192837461');
   const [customerInfo, setCustomerInfo] = useState<any>(null);
   const [amount, setAmount] = useState('20');
@@ -17,7 +20,12 @@ export function useZesaViewModel(initialMeter?: string) {
   const [tokenResult, setTokenResult] = useState<any>(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [scannerVisible, setScannerVisible] = useState(false);
-  const [pipelineVisible, setPipelineVisible] = useState(false);
+  const { user } = useAuth();
+  const payment = usePaymentFlow(result => {
+    setTokenResult(result);
+    setModalVisible(true);
+    void refreshStockAccounts();
+  });
 
   const verifyMeter = useCallback(async (meter: string) => {
     if (meter.length >= 10) {
@@ -52,36 +60,8 @@ export function useZesaViewModel(initialMeter?: string) {
       Alert.alert('Validation Error', 'Please enter a valid 11-digit meter number and amount.');
       return;
     }
-    setPipelineVisible(true);
-  };
-
-  const handlePipelineComplete = async (res: any) => {
-    setTokenResult({
-      ...res,
-      target: meterNumber,
-      amount: parseFloat(amount),
-      currency
-    });
-    setPipelineVisible(false);
-    setModalVisible(true);
-
-    if (paymentMethod === 'Wallet') {
-      deductBalance(parseFloat(amount), currency, true);
-    }
-
-    await ApiService.saveToOfflineVault({
-      id: `HOT-${Date.now()}`,
-      type: 'ZESA',
-      target: meterNumber,
-      customerName: customerInfo?.customerName || 'Brian Lupao',
-      amount: parseFloat(amount),
-      currency,
-      token: res.token,
-      kwh: res.kwh,
-      receiptNumber: res.receiptNumber,
-      status: 'SUCCESS',
-      timestamp: new Date().toISOString()
-    });
+    void payment.start({ target: meterNumber, customerName: customerInfo?.customerName, amount: numAmount,
+      currency, paymentMethod, isZesa: true, phone: user?.phone || (customerInfo?.accountNumber?.startsWith('07') ? customerInfo.accountNumber : undefined) });
   };
 
   const copyToken = () => {
@@ -98,7 +78,7 @@ export function useZesaViewModel(initialMeter?: string) {
 
   const shareToken = async () => {
     if (!tokenResult) return;
-    const message = `⚡ ZESA Electricity Token\nToken: ${tokenResult.token}\nUnits: ${tokenResult.kwh || 114.5} kWh\nMeter: ${tokenResult.target}\nCustomer: ${customerInfo?.customerName || 'Registered Account'}\nReceipt: ${tokenResult.receiptNumber || 'HOT-REC'}\nIssued by HOT Recharge V3`;
+    const message = `⚡ ZESA Electricity Token\nToken: ${tokenResult.token}\nUnits: ${tokenResult.kwh ?? "Unavailable"} kWh\nMeter: ${tokenResult.target}\nCustomer: ${customerInfo?.customerName || 'Registered Account'}\nReceipt: ${tokenResult.receiptNumber || 'HOT-REC'}\nIssued by HOT Recharge V3`;
     try {
       if (Platform.OS === 'web') {
         if (typeof navigator !== 'undefined' && navigator.share) {
@@ -115,9 +95,7 @@ export function useZesaViewModel(initialMeter?: string) {
     }
   };
 
-  const estKwh = parseFloat(amount)
-    ? (parseFloat(amount) / (currency === 'USD' ? 0.15 : 4.5)).toFixed(1)
-    : '0';
+  const estKwh = currency === 'USD' ? lifelineEstimator(Number(amount)).kwh.toFixed(1) : '—';
 
   return {
     currency,
@@ -136,10 +114,8 @@ export function useZesaViewModel(initialMeter?: string) {
     setModalVisible,
     scannerVisible,
     setScannerVisible,
-    pipelineVisible,
-    setPipelineVisible,
+    payment,
     handleStartPurchase,
-    handlePipelineComplete,
     copyToken,
     shareToken,
     estKwh

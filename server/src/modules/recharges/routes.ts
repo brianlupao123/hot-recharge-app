@@ -61,20 +61,33 @@ export function rechargeRoutes(services: AppServices) {
       failedCount: transactions.filter(row => row.status === 'FAILED').length, totalSpentUsd: total('USD'), totalSpentZig: total('ZiG') };
     res.json(req.path === '/analytics' ? { success: true, analytics: metrics } : { success: true, metrics });
   }));
-  router.post('/payments/initiate', (req, res) => {
-    const { amount, currency, phoneNumber, paymentMethod } = req.body ?? {};
+  router.post('/payments/initiate', asyncHandler(async (req, res) => {
+    const { amount, currency, phoneNumber, paymentMethod, rechargeReference, purpose } = req.body ?? {};
     try { Money.recharge(amount, currency); }
     catch (error) { throw new HttpError(400, (error as Error).message); }
     if (typeof phoneNumber !== 'string' || !phoneNumber.trim()
         || !['EcoCash', 'OneMoney', 'InnBucks', 'Card', 'Wallet'].includes(paymentMethod)) throw new HttpError(400, 'Invalid payment details.');
     const preview = requestGateway(req, services).getAuthStatus().mode === 'SANDBOX_FALLBACK';
+    const database = requestDatabase(req, services);
+    if (rechargeReference !== undefined) {
+      if (typeof rechargeReference !== 'string') throw new HttpError(400, 'Invalid recharge reference.');
+      const transaction = await database.getTransactionByReference(rechargeReference);
+      if (!transaction || transaction.userId !== req.user?.id || transaction.status !== 'RESERVED'
+          || transaction.amount !== amount || transaction.currency !== currency) {
+        throw new HttpError(409, 'Payment must match an active reservation.');
+      }
+    }
+    if (purpose === 'deposit' && preview && !services.config.production && req.user && database === services.database) {
+      await database.depositUserBalance(req.user.id, amount, currency);
+    }
     res.json({
-      success: true, paymentReference: 'PAY-' + randomUUID(), status: preview ? 'SUCCESS' : 'PENDING',
+      success: true, paymentReference: 'PAY-' + randomUUID(), status: preview && (purpose !== 'deposit' || (!services.config.production && req.user && database === services.database)) ? 'SUCCESS' : 'PENDING',
       promptSentTo: phoneNumber,
-      message: preview ? `Payment of ${currency} ${amount.toFixed(2)} received via ${paymentMethod}.`
+      message: preview && (purpose !== 'deposit' || (!services.config.production && req.user && database === services.database))
+        ? `Preview payment of ${currency} ${amount.toFixed(2)} recorded.`
         : 'Awaiting payment provider confirmation.'
     });
-  });
+  }));
   return router;
 }
 

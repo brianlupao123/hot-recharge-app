@@ -45,3 +45,15 @@ The current batch is identified by its commit subject. The next batch appends th
 - Offline mocks and guards covered the indexed catalog URL and Universal classification, both official recharge routes and completion fields, the verified product IDs and fallback alias, and all three accepted candidate email identifiers.
 - Live upstream access uses `HOT_LIVE_OPERATOR_USER_IDS`. Finance access uses `RECONCILIATION_USER_IDS`. Production callbacks require the corresponding provider signing secret. Guest preview transactions use isolated demo storage when live V3 is configured.
 - The checkpoint verifies the application with offline HOT transport and JSON ledger tests and verifies the migration separately. Managed PostgreSQL connectivity, live provider callbacks and HOT float reconciliation belong to the pilot.
+
+## 4. Checkpoint 2 execution
+
+| Task | Batch | Status | Evidence |
+| --- | --- | --- | --- |
+| CDX-014 | BATCH-4 | DONE | Split mobile transport, storage, repositories and domain logic. Kept both service shims. Wired ZESA and Dashboard settlement, wallet deposit, transaction analytics, and scoped outbox replay. |
+| CDX-015 | BATCH-4 | DONE | Preserved 4xx gateway responses, limited auth fallback to transport failures, migrated PIN records to salted digests and reset navigation on logout or bearer expiry. |
+| CDX-016 | BATCH-4 | DONE | Added Expo biometric verification for a previously PIN-verified session. Android hardware verification requires a native build. |
+
+- Checkpoint 1 closed at `c4ce567f26e2121664c863c0c2a1c5fac778359c`.
+- BATCH-4 passed `powershell -ExecutionPolicy Bypass -File .\\scripts\\verify-codex-gate.ps1`. Server 64/64, both TypeScript checks passed, both Judge QR Hub assets present, mobile guard tests skipped because no mobile test script is configured. The BATCH-4 commit subject is `feat(batch-4): wire mobile gateway and secure sessions`.
+- Production payment initiation uses the existing gateway contract and reports pending until provider confirmation. Offline submissions keep their reference and pending state in the Vault. The sandbox gateway can credit signed-in demo accounts and complete reserved recharges.

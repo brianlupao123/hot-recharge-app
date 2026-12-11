@@ -8,7 +8,7 @@ import { DepositFormCard } from '../components/wallet/DepositFormCard';
 import { AccountProfileCard } from '../components/wallet/AccountProfileCard';
 
 export default function WalletScreen({ navigation }: any) {
-  const vm = useWalletViewModel(() => navigation?.replace?.('Landing'));
+  const vm = useWalletViewModel();
 
   return (
     <KeyboardSafeScroll>

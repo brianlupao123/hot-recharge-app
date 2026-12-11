@@ -1,7 +1,7 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { CurrencyType, StockAccountBalance } from '../types';
 import { useAuth } from './AuthContext';
-import { ApiService } from '../services/api';
+import { ApiService } from '../data/repositories/rechargeRepository';
 
 interface WalletContextType {
   currency: CurrencyType;
@@ -32,18 +32,16 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [balanceZig, setBalanceZig] = useState<number>(user?.walletBalanceZig ?? 2850.00);
   const [stockAccounts, setStockAccounts] = useState<StockAccountBalance[]>(INITIAL_STOCK_ACCOUNTS);
 
-  const refreshStockAccounts = async () => {
+  const refreshStockAccounts = useCallback(async () => {
     try {
       const list = await ApiService.getStockAccounts();
-      if (list && list.length > 0) {
-        setStockAccounts(list);
-      }
+      setStockAccounts(list);
     } catch {}
-  };
+  }, []);
 
   useEffect(() => {
-    refreshStockAccounts();
-  }, []);
+    void refreshStockAccounts();
+  }, [user?.id, refreshStockAccounts]);
 
   useEffect(() => {
     if (user) {
@@ -67,7 +65,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       if (balanceZig < amount && !isUtility) return false;
       setBalanceZig((prev) => Math.max(0, parseFloat((prev - amount).toFixed(2))));
     }
-    refreshUser();
+    void refreshUser().catch(() => undefined);
     return true;
   };
 
@@ -80,7 +78,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     } else {
       setBalanceZig((prev) => parseFloat((prev + amount).toFixed(2)));
     }
-    refreshUser();
+    void refreshUser().catch(() => undefined);
   };
 
   const activeBalance = currency === 'USD' ? balanceUsd : balanceZig;

@@ -31,14 +31,15 @@ function mobileRequests(directory: string): [string, string][] {
     function visit(node: ts.Node) {
       if (ts.isCallExpression(node) && node.arguments.length) {
         const name = node.expression.getText(source);
-        const apiMethod = /^api\.(get|post|put|patch|delete)$/.exec(name)?.[1];
+        const client = /^(api|authApi|publicApi)\.(get|post|put|patch|delete)$/.exec(name);
         const argument = node.arguments[0];
         const path = ts.isStringLiteralLike(argument) ? argument.text : ts.isTemplateExpression(argument)
           ? argument.head.text + argument.templateSpans.map(span => (span.expression.getText(source) === 'apiUrl' ? '' : 'fixture') + span.literal.text).join('')
           : undefined;
-        if (apiMethod) {
+        if (client) {
           if (!path?.startsWith('/')) assert.fail('Unresolved mobile API path in ' + file);
-          requests.push([apiMethod, '/api/v3' + path.split('?')[0]]);
+          const prefix = { api: '/api/v3', authApi: '/api/auth', publicApi: '' }[client[1]];
+          requests.push([client[2], prefix + path.split('?')[0]]);
         }
         if (name === 'fetch' && path?.startsWith('/api/')) {
           const method = /method:\s*['"](\w+)['"]/.exec(node.arguments[1]?.getText(source) ?? '')?.[1] ?? 'GET';

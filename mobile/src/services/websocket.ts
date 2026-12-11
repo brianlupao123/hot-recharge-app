@@ -20,7 +20,6 @@ export function useLiveTokenPush(onTokenReceived?: (tokenData: any) => void) {
         try {
           const data = JSON.parse(event.data);
           if (data.type === 'TOKEN_DISPENSED') {
-            console.log('[WebSocket Client] Live token received:', data.payload);
             await ApiService.saveToOfflineVault(data.payload);
             if (onTokenReceived) {
               onTokenReceived(data.payload);
