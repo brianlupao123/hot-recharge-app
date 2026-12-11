@@ -72,7 +72,13 @@
 
 ### Rule G6 — ATOMIC COMMITS & GREEN VERIFICATION GATES PER BATCH
 * Commit locally at the end of each batch (`git commit -m "feat(batch-X): ..."` — do not fail if `git push` is offline).
-* Every single batch **must pass all compile, test, and web-export checks** (`dist/download.html` and `dist/apk-qr.png` intact) before moving to the next batch.
+* Every single batch **must pass the single-command verification gate**:
+  `powershell -ExecutionPolicy Bypass -File .\scripts\verify-codex-gate.ps1` (add `-WithWebBuild` at `BATCH-7`) before moving to the next batch. If any gate fails, fix immediately or roll back the unfinished batch before continuing.
+
+### Rule G7 — SAFE BRANCH ISOLATION & ZERO-BREAKAGE STRANGLER PROCEDURE
+* **Work on an isolated implementation branch:** Start `BATCH-0` by verifying Git tag `pre-codex-baseline` exists and running `git checkout -b feat/codex-sdlc-hardening`. Never force-push or rewrite `main` history directly; **`main` remains a clean working safety net** until Antigravity pilots and merges `feat/codex-sdlc-hardening`.
+* **Strangler-Fig Refactoring (Never Rip Before Replacing):** Keep `server/src/__tests__/suite.test.ts` passing (`17/17`) throughout every batch alongside new `tests/` suites, keep existing `/api/*` route paths & JSON payloads 100% backward compatible, keep thin re-export shims in `mobile/src/services/api.ts` & `auth.ts` until all consumers migrate, and inspect existing root `docker-compose.yml` before upgrading it in `CDX-023`.
+* **Secondary Benchmark Reference:** Read `D:\Projects\orac job tracking\orac-job-tracking` strictly read-only for `tests/wiring.test.ts` (API-to-UI contract check), `src/db/pool.ts` (`Africa/Harare` pool + `pool.on('error')`), `migrations/001_init.sql` (`audit_log_immutable` PG trigger), and `web/src/api.ts` (WAF-safe `res.text()` JSON fallback + `401` session reset).
 
 ---
 
@@ -150,8 +156,8 @@ flowchart TD
   * Add **Upstream Timeout Auto-Reconciliation**: if `POST /products/recharge` times out (`ECONNABORTED` / `504`), automatically query `GET /query/transaction/{AgentReference}` up to 2 times with short backoff before returning `PENDING` or `FAILED`, preventing lost ZESA tokens or double-charges!
   * Track operational telemetry: `loginCount`, `refreshCount`, `lastRefreshAt`, `cacheHits`, and a bounded 200-sample ring buffer of upstream V3 latencies (`p50Ms`, `p95Ms`).
 * **`CDX-008` (`server/migrations/001_initial_fintech_ledger.sql` & `server/src/infrastructure/persistence/` — Fixes `PILOT-04a` & `10B` 4-Wallet DB Gap):**
-  * Write complete SQL schema `001_initial_fintech_ledger.sql` upgrading old 2-wallet `schema.sql` (`users` incl. `account_type`/`national_id`, `stock_accounts` for all **4 regulatory StockAccounts `account_type_id 1..4`** with `(user_id, account_type_id)` uniqueness, `transactions` with `UNIQUE(agent_reference)` + `pin` + `pin_serial` + `account_type_id` + `vat_rate` + `INDEX(user_id, timestamp DESC)`, `reservations`, `audit_logs` append-only).
-  * Implement `postgresLedgerStore.ts` (using `pg` if installed/installable, auto-running idempotent `CREATE TABLE IF NOT EXISTS` migration on connect and wrapping mutations with ORAC's `BEGIN; SET LOCAL lock_timeout = '5s'; SET LOCAL statement_timeout = '10s'; SELECT ... FOR UPDATE;`), `atomicJsonLedgerStore.ts` (serialized async write queue + temp-file-and-rename durability), and `configuredLedgerStore.ts` (routing transparently by `STORE_DRIVER` so production uses PostgreSQL and CI/offline tests use isolated JSON files).
+  * Write complete SQL schema `001_initial_fintech_ledger.sql` upgrading old 2-wallet `schema.sql` (`users` incl. `account_type`/`national_id`/`failed_attempts`/`locked_until`, `stock_accounts` for all **4 regulatory StockAccounts `account_type_id 1..4`** with `(user_id, account_type_id)` uniqueness, `transactions` with `UNIQUE(agent_reference)` + `pin` + `pin_serial` + `account_type_id` + `vat_rate` + `INDEX(user_id, timestamp DESC)`, `reservations`, `audit_logs` append-only with **`BEFORE UPDATE OR DELETE` `audit_log_immutable` PG trigger** raising `restrict_violation`).
+  * Implement `postgresLedgerStore.ts` (using `pg` if installed/installable, configuring `-c timezone=Africa/Harare`, attaching **`pool.on('error', ...)`** so idle connection drops never crash Node, auto-running idempotent `CREATE TABLE IF NOT EXISTS` migration on connect, and wrapping mutations with ORAC's `BEGIN; SET LOCAL lock_timeout = '5s'; SET LOCAL statement_timeout = '10s'; SELECT ... FOR UPDATE;` + `try/catch` guarded `ROLLBACK`), `atomicJsonLedgerStore.ts` (serialized async write queue + temp-file-and-rename durability), and `configuredLedgerStore.ts` (routing transparently by `STORE_DRIVER` so production uses PostgreSQL and CI/offline tests use isolated JSON files).
 * **`CDX-009` (`server/src/infrastructure/security/` — Fixes `PILOT-04b`):**
   * Upgrade PIN hashing in `pinCrypto.ts` to **100,000-iteration PBKDF2-SHA256** (supporting backward-compatible verification of existing 10,000-iteration seeded records) and constant-time **`crypto.timingSafeEqual`** digest comparison.
   * Add **5-attempt failed-login brute-force lockout** (`lockedUntil` cooldown per identifier/IP).
@@ -179,8 +185,8 @@ flowchart TD
   * Expand automated server test suite from 17 tests to **35+ comprehensive tests** organized into:
     * `tests/unit/`: `moneyAndTaxPolicy.test.ts` (`>5,000 ZiG` allowed up to `10M`, `0% VAT` on `#2/#4` ZETDC/Nyaradzo vs `15% VAT` on `#1/#3`, minor-unit precision), `zetdcTariffAndCarrier.test.ts`, `pinCryptoAndPiiMasker.test.ts` (`timingSafeEqual`, 5-attempt lockout, PII scrubbing), `zimraFiscal.test.ts`.
     * `tests/integration/`: `singleFlightRefreshMutex.test.ts` (fires **20 concurrent requests** against an expired JWT mock V3 transport and asserts `/identity/refresh` is called **exactly ONCE**!), `timeoutAutoReconciliation.test.ts`, `rechargeIdempotencyAndReservation.test.ts`, `reconciliationEndpoint.test.ts`, `httpRoutesAndRateLimit.test.ts`.
-    * `tests/guards/`: `architectureBoundaries.test.ts` (asserts `mockData.ts` does not exist anywhere in `server/src`, zero `domain/` files import `express` or `axios`, `server/src` root has only `app.ts`/`server.ts`/`router.ts`, and `.gitignore` protects `server/.env`!).
-  * Update `server/package.json` `"test"` script so `npm test` runs all `tests/**/*.test.ts` suites cleanly.
+    * `tests/guards/`: `architectureBoundaries.test.ts` (asserts `mockData.ts` does not exist anywhere in `server/src`, zero `domain/` files import `express` or `axios`, `server/src` root has only `app.ts`/`server.ts`/`router.ts`, and `.gitignore` protects `server/.env`!) and **`routeWiring.test.ts`** (modeled on `orac-job-tracking/tests/wiring.test.ts`: asserts every endpoint called in `mobile/src/` matches a real registered route in `server/src/modules/*/routes.ts` so refactoring never introduces silent 404 drift!).
+  * Update `server/package.json` `"test"` script so `npm test` runs both original `src/__tests__/suite.test.ts` AND all `tests/**/*.test.ts` suites cleanly (`0` regressions).
 
 ---
 
@@ -191,7 +197,7 @@ flowchart TD
   * Delete the empty dead folder `mobile/src/store/`.
   * Create clean layered architecture under `mobile/src/`:
     * `core/config/endpoints.ts` (**FIXES `10B` Bug #1 — Double `/api/v3/api/auth` 404!**): Normalize `SERVER_ROOT_URL = rawUrl.replace(/\/api\/v3\/?$/, '').replace(/\/+$/, '')`, deriving `API_V3_BASE_URL` and `AUTH_BASE_URL` cleanly from one source of truth!
-    * `core/http/apiClient.ts` (Axios client attaching `Authorization: Bearer` and `X-Correlation-Id` UUID header)
+    * `core/http/apiClient.ts` (Axios/Fetch client attaching `Authorization: Bearer` and `X-Correlation-Id` UUID header, **reading raw response text before safe `JSON.parse` fallback** so Cloudflare WAF HTML blocks or bodyless posts never throw raw JSON syntax errors, and omitting `Content-Type` on bodyless calls per `orac-job-tracking`)
     * `core/storage/secureSessionStore.ts` (Cross-platform encrypted/persistent session & hashed user registry)
     * `core/storage/vaultStorage.ts` & `core/storage/meterFleetStorage.ts`
     * `core/sync/singleFlightOutbox.ts` (ORAC-style `inflight` Map single-flight store-and-forward offline outbox sync)
@@ -205,8 +211,8 @@ flowchart TD
   * **FIXES `10B` Bug #2:** When `login()` or `register()` receives HTTP `4xx` (`400`/`401`/`403`/`429`) from `server/`, parse and throw the server's exact security/validation error message immediately — NEVER swallow `4xx` server rejections into local fallback! Use local encrypted fallback ONLY on unreachable network exceptions.
   * Fix the native persistence bug in `auth.ts`: persist sessions and registered accounts cleanly on **both Native (`expo-secure-store` if installed, falling back seamlessly to `AsyncStorage`) and Web (`localStorage`)**.
     * Store **salted SHA-256 PIN digests** (never store raw plaintext `pin` strings in `AsyncStorage`/`localStorage`!).
-    * Enforce 5-attempt local PIN brute-force cooldown (`30s` lockout).
-    * On **Sign-Out**, perform a complete secure session wipe (clearing session token, active user, and setting explicit logged-out flag on both Native and Web).
+    * Enforce enumeration-safe login errors (identical `401 Invalid credentials` wording) + 5-attempt local/server PIN brute-force cooldown (`429` lockout).
+    * On **Sign-Out** or `401` `'auth-expired'`, perform a complete secure session wipe AND **reset active navigation route back to `Landing`/`Login`** (preventing stale privileged screen leak across user switches per `orac-job-tracking` Bug #2).
 * **`CDX-016` (Biometric Enrollment & Verification Gate — Fixes `PILOT-01b`):**
   * Upgrade `handleBiometricUnlock` in `useAuthViewModel.ts` / `authRepository.ts`: dynamically invoke `expo-local-authentication` hardware biometric prompt when available on native hardware, and strictly require a previously verified & non-logged-out PIN session on the device before unlocking (never bypassing login after an explicit Sign-Out!).
 
@@ -258,11 +264,9 @@ flowchart TD
   * Create root `docker-compose.yml` (`postgres:16-alpine` with `pg_isready` healthcheck + `001_initial_fintech_ledger.sql` init volume, `server` with `STORE_DRIVER=postgres`, and `mobile-web`).
   * Create `.github/workflows/server-ci.yml` and `.github/workflows/mobile-ci.yml` (modeled on `ORAC-IOS` path-filtered GitHub Actions running `tsc --noEmit`, `npm test`, and `npm run build:web`).
 * **`CDX-024` (Full End-to-End Verification Gate):**
-  * Run and verify **all 4 mandatory green gates**:
-    1. `cd server && npx tsc --noEmit && npm run build && npm test` (`0` errors, `35+` passing unit/integration/guard tests, `0` failures)
-    2. `cd mobile && npx tsc --noEmit && npm test` (`0` errors, all MVVM & WCAG guard tests passing)
-    3. `cd mobile && npm run build:web` (`dist/index.html`, `dist/download.html`, and `dist/apk-qr.png` all verified present!)
-    4. `git status -s` (confirm `server/.env` is **untracked/invisible**, zero leftover temporary files).
+  * Run the unified gate script with full web export verification:
+    `powershell -ExecutionPolicy Bypass -File .\scripts\verify-codex-gate.ps1 -WithWebBuild`
+  * Confirm **all 4 mandatory green gates** pass (`0` TS errors in `server/` and `mobile/`, `35+` server tests incl. original `suite.test.ts` + `routeWiring.test.ts` passing, all mobile MVVM & WCAG guard tests passing, `mobile/dist/{index.html,download.html,apk-qr.png}` intact, `03_...` untouched, and `server/.env` untracked/invisible).
 * **`CDX-025` (Finalize `12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md` & Update `README.md` Tree for Antigravity Handback):**
   * Update `README.md`'s Directory Layout & Quickstart verification counts so `README.md` accurately mirrors the final refactored Clean-MVVM / ORAC modules (never editing `Competition-Tracking-Hub/00..11`).
   * Complete the final summary section of `12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md` listing every batch commit SHA, total test counts (`server` + `mobile`), confirmed preservation of all 5 live HOT V3 quirks, and exact handback readiness for **Antigravity Phase 3 Piloting (`PEND-02` Cloud Deploy + EAS APK `v4` + `PEND-04` Android 7.0 `<2GB RAM` Benchmark)**.
@@ -307,11 +311,12 @@ Once you top up your Codex credits and select its top reasoning/coding model on 
 ```text
 You are taking over Full-SDLC implementation on C:\Users\BRIAN LUPAO\Desktop\hot-recharge-app for the CSZ x HOT Recharge National App Competition.
 
-FIRST: Read Competition-Tracking-Hub/11_ANTIGRAVITY_TO_CODEX_MASTER_SDLC_HANDOVER.md in full, along with all documents listed in its Section 3 reading list (00, 01, 03, 09, 10, 10B, Official-HOT-V3-API-Specs, and render.yaml).
+FIRST: Read Competition-Tracking-Hub/11_ANTIGRAVITY_TO_CODEX_MASTER_SDLC_HANDOVER.md in full, along with all documents listed in its Section 3 reading list (00, 01, 03, 09, 10, 10B, Official-HOT-V3-API-Specs, and render.yaml), plus Competition-Tracking-Hub/11B_CODEX_SAFE_EXECUTION_PLAYBOOK.md.
 
 STRICT NON-NEGOTIABLE RULES:
-1. DO NOT edit or overwrite Competition-Tracking-Hub/03_ROUND_1_DONE_VS_PENDING_EXECUTION_REGISTER.md, docs/ROUND_1_EXECUTION_REGISTER.md, or any existing 00..11 document in Competition-Tracking-Hub/. Instead, create and maintain Competition-Tracking-Hub/12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md as your dedicated marking ledger of work done.
-2. NEVER read, print, modify, or commit server/.env, and NEVER disable TLS/SSL verification.
-3. Preserve all 5 verified live HOT V3 API rules documented in Rule G4 of 11_ANTIGRAVITY_TO_CODEX_MASTER_SDLC_HANDOVER.md (especially GET /products/${productId ?? 0}, POST /products/recharge, ProductIDs 100/200/41/24/15/42/40/30..33/35/47/111, AllNetworks check order, and Brian Lupao's verified emails).
-4. Execute BATCH-0 through BATCH-7 (Tasks CDX-001 through CDX-027) systematically in dependency order with zero shortcuts. Run TypeScript, unit/integration/guard tests, and web build verification after every batch, commit atomically per batch, and update 12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md until all 27 tasks are 100% DONE and verified green for Antigravity piloting handback.
+1. ZERO-BREAKAGE BRANCH ISOLATION: Start BATCH-0 by running `git checkout -b feat/codex-sdlc-hardening` from `main` (never mutate `main` directly or move tag `pre-codex-baseline`). Keep existing `server/src/__tests__/suite.test.ts` and backward-compatible API routes/JSON shapes intact at every commit.
+2. DO NOT edit or overwrite Competition-Tracking-Hub/03_ROUND_1_DONE_VS_PENDING_EXECUTION_REGISTER.md, docs/ROUND_1_EXECUTION_REGISTER.md, or any existing 00..11B document in Competition-Tracking-Hub/. Instead, create and maintain Competition-Tracking-Hub/12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md as your dedicated marking ledger of work done.
+3. NEVER read, print, modify, or commit server/.env, and NEVER disable TLS/SSL verification.
+4. Preserve all 5 verified live HOT V3 API rules documented in Rule G4 of 11_ANTIGRAVITY_TO_CODEX_MASTER_SDLC_HANDOVER.md (especially GET /products/${productId ?? 0}, POST /products/recharge, ProductIDs 100/200/41/24/15/42/40/30..33/35/47/111, AllNetworks check order, and Brian Lupao's verified emails).
+5. Execute BATCH-0 through BATCH-7 (Tasks CDX-001 through CDX-027) systematically in dependency order with zero shortcuts. Run `powershell -ExecutionPolicy Bypass -File .\scripts\verify-codex-gate.ps1` after EVERY batch (`-WithWebBuild` on BATCH-7), commit atomically per batch, and update 12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md until all 27 tasks are 100% DONE and verified green for Antigravity piloting handback.
 ```
