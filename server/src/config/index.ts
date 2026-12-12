@@ -25,6 +25,9 @@ export function readConfig(env = process.env) {
   if (Boolean(accessCode) !== Boolean(password)) throw new Error('HOT V3 login requires both credentials.');
   if (production && !env.JWT_SECRET) throw new Error('JWT_SECRET is required in production.');
   if (env.DATABASE_SSL && !['true', 'false'].includes(env.DATABASE_SSL)) throw new Error('DATABASE_SSL must be true or false.');
+  if (env.DATABASE_SSL_REJECT_UNAUTHORIZED && !['true', 'false'].includes(env.DATABASE_SSL_REJECT_UNAUTHORIZED)) {
+    throw new Error('DATABASE_SSL_REJECT_UNAUTHORIZED must be true or false.');
+  }
 
   const trustProxyHops = Number(env.TRUST_PROXY_HOPS ?? (env.RENDER === 'true' ? 1 : 0));
   if (!Number.isSafeInteger(trustProxyHops) || trustProxyHops < 0 || trustProxyHops > 4) throw new Error('Invalid TRUST_PROXY_HOPS.');
@@ -36,7 +39,9 @@ export function readConfig(env = process.env) {
     reconciliationUsers: identifiers(env.RECONCILIATION_USER_IDS),
     ecocashSecret: env.ECOCASH_WEBHOOK_SECRET,
     onemoneySecret: env.ONEMONEY_WEBHOOK_SECRET,
-    databaseSsl: env.DATABASE_SSL === 'true' || production,
+    databaseSsl: env.DATABASE_SSL ? env.DATABASE_SSL === 'true' : production,
+    databaseSslRejectUnauthorized: env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
+    databaseSslCa: env.DATABASE_SSL_CA,
     ledgerPath: env.LEDGER_PATH,
     jwtSecret: env.JWT_SECRET,
     corsOrigin: env.CORS_ORIGIN,

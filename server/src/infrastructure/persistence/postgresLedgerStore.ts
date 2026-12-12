@@ -30,7 +30,12 @@ export class PostgresLedgerStore implements LedgerStore {
     }
     this.pool = new Pool({
       connectionString: url.href,
-      ssl: config.databaseSsl ? { rejectUnauthorized: true } : undefined,
+      ssl: config.databaseSsl
+        ? {
+            rejectUnauthorized: config.databaseSslRejectUnauthorized,
+            ...(config.databaseSslCa ? { ca: config.databaseSslCa } : {})
+          }
+        : undefined,
       options: '-c timezone=' + TIMEZONE + ' -c search_path=hot_ledger,public',
       connectionTimeoutMillis: 5000,
       max: 20
