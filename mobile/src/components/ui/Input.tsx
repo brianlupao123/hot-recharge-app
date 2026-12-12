@@ -73,9 +73,12 @@ export function Input({
 
         {isPassword ? (
           <TouchableOpacity
-            style={styles.rightIconSlot}
+            style={[styles.rightIconSlot, styles.passwordToggle]}
             onPress={() => setSecure(!secure)}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={secure ? 'Show password' : 'Hide password'}
+            hitSlop={8}
           >
             <Text style={styles.eyeToggleText}>{secure ? '👁' : '🙈'}</Text>
           </TouchableOpacity>
@@ -125,6 +128,12 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   },
   rightIconSlot: {
     marginLeft: Tokens.spacing.sm
+  },
+  passwordToggle: {
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center'
   },
   eyeToggleText: {
     fontSize: 14,

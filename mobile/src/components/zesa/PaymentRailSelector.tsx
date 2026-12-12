@@ -1,9 +1,9 @@
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { Card } from '../ui';
+import type { PaymentRailType } from '../../domain/entities/recharge';
+export type { PaymentRailType } from '../../domain/entities/recharge';
 import { useZesaStyles } from './zesa.styles';
-
-export type PaymentRailType = 'EcoCash' | 'OneMoney' | 'InnBucks' | 'Wallet';
 
 export interface PaymentRailSelectorProps {
   selectedRail: PaymentRailType;

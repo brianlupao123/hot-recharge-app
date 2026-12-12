@@ -6,7 +6,7 @@ import { Alert } from 'react-native';
 import { ApiService } from '../data/repositories/rechargeRepository';
 import { useWallet } from '../context/WalletContext';
 import { Tokens } from '../theme/tokens';
-import { CarrierInfo } from '../components/airtime/CarrierInputCard';
+import type { CarrierInfo } from '../domain/entities/recharge';
 
 export type AirtimeMode = 'universal_100' | 'airtime' | 'bundles' | 'pins';
 

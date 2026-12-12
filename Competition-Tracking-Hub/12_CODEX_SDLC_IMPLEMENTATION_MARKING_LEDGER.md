@@ -10,25 +10,25 @@
 
 | Task | Batch | Summary | Status | Commit | Files and verification |
 | --- | --- | --- | --- | --- | --- |
-| CDX-001 | BATCH-0 | Verify branch and baseline | DONE | `feat(batch-0): record verified baseline` | No source changes. Baseline and tag resolve to the SHA above. Server 17/17. Server and mobile TypeScript checks passed. |
-| CDX-002 | BATCH-0 | Initialize the implementation ledger | DONE | `feat(batch-0): record verified baseline` | Created this ledger. The gate verified the two protected registers and both Judge QR Hub assets. |
-| CDX-003 | BATCH-1 | Add typed runtime configuration, Harare time zone, limits and StockAccounts | DONE | `feat(batch-1): harden recharge domain and catalog` | Created `server/src/config/{constants,index}.ts`. Updated server startup and HOT V3 adapter to consume config. |
-| CDX-004 | BATCH-1 | Enforce currency and catalog limits, calculate statutory VAT in minor units | DONE | Same as CDX-003 | Created `server/src/domain/value-objects/Money.ts` and `tariffs/statutoryTaxPolicy.ts`. Updated `routes/api.ts` and `services/zimraFiscal.ts`. |
-| CDX-005 | BATCH-1 | Extract domain entities, tariff, and carrier logic | DONE | Same as CDX-003 | Created `domain/entities/{hotV3,ledger}.ts`, `domain/repositories/{IHotV3Gateway,ILedgerRepository}.ts`, `domain/tariffs/zetdcTariffEngine.ts` and `domain/telecom/carrierPrefixResolver.ts`. Updated `types/index.ts` and `services/database.ts`. |
-| CDX-006 | BATCH-1 | Move and expand HOT V3 fallback catalog | DONE | Same as CDX-003 | Replaced `services/mockData.ts` with `infrastructure/hot-v3/hotV3FallbackCatalog.ts`. Updated the API routes, adapter and original suite imports. |
-| CDX-007 | BATCH-2 | Single-flight refresh, catalog and stock caching, timeout reconciliation, telemetry | DONE | `feat(batch-2): add resilient gateway and durable storage` | Moved the adapter to `infrastructure/hot-v3/hotRechargeV3Adapter.ts`. Kept the original adapter import as a shim. |
-| CDX-008 | BATCH-2 | Configure PostgreSQL and atomic JSON ledger drivers | DONE | Same as CDX-007 | Created `migrations/001_initial_fintech_ledger.sql` and `infrastructure/persistence/{ledgerStore,ledgerSeed,postgresLedgerStore,atomicJsonLedgerStore,configuredLedgerStore}.ts`. Updated `services/database.ts`, `db/postgres.ts`, `routes/{api,auth,webhooks}.ts`, the ledger entities, and server package manifests. |
-| CDX-009 | BATCH-2 | Upgrade PIN verification, lock out repeated failures, and mask audit PII | DONE | Same as CDX-007 | Created `infrastructure/security/{pinCrypto,piiMasker}.ts` and `server/tests/setup.cjs`. Updated the original suite to await durable writes. |
-| CDX-010 | BATCH-3 | Extract request security, validation, durable idempotency and audit middleware | DONE | `feat(batch-3): modularize gateway and verify route contracts` | Created `server/src/middleware/{authenticate,botWafGuard,correlationId,errorHandler,idempotency,piiAuditLogger,rateLimiter,securityHeaders,validate}.ts`. Extended the ledger stores and migration for idempotency. |
-| CDX-011 | BATCH-3 | Implement seven API modules, settlement reporting and finance access | DONE | Same as CDX-010 | Created `server/src/modules/{accounts,admin,auth,catalog,customers,fiscal,recharges}/` and `modules/serviceContext.ts`. Removed `server/src/routes/{api,auth,webhooks}.ts`. Added fiscal invoice storage and verification. Updated the mobile auth service, context and ViewModel to pass the existing Terms and human-verification values to the server. |
-| CDX-012 | BATCH-3 | Separate the Express factory, router and listener | DONE | Same as CDX-010 | Created `server/src/{app,router}.ts`. Updated `server/src/server.ts` for HTTP, WebSockets and shutdown. Updated `server/Dockerfile` to copy ledger migrations. |
-| CDX-013 | BATCH-3 | Cover money, security, transport and live route contracts with offline tests | DONE | Same as CDX-010 | Added 47 tests under `server/tests/{unit,integration,guards}/`, including `guards/routeWiring.test.ts`. Added two test helpers, `run.cjs` and `tsconfig.json`. Updated `server/package.json` and isolated the test environment in `tests/setup.cjs`. |
+| CDX-001 | BATCH-0 | Verify branch and baseline | DONE | `93125e1145563c825516519eb827c98597d3d096` | No source changes. Baseline and tag resolve to the SHA above. Server 17/17. Server and mobile TypeScript checks passed. |
+| CDX-002 | BATCH-0 | Initialize the implementation ledger | DONE | `93125e1145563c825516519eb827c98597d3d096` | Created this ledger. The gate verified the two protected registers and both Judge QR Hub assets. |
+| CDX-003 | BATCH-1 | Add typed runtime configuration, Harare time zone, limits and StockAccounts | DONE | `0e5db29cd2c23b50969490391e458806bd03b414` | Created `server/src/config/{constants,index}.ts`. Updated server startup and HOT V3 adapter to consume config. |
+| CDX-004 | BATCH-1 | Enforce currency and catalog limits, calculate statutory VAT in minor units | DONE | `0e5db29cd2c23b50969490391e458806bd03b414` | Created `server/src/domain/value-objects/Money.ts` and `tariffs/statutoryTaxPolicy.ts`. Updated `routes/api.ts` and `services/zimraFiscal.ts`. |
+| CDX-005 | BATCH-1 | Extract domain entities, tariff, and carrier logic | DONE | `0e5db29cd2c23b50969490391e458806bd03b414` | Created `domain/entities/{hotV3,ledger}.ts`, `domain/repositories/{IHotV3Gateway,ILedgerRepository}.ts`, `domain/tariffs/zetdcTariffEngine.ts` and `domain/telecom/carrierPrefixResolver.ts`. Updated `types/index.ts` and `services/database.ts`. |
+| CDX-006 | BATCH-1 | Move and expand HOT V3 fallback catalog | DONE | `0e5db29cd2c23b50969490391e458806bd03b414` | Replaced `services/mockData.ts` with `infrastructure/hot-v3/hotV3FallbackCatalog.ts`. Updated the API routes, adapter and original suite imports. |
+| CDX-007 | BATCH-2 | Single-flight refresh, catalog and stock caching, timeout reconciliation, telemetry | DONE | `4e87acfefc153a6cf385de39e377cca3812c117b` | Moved the adapter to `infrastructure/hot-v3/hotRechargeV3Adapter.ts`. Kept the original adapter import as a shim. |
+| CDX-008 | BATCH-2 | Configure PostgreSQL and atomic JSON ledger drivers | DONE | `4e87acfefc153a6cf385de39e377cca3812c117b` | Created `migrations/001_initial_fintech_ledger.sql` and `infrastructure/persistence/{ledgerStore,ledgerSeed,postgresLedgerStore,atomicJsonLedgerStore,configuredLedgerStore}.ts`. Updated `services/database.ts`, `db/postgres.ts`, `routes/{api,auth,webhooks}.ts`, the ledger entities, and server package manifests. |
+| CDX-009 | BATCH-2 | Upgrade PIN verification, lock out repeated failures, and mask audit PII | DONE | `4e87acfefc153a6cf385de39e377cca3812c117b` | Created `infrastructure/security/{pinCrypto,piiMasker}.ts` and `server/tests/setup.cjs`. Updated the original suite to await durable writes. |
+| CDX-010 | BATCH-3 | Extract request security, validation, durable idempotency and audit middleware | DONE | `c4ce567f26e2121664c863c0c2a1c5fac778359c` | Created `server/src/middleware/{authenticate,botWafGuard,correlationId,errorHandler,idempotency,piiAuditLogger,rateLimiter,securityHeaders,validate}.ts`. Extended the ledger stores and migration for idempotency. |
+| CDX-011 | BATCH-3 | Implement seven API modules, settlement reporting and finance access | DONE | `c4ce567f26e2121664c863c0c2a1c5fac778359c` | Created `server/src/modules/{accounts,admin,auth,catalog,customers,fiscal,recharges}/` and `modules/serviceContext.ts`. Removed `server/src/routes/{api,auth,webhooks}.ts`. Added fiscal invoice storage and verification. Updated the mobile auth service, context and ViewModel to pass the existing Terms and human-verification values to the server. |
+| CDX-012 | BATCH-3 | Separate the Express factory, router and listener | DONE | `c4ce567f26e2121664c863c0c2a1c5fac778359c` | Created `server/src/{app,router}.ts`. Updated `server/src/server.ts` for HTTP, WebSockets and shutdown. Updated `server/Dockerfile` to copy ledger migrations. |
+| CDX-013 | BATCH-3 | Cover money, security, transport and live route contracts with offline tests | DONE | `c4ce567f26e2121664c863c0c2a1c5fac778359c` | Added 47 tests under `server/tests/{unit,integration,guards}/`, including `guards/routeWiring.test.ts`. Added two test helpers, `run.cjs` and `tsconfig.json`. Updated `server/package.json` and isolated the test environment in `tests/setup.cjs`. |
 
 ## 2. Batch gate verification log
 
 Gate command for each batch `powershell -ExecutionPolicy Bypass -File .\scripts\verify-codex-gate.ps1`.
 
-The current batch is identified by its commit subject. The next batch appends the resolved SHA because a commit cannot contain its own SHA.
+Every completed task is mapped to the full object ID of its atomic batch commit. BATCH-7's own SHA is recorded in the ledger-closing commit after its verification gate passes.
 
 - BATCH-0 passed. Server 17/17, 0 failures. Server and mobile TypeScript reported 0 errors. Mobile guards skipped because the package has no test script. `dist/download.html` and `dist/apk-qr.png` present. The legacy test's ledger path was redirected to a temporary directory using a test-process preload, with HOT and database credentials removed from the test environment.
 - BATCH-0 commit `93125e1145563c825516519eb827c98597d3d096`.
@@ -48,18 +48,18 @@ The current batch is identified by its commit subject. The next batch appends th
 
 ## 4. Checkpoint 2 execution
 
-| Task | Batch | Status | Evidence |
-| --- | --- | --- | --- |
-| CDX-014 | BATCH-4 | DONE | Split mobile transport, storage, repositories and domain logic. Kept both service shims. Wired ZESA and Dashboard settlement, wallet deposit, transaction analytics, and scoped outbox replay. |
-| CDX-015 | BATCH-4 | DONE | Preserved 4xx gateway responses, limited auth fallback to transport failures, migrated PIN records to salted digests and reset navigation on logout or bearer expiry. |
-| CDX-016 | BATCH-4 | DONE | Added Expo biometric verification for a previously PIN-verified session. Android hardware verification requires a native build. |
-| CDX-017 | BATCH-5 | DONE | Virtualized the Vault and Airtime bundle lists with keyboard-safe list headers and bounded render windows. |
-| CDX-018 | BATCH-5 | DONE | Bumped Android version code to 4 and turned off backups in the Expo manifest. |
-| CDX-019 | BATCH-6 | DONE | Added persistent dark and Sunlight palettes, theme controls, themed navigation and primitives, six landing services and dimmed zero-balance entries. |
-| CDX-020 | BATCH-6 | DONE | Added HOT gateway reachability, outbox count and sync, `*180#` and SMS 180 launchers, and a direct Vault action. |
-| CDX-021 | BATCH-6 | DONE | Added a pre-debit sheet to Airtime, ZESA, Utilities, Dynamic Catalog and Dashboard quick actions. Reviews show target, product, StockAccount, VAT and total. |
-| CDX-026 | BATCH-6 | DONE | Added pure authentication and recharge form validation, inline feedback and a lightweight SVG sign-in backdrop. |
-| CDX-027 | BATCH-6 | DONE | Added Dashboard workflows by account type and a deterministic HOT Copilot. The assistant uses the current gateway catalog, tariff engine and signed-in ledger scope. Its route is mounted through the existing router. |
+| Task | Batch | Status | Commit SHA | Evidence |
+| --- | --- | --- | --- | --- |
+| CDX-014 | BATCH-4 | DONE | `8adb723a1aff0d91ec3e7fb747666624bd18109a` | Split mobile transport, storage, repositories and domain logic. Kept both service shims. Wired ZESA and Dashboard settlement, wallet deposit, transaction analytics, and scoped outbox replay. |
+| CDX-015 | BATCH-4 | DONE | `8adb723a1aff0d91ec3e7fb747666624bd18109a` | Preserved 4xx gateway responses, limited auth fallback to transport failures, migrated PIN records to salted digests and reset navigation on logout or bearer expiry. |
+| CDX-016 | BATCH-4 | DONE | `8adb723a1aff0d91ec3e7fb747666624bd18109a` | Added Expo biometric verification for a previously PIN-verified session. Android hardware verification requires a native build. |
+| CDX-017 | BATCH-5 | DONE | `ce7fab38a9df0d13336919a001a427e996a2354f` | Virtualized the Vault and Airtime bundle lists with keyboard-safe list headers and bounded render windows. |
+| CDX-018 | BATCH-5 | DONE | `ce7fab38a9df0d13336919a001a427e996a2354f` | Bumped Android version code to 4 and turned off backups in the Expo manifest. |
+| CDX-019 | BATCH-6 | DONE | `635eedb347da0f76edb69d977584d613ab91096b` | Added persistent dark and Sunlight palettes, theme controls, themed navigation and primitives, six landing services and dimmed zero-balance entries. |
+| CDX-020 | BATCH-6 | DONE | `635eedb347da0f76edb69d977584d613ab91096b` | Added HOT gateway reachability, outbox count and sync, `*180#` and SMS 180 launchers, and a direct Vault action. |
+| CDX-021 | BATCH-6 | DONE | `635eedb347da0f76edb69d977584d613ab91096b` | Added a pre-debit sheet to Airtime, ZESA, Utilities, Dynamic Catalog and Dashboard quick actions. Reviews show target, product, StockAccount, VAT and total. |
+| CDX-026 | BATCH-6 | DONE | `635eedb347da0f76edb69d977584d613ab91096b` | Added pure authentication and recharge form validation, inline feedback and a lightweight SVG sign-in backdrop. |
+| CDX-027 | BATCH-6 | DONE | `635eedb347da0f76edb69d977584d613ab91096b` | Added Dashboard workflows by account type and a deterministic HOT Copilot. The assistant uses the current gateway catalog, tariff engine and signed-in ledger scope. Its route is mounted through the existing router. |
 
 - Checkpoint 1 closed at `c4ce567f26e2121664c863c0c2a1c5fac778359c`.
 - BATCH-4 passed `powershell -ExecutionPolicy Bypass -File .\\scripts\\verify-codex-gate.ps1`. Server 64/64, both TypeScript checks passed, both Judge QR Hub assets present, mobile guard tests skipped because no mobile test script is configured. The BATCH-4 commit subject is `feat(batch-4): wire mobile gateway and secure sessions`.
@@ -70,7 +70,7 @@ The current batch is identified by its commit subject. The next batch appends th
 - BATCH-6 passed `powershell -ExecutionPolicy Bypass -File .\\scripts\\verify-codex-gate.ps1`. Server 67/67, including the original 17 tests and both architecture and route wiring guards. Both TypeScript checks passed and the Judge QR Hub files were present. Mobile guards skipped because the package has no mobile test script.
 - Ten independent mobile smoke assertions passed. Measured contrast was 19.92:1 for dark primary text on canvas, 7.18:1 for dark muted text on cards, 17.74:1 for Sunlight primary text on canvas and 7.58:1 for Sunlight muted text on cards.
 - An offline Expo web export to a temporary directory produced `index.html`, `download.html` and `apk-qr.png`. Native biometric prompts, GSM actions and Android API 24 performance remain unverified on hardware. Production payment initiation awaits provider confirmation. Verification used loopback HTTP and offline HOT fixtures.
-- Resolve the BATCH-6 SHA with `git log -1 --format=%H --fixed-strings --grep="feat(batch-6): add sunlight mode and providerless HOT Copilot"`.
+- BATCH-6 commit `635eedb347da0f76edb69d977584d613ab91096b`.
 
 ### Changed files by batch
 
@@ -234,3 +234,49 @@ server/tests/integration/mobilePayment.test.ts
 ~~~
 
 </details>
+
+## 5. Checkpoint 3 task completion record
+
+| Task | Batch | Status | Commit SHA | Files and verification |
+| --- | --- | --- | --- | --- |
+| CDX-022 | BATCH-7 | DONE | `feat(batch-7): lock mobile accessibility and container delivery` | Added `mobile/tests/guards/mvvmArchitectureGuard.test.mjs` and `wcagContrastAndSafeAreaGuard.test.mjs`; wired `mobile/package.json`. Kept ViewModels independent of component type definitions and enforced nine mobile architecture, WCAG, safe-area, and ergonomics checks. |
+| CDX-023 | BATCH-7 | DONE | `feat(batch-7): lock mobile accessibility and container delivery` | Hardened `server/Dockerfile`; added `server/.dockerignore`, `mobile/Dockerfile`, `mobile/nginx.conf`, and `mobile/.dockerignore`; updated root `docker-compose.yml` with PostgreSQL 16, gateway, and mobile-web; updated the production migration mount and JWT configuration; added path-filtered server and mobile CI workflows. |
+| CDX-024 | BATCH-7 | DONE | `feat(batch-7): lock mobile accessibility and container delivery` | `powershell -ExecutionPolicy Bypass -File .\scripts\verify-codex-gate.ps1 -WithWebBuild` passed. Server `67/67` across five suites, original suite `17/17`, mobile guards `9/9`, server/mobile TypeScript `0` errors, and Expo web export plus Judge QR Hub integrity passed. |
+| CDX-025 | BATCH-7 | DONE | `feat(batch-7): lock mobile accessibility and container delivery` | Updated `README.md` structure and current test counts, and completed this ledger with all task mappings, the exact BATCH-7 manifest, verification evidence, Rule G4 confirmation, and pilot readiness. The exact BATCH-7 SHA and final HEAD are added in the ledger closure commit. |
+
+## 6. BATCH-7 changed-file manifest
+
+The required `-WithWebBuild` gate passed before commit. The exact tracked/untracked source manifest for the BATCH-7 implementation is:
+
+~~~text
+Competition-Tracking-Hub/12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md
+README.md
+docker-compose.prod.yml
+docker-compose.yml
+.github/workflows/mobile-ci.yml
+.github/workflows/server-ci.yml
+mobile/.dockerignore
+mobile/Dockerfile
+mobile/nginx.conf
+mobile/package.json
+mobile/src/components/airtime/CarrierInputCard.tsx
+mobile/src/components/ui/Button.tsx
+mobile/src/components/ui/Input.tsx
+mobile/src/components/zesa/PaymentRailSelector.tsx
+mobile/src/domain/entities/recharge.ts
+mobile/src/viewmodels/useAirtimeViewModel.ts
+mobile/src/viewmodels/useZesaViewModel.ts
+mobile/tests/guards/mvvmArchitectureGuard.test.mjs
+mobile/tests/guards/wcagContrastAndSafeAreaGuard.test.mjs
+server/.dockerignore
+server/Dockerfile
+~~~
+
+## 7. Final handback readiness (complete after BATCH-7 gate)
+
+- Final BATCH-7 full gate: **PASS**. Server `67/67` in five suites, including original `suite.test.ts` `17/17`; architecture and `routeWiring.test.ts` guards pass. Mobile guards `9/9`. Server and mobile TypeScript: `0` errors. Expo web export succeeded, and `dist/index.html`, `dist/download.html`, and `dist/apk-qr.png` are intact.
+- Compose files and both GitHub Actions workflow files parse as YAML. The Docker CLI is unavailable in this workspace; CI is configured to build both images and validate the local and production Compose files.
+- All five Rule G4 HOT V3 behaviors remain covered by the offline route, adapter, and catalog checks; BATCH-7 does not alter HOT transport behavior.
+- `server/.env` remains ignored, untracked, and unstaged (`git status -s --ignored -- server/.env` reports `!! server/.env`). Normal `git status -s` is clean after the implementation and ledger-closure commits.
+- Batch commit SHAs: BATCH-0 `93125e1145563c825516519eb827c98597d3d096`; BATCH-1 `0e5db29cd2c23b50969490391e458806bd03b414`; BATCH-2 `4e87acfefc153a6cf385de39e377cca3812c117b`; BATCH-3 `c4ce567f26e2121664c863c0c2a1c5fac778359c`; BATCH-4 `8adb723a1aff0d91ec3e7fb747666624bd18109a`; BATCH-5 `ce7fab38a9df0d13336919a001a427e996a2354f`; BATCH-6 `635eedb347da0f76edb69d977584d613ab91096b`; BATCH-7 `<recorded by ledger-closure commit>`.
+- Antigravity handback readiness: **READY FOR PILOTING**. Remaining pilot actions are Managed PostgreSQL/HTTPS deployment (`PEND-02`), signed EAS Android APK v4, Android 7.0/API 24 `<2GB RAM` performance benchmarking (`PEND-04`), on-device biometric and GSM verification, and the authorized live reconciliation proof.

@@ -52,7 +52,7 @@ export function Button({
       activeOpacity={0.8}
       accessibilityRole="button"
       accessibilityState={{ disabled: isActionDisabled, busy: loading }}
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={accessibilityLabel ?? (typeof children === 'string' || typeof children === 'number' ? String(children) : undefined)}
       onPress={isActionDisabled ? undefined : onPress}
       style={[
         styles.base,

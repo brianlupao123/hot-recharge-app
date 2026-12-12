@@ -85,7 +85,7 @@ Scan the permanent QR code below with any Android phone camera to install the si
 ## 🛠️ Quickstart & Local Setup
 
 ### Prerequisites
-* [Node.js](https://nodejs.org/) v18+
+* [Node.js](https://nodejs.org/) v20+
 * PowerShell (Windows) or Terminal (macOS/Linux)
 
 ### 1. Start the API Gateway Server
@@ -96,7 +96,7 @@ npm install
 npm run dev
 ```
 * Server runs at `http://localhost:5000` (`GET /api/health`)
-* Run automated test suite (**17/17 passing tests**):
+* Run automated unit, integration, and architecture suite (**67/67 passing**, including the original `suite.test.ts` at `17/17`):
 ```powershell
 npm test
 ```
@@ -107,6 +107,15 @@ cd mobile
 npm install
 npm run web
 ```
+* Run mobile MVVM, WCAG, safe-area, and input/button guard tests (**9/9 passing**):
+```powershell
+npm test
+```
+* Check mobile types and produce the static web bundle:
+```powershell
+npx tsc --noEmit
+npm run build:web
+```
 * Pre-flight health check (`20/20` checks): `npx expo-doctor`
 * Build installable Android `.apk` (Android 7.0 / API 24+):
 ```powershell
@@ -114,49 +123,60 @@ eas login
 eas build -p android --profile preview
 ```
 
+### Optional: Start the local container stack
+
+From the repository root, start PostgreSQL 16, the API gateway, and the static mobile web client:
+```powershell
+docker compose up --build
+```
+* Mobile web: `http://localhost:8080`
+* Gateway health: `http://localhost:5000/api/health`
+* The root Compose file's PostgreSQL defaults are for local development. Production Compose requires `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DATABASE_URL`, and `JWT_SECRET` from the deployment environment.
+
 ---
 
 ## 📂 Repository Directory Layout
 
 ```text
 hot-recharge-app/
-├── mobile/                      # Cross-Platform React Native (Expo 55) App
-│   ├── assets/                  # Branded icon.png, adaptive-icon.png, favicon.png
+├── mobile/                         # Expo 55 client, Android API 24+, and static web app
 │   ├── src/
-│   │   ├── components/          # Atomic UI primitives & domain subcomponents
-│   │   ├── context/             # AuthContext.tsx, WalletContext.tsx (4 StockAccounts)
-│   │   ├── hooks/               # useResponsive.ts
-│   │   ├── navigation/          # AppNavigator.tsx (Bottom Tabs + Stack incl. Utilities)
-│   │   ├── screens/             # Dashboard, Zesa, Airtime, Utilities (TelOne/Nyaradzo),
-│   │   │                        # Vault, Wallet, MeterFleet, Analytics, Agent, Login, Landing
-│   │   ├── viewmodels/          # 11 Uniform MVVM ViewModels (1:1 per screen across app)
-│   │   ├── services/            # api.ts, auth.ts (V3 client, 4 StockAccounts, Outbox, Vault)
-│   │   ├── theme/               # tokens.ts, theme.ts
-│   │   └── types/               # TypeScript domain interfaces
-│   ├── app.json                 # Expo SDK 55 native configuration (Android API 24+)
-│   ├── eas.json                 # EAS Build profiles (APK preview & AAB production)
+│   │   ├── components/             # Accessible shared controls and feature components
+│   │   ├── context/                # Auth, wallet, and persisted theme contexts
+│   │   ├── core/                   # API endpoints/client, secure storage, network, outbox
+│   │   ├── data/                   # HOT V3 data sources and feature repositories
+│   │   ├── domain/                 # Recharge entities, contracts, validation, tariff logic
+│   │   ├── navigation/             # AppNavigator.tsx (safe-area-aware tabs and stack)
+│   │   ├── screens/                # Landing, auth, dashboard, wallet, recharge, and reports
+│   │   ├── services/               # Backward-compatible api.ts and auth.ts re-export shims
+│   │   ├── theme/                  # Dark and Sunlight palettes and shared tokens
+│   │   └── viewmodels/             # Screen behavior, session, recharge, wallet, and analytics
+│   ├── tests/guards/               # 9 MVVM, contrast, safe-area, and control checks
+│   ├── Dockerfile                  # Expo web export served by Nginx
+│   ├── nginx.conf
+│   ├── app.json                    # Native configuration (Android API 24+, backups disabled)
 │   └── package.json
 │
-├── server/                      # Enterprise API Gateway & HOT Recharge V3 Adapter
+├── server/                         # Modular TypeScript gateway and HOT Recharge V3 adapter
 │   ├── src/
-│   │   ├── adapters/            # hotRechargeV3.ts (30-min Refresh, Stock, Products/0, Recharge)
-│   │   ├── routes/              # api.ts (/api/v3/*), auth.ts (/api/auth/*), webhooks.ts
-│   │   ├── services/            # database.ts, mockData.ts, zimraFiscal.ts
-│   │   ├── db/                  # postgres.ts & schema.sql (PostgreSQL + atomic JSON fallback)
-│   │   ├── types/               # V3 OpenAPI TypeScript contracts
-│   │   ├── __tests__/           # suite.test.ts (17/17 passing tests across 5 suites)
-│   │   └── server.ts            # Express + WebSockets + Per-Endpoint Rate Limiters
-│   └── package.json
+│   │   ├── config/                 # Validated configuration and Harare defaults
+│   │   ├── domain/                 # Money, VAT, tariff, and repository contracts
+│   │   ├── infrastructure/         # HOT V3, PostgreSQL/JSON ledger, and security adapters
+│   │   ├── middleware/             # Auth, WAF, rate limits, correlation, validation, audit
+│   │   ├── modules/                # Auth, accounts, catalog, recharges, assistant, and more
+│   │   ├── __tests__/suite.test.ts # Original compatibility suite (17/17 passing)
+│   │   ├── app.ts, router.ts       # Express factory and modular route wiring
+│   │   └── server.ts               # HTTP/WebSocket listener and graceful shutdown
+│   ├── migrations/                 # Initial four-StockAccount fintech ledger schema
+│   ├── tests/                      # Unit, integration, architecture, and route guards
+│   ├── Dockerfile                  # Multi-stage Node 20, non-root, health-checked gateway
+│   └── package.json                # Server test suite (67/67 passing)
 │
-├── Competition-Tracking-Hub/    # Numbered Pitch, Handover, Email Decode & Audit Vault (00–12)
-└── docs/                        # Canonical Specifications, Dossier, Execution Register & V3 Specs
-    ├── OFFICIAL_COMPETITION_TIMELINE_AND_BRIEF_ANALYSIS.md
-    ├── ROUND_1_EXECUTION_REGISTER.md               # Done vs. Not Yet Done master ledger
-    ├── HOT_RECHARGE_SYSTEM_DOSSIER_AND_USER_MANUAL.md # Executive dossier & user manual
-    ├── ARCHITECTURE.md                             # MVVM, 30-min JWT refresh & V3 flows
-    ├── PRD_AND_SPECIFICATION.md                    # Product requirements specification
-    ├── ENTRY_GUIDE_ALIGNMENT.md                    # Round 1 judging criteria & pilot rubric
-    └── api-specs/                                  # Official HOT API V3 OpenAPI markdown specs
+├── .github/workflows/              # Path-filtered server and mobile CI
+├── docker-compose.yml              # PostgreSQL 16, gateway, and mobile-web services
+├── docker-compose.prod.yml         # Production gateway and PostgreSQL stack
+├── Competition-Tracking-Hub/       # Frozen baseline docs and Codex implementation ledger
+└── docs/                           # Canonical specifications, dossier, and execution register
 ```
 
 ---

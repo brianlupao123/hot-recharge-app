@@ -7,7 +7,7 @@ import { useWallet } from '../context/WalletContext';
 import { useAuth } from '../context/AuthContext';
 import { usePaymentFlow } from './usePaymentFlow';
 import { lifelineEstimator } from '../domain/services/lifelineEstimator';
-import { PaymentRailType } from '../components/zesa/PaymentRailSelector';
+import type { PaymentRailType } from '../domain/entities/recharge';
 
 /**
  * MVVM ViewModel for ZETDC / ZESA Prepaid Electricity (ProductID 41 USD & ProductID 24 ZiG)

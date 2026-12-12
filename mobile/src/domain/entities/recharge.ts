@@ -76,6 +76,14 @@ export interface AnalyticsSummary {
 export type Currency = 'USD' | 'ZiG';
 export type CurrencyTotals = Record<Currency, number>;
 export type PaymentMethod = 'EcoCash' | 'OneMoney' | 'InnBucks' | 'Card' | 'Wallet';
+export type PaymentRailType = 'EcoCash' | 'OneMoney' | 'InnBucks' | 'Wallet';
+
+export interface CarrierInfo {
+  name: string;
+  color: string;
+  productId: number;
+  code: string;
+}
 
 export interface RechargeInput {
   productId: number;

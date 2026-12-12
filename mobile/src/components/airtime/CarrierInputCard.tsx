@@ -2,14 +2,9 @@ import React from 'react';
 import { View, Text } from 'react-native';
 import { Card, Input, Badge } from '../ui';
 import { CurrencyType } from '../../types';
+import type { CarrierInfo } from '../../domain/entities/recharge';
+export type { CarrierInfo } from '../../domain/entities/recharge';
 import { useAirtimeStyles } from './airtime.styles';
-
-export interface CarrierInfo {
-  name: string;
-  color: string;
-  productId: number;
-  code: string;
-}
 
 export interface CarrierInputCardProps {
   error?: string;

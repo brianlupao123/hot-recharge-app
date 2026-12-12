@@ -7,14 +7,14 @@ services:
     container_name: hot-recharge-postgres
     restart: always
     environment:
-      POSTGRES_USER: hot_user
-      POSTGRES_PASSWORD: hot_secure_password_au2026
-      POSTGRES_DB: hot_recharge_db
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
     ports:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./server/src/db/schema.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./server/migrations/001_initial_fintech_ledger.sql:/docker-entrypoint-initdb.d/001_initial_fintech_ledger.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hot_user -d hot_recharge_db"]
       interval: 10s
@@ -54,7 +54,8 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=5000
-      - DATABASE_URL=postgresql://hot_user:hot_secure_password_au2026@postgres:5432/hot_recharge_db
+      - DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to the postgres service URL}
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the environment}
       - REDIS_URL=redis://redis:6379
       - HOT_RECHARGE_BASE_URL=https://ssl.hot.co.zw/api/v3/
       - ZIMRA_DEVICE_ID=FDMS-HRE-0091

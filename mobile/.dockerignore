@@ -1,0 +1,9 @@
+node_modules
+dist
+.expo
+coverage
+.git
+*.log
+*.apk
+*.aab
+.env*
