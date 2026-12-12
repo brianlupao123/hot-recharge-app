@@ -24,13 +24,25 @@ services:
           property: connectionString
       - key: DATABASE_SSL
         value: "true"
+      - key: STORE_DRIVER
+        value: postgres
+      - key: TRUST_PROXY_HOPS
+        value: "1"
       - key: HOT_RECHARGE_BASE_URL
         value: https://ssl.hot.co.zw/api/v3/
       - key: CORS_ORIGIN
-        value: "*"
+        value: https://hot-recharge-zimbabwe.vercel.app,http://localhost:8081,http://localhost:19006
       - key: JWT_SECRET
+        generateValue: true
+      - key: ECOCASH_WEBHOOK_SECRET
+        generateValue: true
+      - key: ONEMONEY_WEBHOOK_SECRET
         generateValue: true
       - key: HOT_RECHARGE_ACCESS_CODE
         sync: false
       - key: HOT_RECHARGE_PASSWORD
+        sync: false
+      - key: HOT_LIVE_OPERATOR_USER_IDS
+        sync: false
+      - key: RECONCILIATION_USER_IDS
         sync: false
