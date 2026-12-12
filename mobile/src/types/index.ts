@@ -1,4 +1,6 @@
+import type { AccountCategory } from '../domain/entities/session';
 export interface UserProfile {
+  accountType?: AccountCategory;
   id: string;
   name: string;
   phone: string;

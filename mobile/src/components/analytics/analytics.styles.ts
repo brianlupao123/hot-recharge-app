@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
+import { useHotTheme } from '../../context/ThemeContext';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
 import { StyleSheet } from 'react-native';
 import { Tokens } from '../../theme/tokens';
 
-export const analyticsStyles = StyleSheet.create({
+const createAnalyticsStyles = (palette: HotPalette) => StyleSheet.create({
   kpiRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -22,16 +25,16 @@ export const analyticsStyles = StyleSheet.create({
   barLabel: {
     fontSize: 12,
     fontWeight: '600',
-    color: Tokens.colors.textPrimary
+    color: palette.textPrimary
   },
   barVal: {
     fontSize: 12,
     fontWeight: '700',
-    color: Tokens.colors.textSecondary
+    color: palette.textSecondary
   },
   track: {
     height: 6,
-    backgroundColor: Tokens.colors.surfaceElevated,
+    backgroundColor: palette.surfaceElevated,
     borderRadius: 3,
     overflow: 'hidden'
   },
@@ -48,7 +51,7 @@ export const analyticsStyles = StyleSheet.create({
   sectionTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: Tokens.colors.textPrimary
+    color: palette.textPrimary
   },
   tokenPillRow: {
     flexDirection: 'row',
@@ -60,20 +63,20 @@ export const analyticsStyles = StyleSheet.create({
     paddingVertical: 4,
     paddingHorizontal: 10,
     borderRadius: Tokens.radii.sm,
-    backgroundColor: Tokens.colors.surfaceElevated,
+    backgroundColor: palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: Tokens.colors.border
+    borderColor: palette.border
   },
   tokenPillActive: {
-    borderColor: Tokens.colors.hotGold,
+    borderColor: palette.hotGold,
     backgroundColor: 'rgba(245, 166, 35, 0.15)'
   },
   tokenPillText: {
     fontSize: 11,
-    color: Tokens.colors.textSecondary
+    color: palette.textSecondary
   },
   tokenPillTextActive: {
-    color: Tokens.colors.hotGold,
+    color: palette.hotGold,
     fontWeight: '700'
   },
   taxInvoiceCard: {
@@ -89,20 +92,20 @@ export const analyticsStyles = StyleSheet.create({
   invoiceCompany: {
     fontSize: 13,
     fontWeight: '800',
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     letterSpacing: 0.5
   },
   invoiceTaxTag: {
     fontSize: 10,
     fontWeight: '900',
-    color: Tokens.colors.hotGold,
+    color: palette.hotGold,
     letterSpacing: 1,
     marginTop: 2
   },
   invoiceRef: {
     fontSize: 11,
     fontFamily: 'monospace',
-    color: Tokens.colors.textMuted
+    color: palette.textMuted
   },
   divider: {
     height: 1,
@@ -113,3 +116,8 @@ export const analyticsStyles = StyleSheet.create({
     marginTop: Tokens.spacing.md
   }
 });
+
+export function useAnalyticsStyles() {
+  const { colors } = useHotTheme();
+  return useMemo(() => createAnalyticsStyles(colors), [colors]);
+}

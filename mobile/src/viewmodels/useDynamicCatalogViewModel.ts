@@ -1,3 +1,5 @@
+import { useDebitReview } from './useDebitReview';
+import { rechargeProblems } from '../domain/validation/rechargeFormModel';
 import { useState, useEffect, useMemo } from 'react';
 import { Alert } from 'react-native';
 import { ApiService } from '../data/repositories/rechargeRepository';
@@ -28,6 +30,7 @@ export interface DynamicV3Product {
  * MVVM ViewModel for Generic Dynamic HOT V3 Product Explorer (/products/0 + requiredOptions + /query/stock/{ProductId})
  */
 export function useDynamicCatalogViewModel() {
+  const debit = useDebitReview();
   const { refreshStockAccounts } = useWallet();
   const [products, setProducts] = useState<DynamicV3Product[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
@@ -164,37 +167,48 @@ export function useDynamicCatalogViewModel() {
       }
     }
 
-    setSubmitting(true);
-    try {
-      const res = await ApiService.recharge({
-        productId: selectedProduct.productId,
-        target: target.trim(),
-        amount: numericAmount,
-        currency: selectedProduct.currency,
-        productCode: optionValues.ProductCode || undefined,
-        notifyNumber: optionValues.NotifyNumber || undefined,
-        rechargeOptions: optionValues
-      });
-      if (res.status !== 'SUCCESS') {
-        Alert.alert('Confirmation pending', res.message || 'Check the Vault for the latest status.');
-        return;
-      }
-      setLastResult(res);
-      const isUtility = selectedProduct.accountTypeId === 2 || selectedProduct.accountTypeId === 4;
-
-      await refreshStockAccounts();
-
-      Alert.alert(
-        'Dynamic V3 Recharge Succeeded! ✅',
-        `${selectedProduct.name} (#${selectedProduct.productId})\nTarget: ${target}\nAmount: ${selectedProduct.currency} ${numericAmount.toFixed(2)}` +
-          (res.token ? `\nToken: ${res.token}` : '') +
-          (res.pin ? `\nPIN: ${res.pin}` : '')
-      );
-    } catch (err: any) {
-      Alert.alert('Recharge Failed (Logged to Vault)', err?.message || 'Gateway rejected request.');
-    } finally {
-      setSubmitting(false);
+    const problems = rechargeProblems({ target, amount, currency: selectedProduct.currency, productId: selectedProduct.productId });
+    debit.setProblems(problems);
+    if (problems.target || problems.amount) {
+      Alert.alert('Check the recharge details', problems.target || problems.amount);
+      return;
     }
+    debit.open({ service: selectedProduct.name, productId: selectedProduct.productId, accountTypeId: selectedProduct.accountTypeId, target: target.trim(), amount: numericAmount, currency: selectedProduct.currency, recipient: customerInfo?.isValid && customerInfo.accountNumber === target.trim() ? customerInfo.customerName : undefined }, () => {
+      void (async () => {
+        setSubmitting(true);
+        try {
+          const res = await ApiService.recharge({
+            productId: selectedProduct.productId,
+            target: target.trim(),
+            amount: numericAmount,
+            currency: selectedProduct.currency,
+            productCode: optionValues.ProductCode || undefined,
+            notifyNumber: optionValues.NotifyNumber || undefined,
+            rechargeOptions: optionValues
+          });
+          if (res.status !== 'SUCCESS') {
+            Alert.alert('Confirmation pending', res.message || 'Check the Vault for the latest status.');
+            return;
+          }
+          setLastResult(res);
+          const isUtility = selectedProduct.accountTypeId === 2 || selectedProduct.accountTypeId === 4;
+
+          await refreshStockAccounts();
+
+          Alert.alert(
+            'Dynamic V3 Recharge Succeeded! ✅',
+            `${selectedProduct.name} (#${selectedProduct.productId})\nTarget: ${target}\nAmount: ${selectedProduct.currency} ${numericAmount.toFixed(2)}` +
+              (res.token ? `\nToken: ${res.token}` : '') +
+              (res.pin ? `\nPIN: ${res.pin}` : '')
+          );
+        } catch (err: any) {
+          Alert.alert('Recharge Failed (Logged to Vault)', err?.message || 'Gateway rejected request.');
+        } finally {
+          setSubmitting(false);
+        }
+      })();
+    });
+
   };
 
   const filteredProducts = useMemo(() => {
@@ -212,6 +226,7 @@ export function useDynamicCatalogViewModel() {
   }, [products, search, walletFilter]);
 
   return {
+    debit,
     products,
     filteredProducts,
     loadingCatalog,

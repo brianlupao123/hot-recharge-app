@@ -1,3 +1,4 @@
+import { problemFor, withoutProblems, validateSignIn, validateSignUp } from '../domain/validation/authFormModel';
 import { useState } from 'react';
 import { Alert } from 'react-native';
 import { useAuth } from '../context/AuthContext';
@@ -22,7 +23,7 @@ export function useAuthViewModel(initialTab?: string, onAuthenticated?: () => vo
   const [signInError, setSignInError] = useState('');
 
   // Sign Up Form State (Aligned 1:1 with https://www.hot.co.zw/register)
-  const [accountType, setAccountType] = useState<AccountCategory>('API Users');
+  const [accountType, setAccountType] = useState<AccountCategory>('Individuals');
   const [signUpName, setSignUpName] = useState('');
   const [nationalId, setNationalId] = useState('');
   const [signUpPhone, setSignUpPhone] = useState('');
@@ -31,20 +32,18 @@ export function useAuthViewModel(initialTab?: string, onAuthenticated?: () => vo
   const [signUpPin, setSignUpPin] = useState('');
   const [signUpConfirmPin, setSignUpConfirmPin] = useState('');
   const [captchaInput, setCaptchaInput] = useState('');
-  const [termsAccepted, setTermsAccepted] = useState(true);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [signUpLoading, setSignUpLoading] = useState(false);
   const [signUpError, setSignUpError] = useState('');
 
+  const [signInProblems, setSignInProblems] = useState<ReturnType<typeof validateSignIn>>({});
+  const [signUpProblems, setSignUpProblems] = useState<ReturnType<typeof validateSignUp>>({});
+
   const handleSignIn = async () => {
     setSignInError('');
-    if (!signInIdentifier.trim() || signInIdentifier.trim().length < 6) {
-      setSignInError('Please enter a valid phone number or email address.');
-      return;
-    }
-    if (!signInPin || signInPin.length < 4) {
-      setSignInError('Please enter your 4-digit security PIN.');
-      return;
-    }
+    const problems = validateSignIn({ identifier: signInIdentifier, pin: signInPin });
+    setSignInProblems(problems);
+    if (Object.keys(problems).length) return;
 
     setSignInLoading(true);
     try {
@@ -59,38 +58,10 @@ export function useAuthViewModel(initialTab?: string, onAuthenticated?: () => vo
 
   const handleSignUp = async () => {
     setSignUpError('');
-    if (!signUpName.trim()) {
-      setSignUpError('Full name / Account Name is required.');
-      return;
-    }
-    if (!nationalId.trim() || nationalId.trim().length < 6) {
-      setSignUpError('National ID is required per HOT Recharge regulatory onboarding.');
-      return;
-    }
-    if (!signUpPhone.trim() || signUpPhone.trim().length < 8) {
-      setSignUpError('Valid mobile phone number is required (e.g. 0784529134).');
-      return;
-    }
-    if (!signUpEmail.trim() || !signUpEmail.includes('@')) {
-      setSignUpError('Valid email address is required.');
-      return;
-    }
-    if (!signUpPin || signUpPin.length < 4) {
-      setSignUpError('Please choose a 4-digit security PIN.');
-      return;
-    }
-    if (signUpPin !== signUpConfirmPin) {
-      setSignUpError('PINs do not match. Please re-enter.');
-      return;
-    }
-    if (captchaInput.trim() !== '7') {
-      setSignUpError('Anti-bot verification failed: please answer 4 + 3 correctly.');
-      return;
-    }
-    if (!termsAccepted) {
-      setSignUpError('Please accept the HOT Recharge Terms & Conditions.');
-      return;
-    }
+    const problems = validateSignUp({ name: signUpName, nationalId, phone: signUpPhone, email: signUpEmail,
+      pin: signUpPin, confirmation: signUpConfirmPin, captcha: captchaInput, terms: termsAccepted, accountType });
+    setSignUpProblems(problems);
+    if (Object.keys(problems).length) return;
 
     setSignUpLoading(true);
     try {
@@ -123,34 +94,36 @@ export function useAuthViewModel(initialTab?: string, onAuthenticated?: () => vo
   };
 
   return {
+    signInProblem: (field: keyof typeof signInProblems) => problemFor(signInProblems, field),
+    signUpProblem: (field: keyof typeof signUpProblems) => problemFor(signUpProblems, field),
     activeTab,
     setActiveTab,
     signInIdentifier,
-    setSignInIdentifier,
+    setSignInIdentifier: (value: string) => { setSignInIdentifier(value); setSignInProblems(current => withoutProblems(current, 'identifier')); },
     signInPin,
-    setSignInPin: (t: string) => setSignInPin(t.replace(/[^0-9]/g, '')),
+    setSignInPin: (t: string) => { setSignInPin(t.replace(/[^0-9]/g, '')); setSignInProblems(current => withoutProblems(current, 'pin')); },
     signInLoading,
     signInError,
     accountType,
     setAccountType,
     signUpName,
-    setSignUpName,
+    setSignUpName: (value: string) => { setSignUpName(value); setSignUpProblems(current => withoutProblems(current, 'name')); },
     nationalId,
-    setNationalId,
+    setNationalId: (value: string) => { setNationalId(value); setSignUpProblems(current => withoutProblems(current, 'nationalId')); },
     signUpPhone,
-    setSignUpPhone,
+    setSignUpPhone: (value: string) => { setSignUpPhone(value); setSignUpProblems(current => withoutProblems(current, 'phone')); },
     signUpEmail,
-    setSignUpEmail,
+    setSignUpEmail: (value: string) => { setSignUpEmail(value); setSignUpProblems(current => withoutProblems(current, 'email')); },
     referredBy,
     setReferredBy,
     signUpPin,
-    setSignUpPin: (t: string) => setSignUpPin(t.replace(/[^0-9]/g, '')),
+    setSignUpPin: (t: string) => { setSignUpPin(t.replace(/[^0-9]/g, '')); setSignUpProblems(current => withoutProblems(current, 'pin')); },
     signUpConfirmPin,
-    setSignUpConfirmPin: (t: string) => setSignUpConfirmPin(t.replace(/[^0-9]/g, '')),
+    setSignUpConfirmPin: (t: string) => { setSignUpConfirmPin(t.replace(/[^0-9]/g, '')); setSignUpProblems(current => withoutProblems(current, 'confirmation')); },
     captchaInput,
-    setCaptchaInput,
+    setCaptchaInput: (value: string) => { setCaptchaInput(value); setSignUpProblems(current => withoutProblems(current, 'captcha')); },
     termsAccepted,
-    toggleTerms: () => setTermsAccepted((v) => !v),
+    toggleTerms: () => { setTermsAccepted(v => !v); setSignUpProblems(current => withoutProblems(current, 'terms')); },
     signUpLoading,
     signUpError,
     handleSignIn,

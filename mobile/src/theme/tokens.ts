@@ -46,8 +46,8 @@ export const Tokens = {
 
     // Typography
     textPrimary: '#FFFFFF',
-    textSecondary: '#94A3B8',
-    textMuted: '#64748B',
+    textSecondary: '#CBD5E1',
+    textMuted: '#94A3B8',
     textInverse: '#0B0F19'
   },
 

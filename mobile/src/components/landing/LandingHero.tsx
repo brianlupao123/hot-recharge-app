@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
+import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Container, Button, Badge } from '../ui';
@@ -11,6 +14,8 @@ interface LandingHeroProps {
 }
 
 export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }: LandingHeroProps) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const { isWide } = useResponsive();
 
   return (
@@ -72,7 +77,7 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
             </View>
 
             <View style={styles.stepItem}>
-              <View style={[styles.stepBullet, { backgroundColor: Tokens.colors.secondary }]}>
+              <View style={[styles.stepBullet, { backgroundColor: palette.secondary }]}>
                 <Text style={styles.stepNumber}>2</Text>
               </View>
               <View style={styles.stepContent}>
@@ -83,7 +88,7 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
             </View>
 
             <View style={styles.stepItem}>
-              <View style={[styles.stepBullet, { backgroundColor: Tokens.colors.zesaGreen }]}>
+              <View style={[styles.stepBullet, { backgroundColor: palette.zesaGreen }]}>
                 <Text style={styles.stepNumber}>3</Text>
               </View>
               <View style={styles.stepContent}>
@@ -94,7 +99,7 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
             </View>
 
             <View style={[styles.stepItem, styles.stepHighlight]}>
-              <View style={[styles.stepBullet, { backgroundColor: Tokens.colors.primary }]}>
+              <View style={[styles.stepBullet, { backgroundColor: palette.primary }]}>
                 <Text style={styles.stepNumber}>4</Text>
               </View>
               <View style={styles.stepContent}>
@@ -110,11 +115,11 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   heroWrapper: {
     backgroundColor: '#07101E',
     borderBottomWidth: 1,
-    borderBottomColor: Tokens.colors.surfaceBorder,
+    borderBottomColor: palette.surfaceBorder,
     paddingVertical: Tokens.spacing.xxl
   },
   heroContainer: {
@@ -143,14 +148,14 @@ const styles = StyleSheet.create({
     fontSize: Tokens.typography.h1.fontSize,
     fontWeight: Tokens.typography.h1.fontWeight,
     lineHeight: Tokens.typography.h1.lineHeight,
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     letterSpacing: Tokens.typography.h1.letterSpacing,
     marginBottom: Tokens.spacing.md
   },
   subtitle: {
     fontSize: Tokens.typography.body.fontSize,
     lineHeight: Tokens.typography.body.lineHeight,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     marginBottom: Tokens.spacing.lg,
     maxWidth: 580
   },
@@ -167,7 +172,7 @@ const styles = StyleSheet.create({
   },
   trustItem: {
     fontSize: Tokens.typography.caption.fontSize,
-    color: Tokens.colors.textMuted,
+    color: palette.textMuted,
     fontWeight: '600'
   },
 
@@ -176,10 +181,10 @@ const styles = StyleSheet.create({
     width: '100%'
   },
   previewCard: {
-    backgroundColor: Tokens.colors.surface,
+    backgroundColor: palette.surface,
     borderRadius: Tokens.radii.lg,
     borderWidth: 1,
-    borderColor: Tokens.colors.surfaceBorderStrong,
+    borderColor: palette.surfaceBorderStrong,
     padding: Tokens.spacing.lg,
     ...Tokens.shadows.card
   },
@@ -188,12 +193,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     borderBottomWidth: 1,
-    borderBottomColor: Tokens.colors.surfaceBorder,
+    borderBottomColor: palette.surfaceBorder,
     paddingBottom: Tokens.spacing.sm,
     marginBottom: Tokens.spacing.md
   },
   previewTitle: {
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     fontSize: Tokens.typography.h4.fontSize,
     fontWeight: Tokens.typography.h4.fontWeight
   },
@@ -203,11 +208,11 @@ const styles = StyleSheet.create({
     gap: Tokens.spacing.sm,
     paddingVertical: Tokens.spacing.sm,
     borderBottomWidth: 1,
-    borderBottomColor: Tokens.colors.surfaceBorder
+    borderBottomColor: palette.surfaceBorder
   },
   stepHighlight: {
     borderBottomWidth: 0,
-    backgroundColor: Tokens.colors.primarySubtle,
+    backgroundColor: palette.primarySubtle,
     borderRadius: Tokens.radii.sm,
     padding: Tokens.spacing.sm,
     marginTop: Tokens.spacing.xs
@@ -228,17 +233,17 @@ const styles = StyleSheet.create({
     flex: 1
   },
   stepTitle: {
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     fontSize: 13,
     fontWeight: '700'
   },
   stepSub: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: 11,
     marginTop: 2
   },
   stepCheck: {
-    color: Tokens.colors.zesaGreen,
+    color: palette.zesaGreen,
     fontWeight: '800',
     fontSize: 14
   },

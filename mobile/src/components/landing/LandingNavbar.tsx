@@ -1,3 +1,7 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
+import { useHotTheme } from '../../context/ThemeContext';
+import { ThemeToggle } from '../ThemeToggle';
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -18,6 +22,8 @@ export function LandingNavbar({
   onNavLinkPress,
   onDownloadApkPress
 }: LandingNavbarProps) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const { isWide } = useResponsive();
   const insets = useSafeAreaInsets();
 
@@ -31,7 +37,7 @@ export function LandingNavbar({
           </View>
           <View style={{ flexShrink: 1 }}>
             <Text style={styles.brandName} numberOfLines={1}>
-              HOT<Text style={{ color: Tokens.colors.textPrimary }}>recharge</Text>
+              HOT<Text style={{ color: palette.textPrimary }}>recharge</Text>
             </Text>
             {isWide && <Text style={styles.brandSubtitle}>Utility & Airtime Engine</Text>}
           </View>
@@ -59,6 +65,7 @@ export function LandingNavbar({
 
         {/* Action Buttons */}
         <View style={styles.actionGroup}>
+          <ThemeToggle />
           <Button variant="outline" size="sm" onPress={onSignInPress}>
             Sign In
           </Button>
@@ -77,18 +84,19 @@ export function LandingNavbar({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   navWrapper: {
-    backgroundColor: '#090D16',
+    backgroundColor: palette.surfaceElevated,
     borderBottomWidth: 1,
-    borderBottomColor: Tokens.colors.surfaceBorder,
+    borderBottomColor: palette.surfaceBorder,
     paddingBottom: 12
   },
   navContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8
+    gap: 8,
+    flexWrap: 'wrap'
   },
   brandGroup: {
     flexDirection: 'row',
@@ -100,7 +108,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: Tokens.radii.sm,
-    backgroundColor: Tokens.colors.primary,
+    backgroundColor: palette.primary,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -110,12 +118,12 @@ const styles = StyleSheet.create({
   brandName: {
     fontSize: 17,
     fontWeight: '900',
-    color: Tokens.colors.primary,
+    color: palette.primary,
     letterSpacing: 0.3
   },
   brandSubtitle: {
     fontSize: Tokens.typography.caption.fontSize,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontWeight: '500'
   },
   navLinks: {
@@ -124,7 +132,7 @@ const styles = StyleSheet.create({
     gap: Tokens.spacing.lg
   },
   linkText: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: Tokens.typography.body.fontSize,
     fontWeight: '600'
   },

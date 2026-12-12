@@ -1,7 +1,9 @@
+import { ThemeToggle } from '../ThemeToggle';
+import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { UserProfile, CurrencyType } from '../../types';
-import { dashboardStyles } from './dashboard.styles';
+import { useDashboardStyles } from './dashboard.styles';
 
 export interface DashboardHeaderProps {
   user: UserProfile | null;
@@ -10,17 +12,20 @@ export interface DashboardHeaderProps {
 }
 
 export function DashboardHeader({ user, currency, onToggleCurrency }: DashboardHeaderProps) {
+  const { colors: palette } = useHotTheme();
+  const dashboardStyles = useDashboardStyles();
   const displayName = user?.name || user?.fullName || 'Brian Lupao';
   const displayPhone = user?.phone || user?.phoneNumber || '0784529134';
 
   return (
     <View style={dashboardStyles.header}>
       <View>
-        <Text style={dashboardStyles.appName}>HOT<Text style={{ color: '#FFF' }}>recharge</Text></Text>
+        <Text style={dashboardStyles.appName}>HOT<Text style={{ color: palette.textPrimary }}>recharge</Text></Text>
         <Text style={dashboardStyles.appSub}>
           {`${displayName} (${displayPhone})`}
         </Text>
       </View>
+      <ThemeToggle />
       <TouchableOpacity
         style={dashboardStyles.currencyToggle}
         onPress={onToggleCurrency}

@@ -1,3 +1,5 @@
+import { useDebitReview } from './useDebitReview';
+import { rechargeProblems } from '../domain/validation/rechargeFormModel';
 import { carrierDetector } from '../domain/services/carrierDetector';
 import { useState, useEffect, useCallback } from 'react';
 import { Alert } from 'react-native';
@@ -9,6 +11,7 @@ import { CarrierInfo } from '../components/airtime/CarrierInputCard';
 export type AirtimeMode = 'universal_100' | 'airtime' | 'bundles' | 'pins';
 
 export function useAirtimeViewModel(initialPhone?: string, initialTab?: string) {
+  const debit = useDebitReview();
   const { currency, toggleCurrency, refreshStockAccounts } = useWallet();
   const [phoneNumber, setPhoneNumber] = useState(initialPhone || '0784529134');
   const [mode, setMode] = useState<AirtimeMode>(
@@ -100,48 +103,61 @@ export function useAirtimeViewModel(initialPhone?: string, initialTab?: string) 
       return;
     }
 
-    setLoading(true);
-    try {
-      const res = await ApiService.recharge({
-        productId,
-        target: phoneNumber,
-        amount: rechargeAmount,
-        currency: isBundle || isPin ? "USD" : currency,
-        productCode,
-        customerSMS: isBundle
-          ? `Bundle ${bundleObj?.name} credited to ${phoneNumber}`
-          : `Airtime ${currency} ${rechargeAmount} credited to ${phoneNumber}`
-      });
-      if (res.status !== 'SUCCESS') {
-        Alert.alert('Confirmation pending', res.message || 'Check the Vault for the latest status.');
-        return;
-      }
-
-      void refreshStockAccounts();
-      setLastReceipt(res);
-
-      if (res.pin) {
-        Alert.alert(
-          'PIN Voucher Dispensed! 🔑',
-          `16-Digit PIN: ${res.pin}\nSerial: ${res.pinSerial}\nReceipt: ${res.receiptNumber}\nSaved to Offline Vault.`
-        );
-      } else {
-        Alert.alert(
-          'Recharge Confirmed! 🎉',
-          `${isBundle ? bundleObj?.name : `${currency} ${rechargeAmount} Pinless Airtime`} sent via Product #${productId} to ${phoneNumber}.\nRef: ${res.reference}`
-        );
-      }
-    } catch (err: any) {
-      Alert.alert(
-        'Transaction Failed ❌',
-        `${err?.message || 'Gateway rejected recharge'}\nRecorded as FAILED in Transaction History for audit.`
-      );
-    } finally {
-      setLoading(false);
+    const problems = rechargeProblems({ target: phoneNumber, amount: String(rechargeAmount), currency: isBundle || isPin ? 'USD' : currency, productId });
+    debit.setProblems(problems);
+    if (problems.target || problems.amount) {
+      Alert.alert('Check the recharge details', problems.target || problems.amount);
+      return;
     }
+    const recipient = await ApiService.verifyCustomer(productId, phoneNumber).catch(() => undefined);
+    debit.open({ recipient: recipient?.isValid ? recipient.customerName : undefined, service: isBundle ? bundleObj?.name || 'Data bundle' : isPin ? 'NetOne voucher PIN' : carrier.name, productId, target: phoneNumber, amount: rechargeAmount, currency: isBundle || isPin ? 'USD' : currency }, () => {
+      void (async () => {
+        setLoading(true);
+        try {
+          const res = await ApiService.recharge({
+            productId,
+            target: phoneNumber,
+            amount: rechargeAmount,
+            currency: isBundle || isPin ? "USD" : currency,
+            productCode,
+            customerSMS: isBundle
+              ? `Bundle ${bundleObj?.name} credited to ${phoneNumber}`
+              : `Airtime ${currency} ${rechargeAmount} credited to ${phoneNumber}`
+          });
+          if (res.status !== 'SUCCESS') {
+            Alert.alert('Confirmation pending', res.message || 'Check the Vault for the latest status.');
+            return;
+          }
+
+          void refreshStockAccounts();
+          setLastReceipt(res);
+
+          if (res.pin) {
+            Alert.alert(
+              'PIN Voucher Dispensed! 🔑',
+              `16-Digit PIN: ${res.pin}\nSerial: ${res.pinSerial}\nReceipt: ${res.receiptNumber}\nSaved to Offline Vault.`
+            );
+          } else {
+            Alert.alert(
+              'Recharge Confirmed! 🎉',
+              `${isBundle ? bundleObj?.name : `${currency} ${rechargeAmount} Pinless Airtime`} sent via Product #${productId} to ${phoneNumber}.\nRef: ${res.reference}`
+            );
+          }
+        } catch (err: any) {
+          Alert.alert(
+            'Transaction Failed ❌',
+            `${err?.message || 'Gateway rejected recharge'}\nRecorded as FAILED in Transaction History for audit.`
+          );
+        } finally {
+          setLoading(false);
+        }
+      })();
+    });
+
   };
 
   return {
+    debit,
     currency,
     toggleCurrency,
     phoneNumber,

@@ -2,9 +2,10 @@ import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { Card, Input, Badge } from '../ui';
 import { CurrencyType } from '../../types';
-import { airtimeStyles } from './airtime.styles';
+import { useAirtimeStyles } from './airtime.styles';
 
 export interface AirtimeAmountCardProps {
+  error?: string;
   amount: string;
   onAmountChange: (val: string) => void;
   currency: CurrencyType;
@@ -12,11 +13,13 @@ export interface AirtimeAmountCardProps {
 }
 
 export function AirtimeAmountCard({
+  error,
   amount,
   onAmountChange,
   currency,
   onToggleCurrency
 }: AirtimeAmountCardProps) {
+  const airtimeStyles = useAirtimeStyles();
   const quickPills = currency === 'USD' ? ['1', '2', '5', '10', '20'] : ['20', '50', '100', '250', '500'];
 
   return (
@@ -35,6 +38,7 @@ export function AirtimeAmountCard({
           label="Custom Amount"
           placeholder="Enter Amount"
           value={amount}
+          error={error}
           onChangeText={onAmountChange}
           keyboardType="decimal-pad"
         />

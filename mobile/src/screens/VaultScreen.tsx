@@ -1,3 +1,7 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../theme/sunlightVendorTheme';
+import { useHotTheme } from '../context/ThemeContext';
+import { HelperBanner } from '../components/ui/HelperBanner';
 import React from 'react';
 import { View, Text, StyleSheet, FlatList, Platform } from 'react-native';
 import { Container, Card, Input, Tabs, PageHeader } from '../components/ui';
@@ -7,6 +11,8 @@ import { VaultTokenCard } from '../components/vault/VaultTokenCard';
 import { useVaultViewModel } from '../viewmodels/useVaultViewModel';
 
 export default function VaultScreen() {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const vm = useVaultViewModel();
   const { bottom } = useSafeAreaInsets();
 
@@ -24,10 +30,10 @@ export default function VaultScreen() {
       refreshing={vm.refreshing}
       onRefresh={vm.onRefresh}
       ListHeaderComponent={
-        <Container maxWidth={920} style={{ paddingTop: Tokens.spacing.lg }}>
+        <Container maxWidth={920} paintBackground style={{ paddingTop: Tokens.spacing.lg }}>
         <PageHeader
           title="Transactions, Tokens & PINs Vault"
-          subtitle="Audit last transactions (Success & Failure) via /query/transaction/{AgentReference} and access stored 20-digit ZESA tokens and 16-digit PIN vouchers offline."
+          subtitle="Find past purchases, electricity tokens and airtime PINs."
           badges={[
             { label: 'TOKENS & PINS ARCHIVE', variant: 'warning' },
             { label: 'SUCCESS & FAILURE AUDIT', variant: 'success' }
@@ -55,6 +61,7 @@ export default function VaultScreen() {
           />
         </View>
 
+        <HelperBanner>Tokens and PINs stay available offline. Use Check Status on a pending or failed transaction to refresh its result.</HelperBanner>
         <View style={styles.countRow}>
           <Text style={styles.countText}>
             Showing {vm.filtered.length} {vm.filtered.length === 1 ? 'transaction' : 'transactions'}
@@ -91,13 +98,13 @@ export default function VaultScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   countRow: {
     marginBottom: Tokens.spacing.sm
   },
   countText: {
     fontSize: 12,
-    color: Tokens.colors.textMuted,
+    color: palette.textMuted,
     fontWeight: '600'
   },
   emptyCard: {
@@ -112,12 +119,12 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     textAlign: 'center'
   },
   emptySub: {
     fontSize: 13,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     textAlign: 'center',
     marginTop: 4
   }

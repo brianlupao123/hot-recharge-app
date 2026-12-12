@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
+import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, StyleSheet, ViewStyle } from 'react-native';
 import { Tokens } from '../../theme/tokens';
@@ -23,6 +26,8 @@ export function KpiCard({
   borderColor,
   style
 }: KpiCardProps) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   return (
     <Card style={[styles.card, borderColor ? { borderColor } : null, style]}>
       <Card.Content>
@@ -37,7 +42,7 @@ export function KpiCard({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   card: {
     flex: 1,
     minWidth: 240
@@ -50,17 +55,17 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: Tokens.typography?.labelSmall?.fontSize || 11,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontWeight: '600'
   },
   value: {
     fontSize: 26,
     fontWeight: '900',
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     marginVertical: 4
   },
   subtitle: {
     fontSize: Tokens.typography?.bodySmall?.fontSize || 12,
-    color: Tokens.colors.textMuted
+    color: palette.textMuted
   }
 });

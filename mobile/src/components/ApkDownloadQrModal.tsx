@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../theme/sunlightVendorTheme';
+import { useHotTheme } from '../context/ThemeContext';
 import React from 'react';
 import {
   Modal,
@@ -24,6 +27,8 @@ export interface ApkDownloadQrModalProps {
 }
 
 export function ApkDownloadQrModal({ visible, onClose }: ApkDownloadQrModalProps) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const handleOpenDownload = () => {
     Linking.openURL(CURRENT_EAS_BUILD_URL);
   };
@@ -78,7 +83,7 @@ export function ApkDownloadQrModal({ visible, onClose }: ApkDownloadQrModalProps
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(5, 8, 15, 0.84)',
@@ -117,13 +122,13 @@ const styles = StyleSheet.create({
     fontWeight: '800'
   },
   title: {
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     fontSize: 19,
     fontWeight: '900',
     textAlign: 'center'
   },
   subtitle: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: 12,
     lineHeight: 18,
     textAlign: 'center',
@@ -145,7 +150,7 @@ const styles = StyleSheet.create({
     height: 186
   },
   urlCaption: {
-    color: Tokens.colors.hotGold,
+    color: palette.hotGold,
     fontSize: 11,
     fontFamily: 'monospace',
     marginBottom: 16,

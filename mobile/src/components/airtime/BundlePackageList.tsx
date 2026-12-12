@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, FlatList, Platform } from 'react-native';
 import { Card, Badge, Container } from '../ui';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { airtimeStyles } from './airtime.styles';
+import { useAirtimeStyles } from './airtime.styles';
 
 export interface BundleItem {
   code: string;
@@ -26,6 +26,7 @@ export function BundlePackageList({
   selectedBundle,
   onSelectBundle
 }: BundlePackageListProps) {
+  const airtimeStyles = useAirtimeStyles();
   const { bottom } = useSafeAreaInsets();
   return (
     <FlatList

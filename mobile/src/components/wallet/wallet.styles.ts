@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
+import { useHotTheme } from '../../context/ThemeContext';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
 import { StyleSheet } from 'react-native';
 import { Tokens } from '../../theme/tokens';
 
-export const walletStyles = StyleSheet.create({
+const createWalletStyles = (palette: HotPalette) => StyleSheet.create({
   walletsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -20,26 +23,26 @@ export const walletStyles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 16,
     borderRadius: Tokens.radii.full,
-    backgroundColor: Tokens.colors.surfaceElevated,
+    backgroundColor: palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: Tokens.colors.border
+    borderColor: palette.border
   },
   curBtnActive: {
-    borderColor: Tokens.colors.hotGold,
+    borderColor: palette.hotGold,
     backgroundColor: 'rgba(245, 166, 35, 0.15)'
   },
   curBtnText: {
     fontSize: 12,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontWeight: '700'
   },
   curBtnTextActive: {
-    color: Tokens.colors.hotGold
+    color: palette.hotGold
   },
   methodLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     marginBottom: 8,
     marginTop: 4
   },
@@ -53,21 +56,21 @@ export const walletStyles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 14,
     borderRadius: Tokens.radii.sm,
-    backgroundColor: Tokens.colors.surfaceElevated,
+    backgroundColor: palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: Tokens.colors.border
+    borderColor: palette.border
   },
   methodChipActive: {
-    borderColor: Tokens.colors.hotGold,
+    borderColor: palette.hotGold,
     backgroundColor: 'rgba(245, 166, 35, 0.15)'
   },
   methodText: {
     fontSize: 12,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontWeight: '600'
   },
   methodTextActive: {
-    color: Tokens.colors.hotGold,
+    color: palette.hotGold,
     fontWeight: '700'
   },
   depositBtn: {
@@ -81,3 +84,8 @@ export const walletStyles = StyleSheet.create({
     borderColor: 'rgba(239, 68, 68, 0.4)'
   }
 });
+
+export function useWalletStyles() {
+  const { colors } = useHotTheme();
+  return useMemo(() => createWalletStyles(colors), [colors]);
+}

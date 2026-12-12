@@ -1,3 +1,4 @@
+import { useHotTheme } from '../context/ThemeContext';
 import React from 'react';
 import { View } from 'react-native';
 import { Container, PageHeader, KpiCard, KeyboardSafeScroll } from '../components/ui';
@@ -8,6 +9,7 @@ import { CategoryBreakdownCard } from '../components/analytics/CategoryBreakdown
 import { FiscalInvoiceCard } from '../components/analytics/FiscalInvoiceCard';
 
 export default function AnalyticsScreen() {
+  const { colors: palette } = useHotTheme();
   const vm = useAnalyticsViewModel();
 
   return (
@@ -24,20 +26,21 @@ export default function AnalyticsScreen() {
 
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Tokens.spacing.md, marginBottom: Tokens.spacing.lg }}>
           <KpiCard
-            label="Total Utilities Spent (USD)"
-            value={`$${vm.analytics?.totalSpentUsd?.toFixed(2) || '75.00'}`}
-            subtitle="Current Billing Cycle"
+            label="Settled spending (USD)"
+            value={vm.analytics ? 'USD ' + vm.analytics.totalSpentUsd.toFixed(2) : '—'}
+            subtitle="Vault and gateway records"
           />
+          <KpiCard label="Settled spending (ZiG)" value={vm.analytics ? vm.analytics.totalSpentZig.toFixed(2) + " ZiG" : "—"} />
           <KpiCard
             label="Lifeline Subsidies Saved"
-            value={`+$${vm.analytics?.monthlySavingsLifeline?.toFixed(2) || '18.50'}`}
+            value={vm.analytics ? 'USD ' + vm.analytics.monthlySavingsLifeline.toFixed(2) : '—'}
             subtitle="Tier 1 Subsidized Tariff Efficiency"
-            valueColor={Tokens.colors.zesaGreen}
+            valueColor={palette.zesaGreen}
             borderColor="rgba(16, 185, 129, 0.4)"
           />
         </View>
 
-        <CategoryBreakdownCard zesaTotalUsd={vm.analytics?.zesaTotalUsd || 70.0} />
+        <CategoryBreakdownCard analytics={vm.analytics} />
 
         <FiscalInvoiceCard
           tokens={vm.tokens}

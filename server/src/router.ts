@@ -4,6 +4,7 @@ import { piiAuditLogger } from './middleware/piiAuditLogger';
 import { accountRoutes } from './modules/accounts/routes';
 import { adminRoutes, healthRoutes } from './modules/admin/routes';
 import { publicAuthRoutes, privateAuthRoutes } from './modules/auth/routes';
+import { assistantRoutes } from './modules/assistant/routes';
 import { catalogRoutes } from './modules/catalog/routes';
 import { customerRoutes } from './modules/customers/routes';
 import { fiscalRoutes } from './modules/fiscal/routes';
@@ -22,6 +23,6 @@ export function apiRouter(services: AppServices) {
   router.use(authenticate(services.database, services.sessionSecret));
   router.use('/auth', privateAuthRoutes());
   router.use('/v3', accountRoutes(services), catalogRoutes(services), customerRoutes(services),
-    rechargeRoutes(services), fiscalRoutes(services), adminRoutes(services));
+    rechargeRoutes(services), fiscalRoutes(services), adminRoutes(services), assistantRoutes(services));
   return router;
 }

@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
+import { useHotTheme } from '../../context/ThemeContext';
 import React, { ReactNode } from 'react';
 import { View, Text, StyleSheet, TextStyle, ViewStyle } from 'react-native';
 import { Tokens } from '../../theme/tokens';
@@ -19,6 +22,8 @@ export function DataRow({
   highlight,
   style
 }: DataRowProps) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   return (
     <View style={[styles.row, highlight ? styles.highlightRow : null, style]}>
       <Text style={[styles.label, highlight ? styles.highlightLabel : null]}>{label}</Text>
@@ -40,7 +45,7 @@ export function DataRow({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   row: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -52,14 +57,14 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 13,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontWeight: '500',
     flexShrink: 0,
     maxWidth: '46%'
   },
   value: {
     fontSize: 13,
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     fontWeight: '700',
     flex: 1,
     textAlign: 'right'
@@ -81,6 +86,6 @@ const styles = StyleSheet.create({
   highlightValue: {
     fontSize: 17,
     fontWeight: '900',
-    color: Tokens.colors.hotGold
+    color: palette.hotGold
   }
 });

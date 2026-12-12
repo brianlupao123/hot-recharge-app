@@ -1,3 +1,4 @@
+import { PreDebitConfirmModal } from '../components/PreDebitConfirmModal';
 import React from 'react';
 import { Container, Button, PageHeader, KeyboardSafeScroll } from '../components/ui';
 import { Tokens } from '../theme/tokens';
@@ -27,6 +28,7 @@ export default function ZesaScreen({ route }: any) {
 
         <MeterVerificationCard
           meterNumber={vm.meterNumber}
+          error={vm.debit.problems.target}
           onMeterChange={vm.setMeterNumber}
           validating={vm.validating}
           customerInfo={vm.customerInfo}
@@ -35,6 +37,7 @@ export default function ZesaScreen({ route }: any) {
 
         <TariffOptimizerCard
           amount={vm.amount}
+          error={vm.debit.problems.amount}
           onAmountChange={vm.setAmount}
           currency={vm.currency}
           onToggleCurrency={vm.toggleCurrency}
@@ -74,6 +77,7 @@ export default function ZesaScreen({ route }: any) {
           onCopyToken={vm.copyToken}
           onShareToken={vm.shareToken}
         />
+        <PreDebitConfirmModal review={vm.debit.review} onCancel={vm.debit.cancel} onConfirm={vm.debit.confirm} />
       </Container>
     </KeyboardSafeScroll>
   );

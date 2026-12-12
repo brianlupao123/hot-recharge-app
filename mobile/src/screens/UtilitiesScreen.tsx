@@ -1,3 +1,5 @@
+import { useHotTheme } from '../context/ThemeContext';
+import { PreDebitConfirmModal } from '../components/PreDebitConfirmModal';
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { Container, Card, Input, Button, Tabs, Badge, PageHeader, KeyboardSafeScroll } from '../components/ui';
@@ -5,6 +7,7 @@ import { Tokens } from '../theme/tokens';
 import { useUtilitiesViewModel } from '../viewmodels/useUtilitiesViewModel';
 
 export default function UtilitiesScreen({ route }: any) {
+  const { colors: palette } = useHotTheme();
   const vm = useUtilitiesViewModel(route?.params?.provider);
 
   return (
@@ -33,7 +36,7 @@ export default function UtilitiesScreen({ route }: any) {
         <Card style={{ marginBottom: Tokens.spacing.md }}>
           <Card.Header>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text style={{ color: Tokens.colors.textPrimary, fontSize: 16, fontWeight: '800' }}>
+              <Text style={{ color: palette.textPrimary, fontSize: 16, fontWeight: '800' }}>
                 {vm.provider === 'TELONE' ? 'TelOne Account / Landline' : 'Nyaradzo Policy Number'}
               </Text>
               {vm.provider === 'TELONE' ? (
@@ -41,7 +44,7 @@ export default function UtilitiesScreen({ route }: any) {
                   onPress={vm.toggleCurrency}
                   style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, backgroundColor: '#1E2430' }}
                 >
-                  <Text style={{ color: Tokens.colors.hotGold, fontSize: 11, fontWeight: '800' }}>
+                  <Text style={{ color: palette.hotGold, fontSize: 11, fontWeight: '800' }}>
                     {vm.currency} Mode (Tap to Switch)
                   </Text>
                 </TouchableOpacity>
@@ -55,8 +58,12 @@ export default function UtilitiesScreen({ route }: any) {
               label={vm.provider === 'TELONE' ? 'Landline or Account Number' : 'Nyaradzo Policy Reference'}
               placeholder={vm.provider === 'TELONE' ? 'e.g. 0242700123' : 'e.g. NYR-884920'}
               value={vm.accountNumber}
+              error={vm.debit.problems.target}
               onChangeText={vm.setAccountNumber}
+              required
+              helperText="Use the account or policy number shown on your provider statement."
             />
+            <Button variant="ghost" onPress={() => vm.setAccountNumber(vm.provider === 'TELONE' ? '0242700123' : 'NYR-884920')}>Use sample account</Button>
 
             <View style={{ marginTop: Tokens.spacing.sm }}>
               <Button variant="outline" size="sm" loading={vm.verifying} onPress={vm.verifyAccount}>
@@ -75,10 +82,10 @@ export default function UtilitiesScreen({ route }: any) {
                   borderColor: 'rgba(16, 185, 129, 0.3)'
                 }}
               >
-                <Text style={{ color: Tokens.colors.zesaGreen, fontWeight: '800', fontSize: 13 }}>
+                <Text style={{ color: palette.zesaGreen, fontWeight: '800', fontSize: 13 }}>
                   ✓ {vm.customerInfo.customerName}
                 </Text>
-                <Text style={{ color: Tokens.colors.textSecondary, fontSize: 12, marginTop: 2 }}>
+                <Text style={{ color: palette.textSecondary, fontSize: 12, marginTop: 2 }}>
                   {vm.customerInfo.address || 'Verified via HOT Recharge V3 API'}
                   {vm.customerInfo.balance !== undefined
                     ? ` • Current Balance: ${vm.customerInfo.currency || vm.currency} ${vm.customerInfo.balance.toFixed(2)}`
@@ -92,7 +99,7 @@ export default function UtilitiesScreen({ route }: any) {
         {vm.provider === 'TELONE' && vm.telonePackages.length > 0 && (
           <Card style={{ marginBottom: Tokens.spacing.md }}>
             <Card.Header>
-              <Text style={{ color: Tokens.colors.textPrimary, fontSize: 15, fontWeight: '800' }}>
+              <Text style={{ color: palette.textPrimary, fontSize: 15, fontWeight: '800' }}>
                 Dynamic TelOne Packages (/query/stock/{vm.currency === 'USD' ? '40' : '31'})
               </Text>
             </Card.Header>
@@ -112,19 +119,19 @@ export default function UtilitiesScreen({ route }: any) {
                       marginBottom: 8,
                       backgroundColor: active ? 'rgba(229, 25, 55, 0.14)' : '#0D1016',
                       borderWidth: 1,
-                      borderColor: active ? Tokens.colors.hotRed : 'rgba(255,255,255,0.08)',
+                      borderColor: active ? palette.hotRed : 'rgba(255,255,255,0.08)',
                       flexDirection: 'row',
                       justifyContent: 'space-between',
                       alignItems: 'center'
                     }}
                   >
                     <View style={{ flex: 1, paddingRight: 10 }}>
-                      <Text style={{ color: Tokens.colors.textPrimary, fontWeight: '700', fontSize: 13 }}>
+                      <Text style={{ color: palette.textPrimary, fontWeight: '700', fontSize: 13 }}>
                         {pkg.name}
                       </Text>
-                      <Text style={{ color: Tokens.colors.textMuted, fontSize: 11 }}>{pkg.description}</Text>
+                      <Text style={{ color: palette.textMuted, fontSize: 11 }}>{pkg.description}</Text>
                     </View>
-                    <Text style={{ color: Tokens.colors.hotGold, fontWeight: '900', fontSize: 14 }}>
+                    <Text style={{ color: palette.hotGold, fontWeight: '900', fontSize: 14 }}>
                       {pkg.currency === 'USD' ? `$${pkg.amount}` : `${pkg.amount} ZiG`}
                     </Text>
                   </TouchableOpacity>
@@ -136,20 +143,22 @@ export default function UtilitiesScreen({ route }: any) {
 
         <Card style={{ marginBottom: Tokens.spacing.lg }}>
           <Card.Header>
-            <Text style={{ color: Tokens.colors.textPrimary, fontSize: 15, fontWeight: '800' }}>
+            <Text style={{ color: palette.textPrimary, fontSize: 15, fontWeight: '800' }}>
               Payment & Notification Options
             </Text>
           </Card.Header>
           <Card.Content>
             <Input
-              label={`Amount (${vm.provider === 'NYARADZO' ? 'ZiG' : vm.currency})`}
+              label={`Amount (${vm.currency})`}
               keyboardType="numeric"
               value={vm.amount}
+              error={vm.debit.problems.amount}
               onChangeText={vm.setAmount}
             />
             <View style={{ height: 10 }} />
             <Input
-              label="NotifyNumber (Required Option SMS)"
+              label="SMS Receipt Phone Number"
+              helperText="The customer receives their payment receipt at this number."
               keyboardType="phone-pad"
               value={vm.notifyNumber}
               onChangeText={vm.setNotifyNumber}
@@ -169,6 +178,7 @@ export default function UtilitiesScreen({ route }: any) {
         </Button>
 
         <View style={{ height: 24 }} />
+        <PreDebitConfirmModal review={vm.debit.review} onCancel={vm.debit.cancel} onConfirm={vm.debit.confirm} />
       </Container>
     </KeyboardSafeScroll>
   );

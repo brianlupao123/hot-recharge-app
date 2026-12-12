@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../theme/sunlightVendorTheme';
+import { useHotTheme } from '../context/ThemeContext';
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Dialog, Portal, Button } from 'react-native-paper';
@@ -10,6 +13,8 @@ interface Props {
 }
 
 export default function CameraMeterScannerModal({ visible, onDismiss, onMeterScanned }: Props) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const [scanning, setScanning] = useState(false);
 
   useEffect(() => {
@@ -77,7 +82,7 @@ export default function CameraMeterScannerModal({ visible, onDismiss, onMeterSca
           </TouchableOpacity>
         </Dialog.Content>
         <Dialog.Actions>
-          <Button onPress={onDismiss} textColor={Colors.hotRed}>
+          <Button onPress={onDismiss} textColor={palette.hotRed}>
             Cancel
           </Button>
         </Dialog.Actions>
@@ -86,20 +91,20 @@ export default function CameraMeterScannerModal({ visible, onDismiss, onMeterSca
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   dialog: {
-    backgroundColor: Colors.surface,
+    backgroundColor: palette.surface,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: Colors.hotGold
+    borderColor: palette.hotGold
   },
   title: {
-    color: Colors.hotGold,
+    color: palette.hotGold,
     fontWeight: '800',
     fontSize: 18
   },
   sub: {
-    color: Colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: 12,
     marginBottom: 12
   },
@@ -108,7 +113,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#000000',
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: palette.border,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 14,
@@ -128,10 +133,10 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 2,
-    backgroundColor: Colors.alertRed
+    backgroundColor: palette.alertRed
   },
   reticleText: {
-    color: Colors.hotGold,
+    color: palette.hotGold,
     fontSize: 11,
     fontWeight: '700'
   },
@@ -139,7 +144,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     width: 14,
     height: 14,
-    borderColor: Colors.hotGold
+    borderColor: palette.hotGold
   },
   tl: { top: -2, left: -2, borderTopWidth: 2, borderLeftWidth: 2 },
   tr: { top: -2, right: -2, borderTopWidth: 2, borderRightWidth: 2 },
@@ -148,7 +153,7 @@ const styles = StyleSheet.create({
   presetTitle: {
     fontSize: 12,
     fontWeight: '700',
-    color: Colors.textPrimary,
+    color: palette.textPrimary,
     marginBottom: 8
   },
   presetItem: {
@@ -157,19 +162,19 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 10,
     borderRadius: 8,
-    backgroundColor: Colors.surfaceElevated,
+    backgroundColor: palette.surfaceElevated,
     marginBottom: 6,
     borderWidth: 1,
-    borderColor: Colors.border
+    borderColor: palette.border
   },
   presetName: {
     fontSize: 12,
-    color: Colors.textPrimary
+    color: palette.textPrimary
   },
   presetCode: {
     fontSize: 12,
     fontWeight: '800',
-    color: Colors.hotGold,
+    color: palette.hotGold,
     fontFamily: 'monospace'
   }
 });

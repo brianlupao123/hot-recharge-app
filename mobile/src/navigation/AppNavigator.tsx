@@ -1,3 +1,4 @@
+import { useHotTheme } from '../context/ThemeContext';
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -31,6 +32,7 @@ function TabIconBadge({ symbol, focused }: { symbol: string; focused: boolean })
 }
 
 function BottomTabs() {
+  const { colors: palette } = useHotTheme();
   const { logout } = useAuth();
   const insets = useSafeAreaInsets();
   const bottomInset = Math.max(insets.bottom, 10);
@@ -39,11 +41,11 @@ function BottomTabs() {
     <Tab.Navigator
       screenOptions={{
         headerStyle: {
-          backgroundColor: Colors.background
+          backgroundColor: palette.background
         },
         headerTitleStyle: {
           fontWeight: '900',
-          color: Colors.hotRed,
+          color: palette.hotRed,
           fontSize: 17
         },
         headerRight: () => (
@@ -57,7 +59,7 @@ function BottomTabs() {
           </TouchableOpacity>
         ),
         tabBarStyle: {
-          backgroundColor: '#0A0E17',
+          backgroundColor: palette.surfaceElevated,
           borderTopColor: 'rgba(255, 255, 255, 0.12)',
           borderTopWidth: 1,
           height: 62 + bottomInset,
@@ -69,8 +71,8 @@ function BottomTabs() {
           fontWeight: '700',
           marginTop: 2
         },
-        tabBarActiveTintColor: Colors.hotRed,
-        tabBarInactiveTintColor: Colors.textMuted
+        tabBarActiveTintColor: palette.hotRed,
+        tabBarInactiveTintColor: palette.textMuted
       }}
     >
       <Tab.Screen
@@ -123,6 +125,7 @@ function BottomTabs() {
 }
 
 export default function AppNavigator() {
+  const { colors: palette } = useHotTheme();
   const { user, isLoading, sessionReset } = useAuth();
   if (isLoading) return null;
   return (
@@ -131,12 +134,12 @@ export default function AppNavigator() {
       initialRouteName={user ? "MainTabs" : "Landing"}
       screenOptions={{
         headerStyle: {
-          backgroundColor: Colors.background
+          backgroundColor: palette.background
         },
-        headerTintColor: Colors.hotRed,
+        headerTintColor: palette.hotRed,
         headerTitleStyle: {
           fontWeight: '800',
-          color: Colors.textPrimary
+          color: palette.textPrimary
         }
       }}
     >

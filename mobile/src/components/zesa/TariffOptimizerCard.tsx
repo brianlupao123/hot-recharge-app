@@ -2,9 +2,10 @@ import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { Card, Input, Badge } from '../ui';
 import { CurrencyType } from '../../types';
-import { zesaStyles } from './zesa.styles';
+import { useZesaStyles } from './zesa.styles';
 
 export interface TariffOptimizerCardProps {
+  error?: string;
   amount: string;
   onAmountChange: (val: string) => void;
   currency: CurrencyType;
@@ -13,12 +14,14 @@ export interface TariffOptimizerCardProps {
 }
 
 export function TariffOptimizerCard({
+  error,
   amount,
   onAmountChange,
   currency,
   onToggleCurrency,
   estKwh
 }: TariffOptimizerCardProps) {
+  const zesaStyles = useZesaStyles();
   const quickOptions = currency === 'USD' ? ['5', '10', '20', '50'] : ['100', '250', '500', '1000'];
 
   return (
@@ -37,6 +40,7 @@ export function TariffOptimizerCard({
           label={`Amount in ${currency}`}
           placeholder="e.g. 20"
           value={amount}
+          error={error}
           onChangeText={onAmountChange}
           keyboardType="decimal-pad"
         />

@@ -1,122 +1,34 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Container, Card } from '../ui';
-import { Tokens } from '../../theme/tokens';
+import { Text, View } from 'react-native';
+import { Container, Card, Button } from '../ui';
+import { useHotTheme } from '../../context/ThemeContext';
 import { useResponsive } from '../../hooks/useResponsive';
 
-interface LandingServiceGridProps {
-  onServiceSelect: () => void;
-}
+const services = [
+  { icon: '⚡', title: 'ZETDC electricity', description: 'Verify a meter, estimate units and buy a prepaid token.' },
+  { icon: '📱', title: 'Airtime and bundles', description: 'Recharge Econet, NetOne or Telecel with Universal Product #100 or a carrier package.' },
+  { icon: '☎', title: 'TelOne', description: 'Pay for landline, broadband or LTE service.' },
+  { icon: '🛡', title: 'Nyaradzo', description: 'Verify a policy and pay in USD or ZiG.' },
+  { icon: '💳', title: 'Four StockAccounts', description: 'View separate USD and ZiG accounts for telecom and utility purchases.' },
+  { icon: '🔒', title: 'Offline Vault', description: 'Find saved electricity tokens, airtime PINs and receipts without data.' }
+];
 
-export function LandingServiceGrid({ onServiceSelect }: LandingServiceGridProps) {
+export function LandingServiceGrid({ onServiceSelect }: { onServiceSelect: () => void }) {
   const { isWide } = useResponsive();
-
+  const { colors } = useHotTheme();
   return (
-    <View style={styles.sectionWrapper}>
-      <Container>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.preTitle}>UTILITY SERVICES</Text>
-          <Text style={styles.title}>Engineered for Zimbabwean Infrastructure</Text>
-        </View>
-
-        <View style={[styles.grid, isWide ? styles.gridRow : styles.gridCol]}>
-          {/* Tile 1: Electricity */}
-          <Card style={styles.serviceTile}>
-            <View style={[styles.iconWrapper, { backgroundColor: Tokens.colors.zesaAmberSubtle }]}>
-              <Text style={styles.icon}>⚡</Text>
-            </View>
-            <Card.Title>ZETDC Prepaid Electricity</Card.Title>
-            <Card.Description>
-              Direct 20-digit token dispensing with real-time meter verification and stepped Lifeline tariff calculations.
-            </Card.Description>
-            <TouchableOpacity style={styles.actionBtn} onPress={onServiceSelect}>
-              <Text style={[styles.actionText, { color: Tokens.colors.zesaAmber }]}>Buy Electricity →</Text>
-            </TouchableOpacity>
+    <Container style={{ paddingVertical: 36 }}>
+      <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: 24, fontWeight: '800', marginBottom: 16 }}>Services</Text>
+      <View style={{ flexDirection: isWide ? 'row' : 'column', flexWrap: isWide ? 'wrap' : 'nowrap', gap: 12 }}>
+        {services.map(service => (
+          <Card key={service.title} style={{ width: isWide ? '31%' : '100%', padding: 16 }}>
+            <Text style={{ fontSize: 21, marginBottom: 8 }}>{service.icon}</Text>
+            <Card.Title>{service.title}</Card.Title>
+            <Card.Description>{service.description}</Card.Description>
+            <Button variant="ghost" accessibilityLabel={'Open ' + service.title} onPress={onServiceSelect}>Open service</Button>
           </Card>
-
-          {/* Tile 2: Airtime */}
-          <Card style={styles.serviceTile}>
-            <View style={[styles.iconWrapper, { backgroundColor: Tokens.colors.primarySubtle }]}>
-              <Text style={styles.icon}>📱</Text>
-            </View>
-            <Card.Title>Multi-Carrier Telecoms</Card.Title>
-            <Card.Description>
-              Instant PIN-less airtime and data bundles for Econet, NetOne, and Telecel with auto-prefix carrier detection.
-            </Card.Description>
-            <TouchableOpacity style={styles.actionBtn} onPress={onServiceSelect}>
-              <Text style={[styles.actionText, { color: Tokens.colors.primary }]}>Recharge Airtime →</Text>
-            </TouchableOpacity>
-          </Card>
-
-          {/* Tile 3: Vault */}
-          <Card style={styles.serviceTile}>
-            <View style={[styles.iconWrapper, { backgroundColor: Tokens.colors.zesaGreenSubtle }]}>
-              <Text style={styles.icon}>🔒</Text>
-            </View>
-            <Card.Title>Encrypted Offline Vault</Card.Title>
-            <Card.Description>
-              Never lose your token during a blackout. All purchased tokens are encrypted locally and viewable with zero data.
-            </Card.Description>
-            <TouchableOpacity style={styles.actionBtn} onPress={onServiceSelect}>
-              <Text style={[styles.actionText, { color: Tokens.colors.zesaGreen }]}>Open Offline Vault →</Text>
-            </TouchableOpacity>
-          </Card>
-        </View>
-      </Container>
-    </View>
+        ))}
+      </View>
+    </Container>
   );
 }
-
-const styles = StyleSheet.create({
-  sectionWrapper: {
-    paddingVertical: Tokens.spacing.xxl
-  },
-  sectionHeader: {
-    marginBottom: Tokens.spacing.xl
-  },
-  preTitle: {
-    color: Tokens.colors.primary,
-    fontSize: Tokens.typography.caption.fontSize,
-    fontWeight: '800',
-    letterSpacing: 1.5,
-    marginBottom: Tokens.spacing.xs
-  },
-  title: {
-    fontSize: Tokens.typography.h2.fontSize,
-    fontWeight: Tokens.typography.h2.fontWeight,
-    color: Tokens.colors.textPrimary
-  },
-  grid: {
-    gap: Tokens.spacing.md
-  },
-  gridRow: {
-    flexDirection: 'row'
-  },
-  gridCol: {
-    flexDirection: 'column'
-  },
-  serviceTile: {
-    flex: 1,
-    padding: Tokens.spacing.lg,
-    justifyContent: 'space-between'
-  },
-  iconWrapper: {
-    width: 44,
-    height: 44,
-    borderRadius: Tokens.radii.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Tokens.spacing.md
-  },
-  icon: {
-    fontSize: 22
-  },
-  actionBtn: {
-    marginTop: Tokens.spacing.md,
-    alignSelf: 'flex-start'
-  },
-  actionText: {
-    fontSize: Tokens.typography.body.fontSize,
-    fontWeight: '700'
-  }
-});

@@ -1,9 +1,10 @@
+import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text } from 'react-native';
 import { Card, Button } from '../ui';
 import { UserProfile, CurrencyType, StockAccountBalance } from '../../types';
 import { Tokens } from '../../theme/tokens';
-import { dashboardStyles } from './dashboard.styles';
+import { useDashboardStyles } from './dashboard.styles';
 
 export interface WalletBalanceBannerProps {
   user: UserProfile | null;
@@ -22,6 +23,8 @@ export function WalletBalanceBanner({
   stockAccounts,
   onDepositPress
 }: WalletBalanceBannerProps) {
+  const { colors: palette } = useHotTheme();
+  const dashboardStyles = useDashboardStyles();
   return (
     <Card style={dashboardStyles.balanceCard}>
       <Card.Content>
@@ -51,10 +54,10 @@ export function WalletBalanceBanner({
                   borderColor: acc.isUtility ? 'rgba(59, 130, 246, 0.35)' : 'rgba(255, 255, 255, 0.08)'
                 }}
               >
-                <Text style={{ fontSize: 10, color: Tokens.colors.textMuted }}>
+                <Text style={{ fontSize: 10, color: palette.textMuted }}>
                   {acc.name}
                 </Text>
-                <Text style={{ fontSize: 11, fontWeight: '800', color: acc.currency === 'USD' ? Tokens.colors.hotGold : Tokens.colors.zesaGreen }}>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: acc.currency === 'USD' ? palette.hotGold : palette.zesaGreen }}>
                   {acc.currency === 'USD' ? `$${acc.balance.toFixed(2)}` : `${acc.balance.toFixed(0)} ZiG`}
                 </Text>
               </View>

@@ -1,9 +1,10 @@
+import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { Card, Button, Badge, DataRow } from '../ui';
 import { StoredToken } from '../../services/api';
 import { Tokens } from '../../theme/tokens';
-import { analyticsStyles } from './analytics.styles';
+import { useAnalyticsStyles } from './analytics.styles';
 
 export interface FiscalInvoiceCardProps {
   tokens: StoredToken[];
@@ -18,6 +19,8 @@ export function FiscalInvoiceCard({
   onSelectToken,
   onShareInvoice
 }: FiscalInvoiceCardProps) {
+  const { colors: palette } = useHotTheme();
+  const analyticsStyles = useAnalyticsStyles();
   return (
     <View>
       <View style={analyticsStyles.invoiceHeaderRow}>
@@ -61,7 +64,7 @@ export function FiscalInvoiceCard({
               <DataRow
                 label="Generated Keypad Token:"
                 value={selectedToken.token}
-                valueColor={Tokens.colors.hotGold}
+                valueColor={palette.hotGold}
                 isMonospace
               />
             )}
@@ -90,7 +93,7 @@ export function FiscalInvoiceCard({
       ) : (
         <Card style={analyticsStyles.taxInvoiceCard}>
           <Card.Content>
-            <Text style={{ color: Tokens.colors.textSecondary, textAlign: 'center', padding: 20 }}>
+            <Text style={{ color: palette.textSecondary, textAlign: 'center', padding: 20 }}>
               No transaction records available to generate tax invoice. Complete a ZESA or Airtime purchase to view.
             </Text>
           </Card.Content>

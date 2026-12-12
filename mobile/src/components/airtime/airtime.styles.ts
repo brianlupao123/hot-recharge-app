@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
+import { useHotTheme } from '../../context/ThemeContext';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
 import { StyleSheet } from 'react-native';
 import { Tokens } from '../../theme/tokens';
 
-export const airtimeStyles = StyleSheet.create({
+const createAirtimeStyles = (palette: HotPalette) => StyleSheet.create({
   tabsBox: {
     marginBottom: Tokens.spacing.lg
   },
@@ -39,21 +42,21 @@ export const airtimeStyles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 16,
     borderRadius: Tokens.radii.full,
-    backgroundColor: Tokens.colors.surfaceElevated,
+    backgroundColor: palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: Tokens.colors.border
+    borderColor: palette.border
   },
   amountChipActive: {
-    borderColor: Tokens.colors.hotRed,
+    borderColor: palette.hotRed,
     backgroundColor: 'rgba(229, 25, 55, 0.15)'
   },
   amountChipText: {
     fontSize: 12,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontWeight: '600'
   },
   amountChipTextActive: {
-    color: Tokens.colors.hotRed,
+    color: palette.hotRed,
     fontWeight: '800'
   },
   bundleItem: {
@@ -62,35 +65,40 @@ export const airtimeStyles = StyleSheet.create({
     alignItems: 'center',
     padding: Tokens.spacing.md,
     borderRadius: Tokens.radii.md,
-    backgroundColor: Tokens.colors.surfaceElevated,
+    backgroundColor: palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: Tokens.colors.border,
+    borderColor: palette.border,
     marginBottom: Tokens.spacing.sm
   },
   bundleItemActive: {
-    borderColor: Tokens.colors.hotGold,
+    borderColor: palette.hotGold,
     backgroundColor: 'rgba(245, 166, 35, 0.12)'
   },
   bundleName: {
     fontSize: 14,
     fontWeight: '700',
-    color: Tokens.colors.textPrimary
+    color: palette.textPrimary
   },
   bundleNameActive: {
-    color: Tokens.colors.hotGold
+    color: palette.hotGold
   },
   bundleValidity: {
     fontSize: 11,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     marginTop: 2
   },
   bundlePrice: {
     fontSize: 15,
     fontWeight: '800',
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     marginBottom: 2
   },
   bundlePriceActive: {
-    color: Tokens.colors.hotGold
+    color: palette.hotGold
   }
 });
+
+export function useAirtimeStyles() {
+  const { colors } = useHotTheme();
+  return useMemo(() => createAirtimeStyles(colors), [colors]);
+}

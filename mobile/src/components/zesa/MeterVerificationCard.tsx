@@ -1,9 +1,10 @@
 import React from 'react';
 import { View, Text } from 'react-native';
 import { Card, Input, Button, Badge } from '../ui';
-import { zesaStyles } from './zesa.styles';
+import { useZesaStyles } from './zesa.styles';
 
 export interface MeterVerificationCardProps {
+  error?: string;
   meterNumber: string;
   onMeterChange: (val: string) => void;
   validating: boolean;
@@ -12,12 +13,14 @@ export interface MeterVerificationCardProps {
 }
 
 export function MeterVerificationCard({
+  error,
   meterNumber,
   onMeterChange,
   validating,
   customerInfo,
   onScanPress
 }: MeterVerificationCardProps) {
+  const zesaStyles = useZesaStyles();
   return (
     <Card style={{ marginBottom: 16 }}>
       <Card.Header>
@@ -32,11 +35,15 @@ export function MeterVerificationCard({
       <Card.Content>
         <Input
           label="Meter Number"
+          required
+          helperText="Enter all 11 digits without spaces."
           placeholder="e.g. 04192837461"
           value={meterNumber}
+          error={error}
           onChangeText={onMeterChange}
           keyboardType="number-pad"
         />
+        <Button variant="ghost" onPress={() => onMeterChange("04192837461")}>Use sample meter</Button>
 
         {validating && (
           <View style={zesaStyles.statusBox}>

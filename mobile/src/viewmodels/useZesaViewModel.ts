@@ -1,3 +1,5 @@
+import { useDebitReview } from './useDebitReview';
+import { rechargeProblems } from '../domain/validation/rechargeFormModel';
 import { useState, useEffect, useCallback } from 'react';
 import { Alert, Clipboard, Platform, Share } from 'react-native';
 import { ApiService } from '../data/repositories/rechargeRepository';
@@ -11,6 +13,7 @@ import { PaymentRailType } from '../components/zesa/PaymentRailSelector';
  * MVVM ViewModel for ZETDC / ZESA Prepaid Electricity (ProductID 41 USD & ProductID 24 ZiG)
  */
 export function useZesaViewModel(initialMeter?: string) {
+  const debit = useDebitReview();
   const { currency, toggleCurrency, refreshStockAccounts } = useWallet();
   const [meterNumber, setMeterNumberState] = useState(initialMeter || '04192837461');
   const [customerInfo, setCustomerInfo] = useState<any>(null);
@@ -55,13 +58,16 @@ export function useZesaViewModel(initialMeter?: string) {
   };
 
   const handleStartPurchase = () => {
-    const numAmount = parseFloat(amount);
-    if (!meterNumber || isNaN(numAmount) || numAmount <= 0) {
-      Alert.alert('Validation Error', 'Please enter a valid 11-digit meter number and amount.');
+    const productId = currency === 'USD' ? 41 : 24;
+    const problems = rechargeProblems({ target: meterNumber, amount, currency, productId });
+    debit.setProblems(problems);
+    if (problems.target || problems.amount) {
+      Alert.alert('Check the recharge details', problems.target || problems.amount);
       return;
     }
-    void payment.start({ target: meterNumber, customerName: customerInfo?.customerName, amount: numAmount,
-      currency, paymentMethod, isZesa: true, phone: user?.phone || (customerInfo?.accountNumber?.startsWith('07') ? customerInfo.accountNumber : undefined) });
+    const order = { target: meterNumber, customerName: customerInfo?.isValid && customerInfo.accountNumber === meterNumber ? customerInfo.customerName : undefined,
+      amount: Number(amount), currency, paymentMethod, isZesa: true, phone: user?.phone };
+    debit.open({ ...order, service: 'ZETDC prepaid electricity', productId, recipient: order.customerName }, () => { void payment.start(order); });
   };
 
   const copyToken = () => {
@@ -115,6 +121,7 @@ export function useZesaViewModel(initialMeter?: string) {
     scannerVisible,
     setScannerVisible,
     payment,
+    debit,
     handleStartPurchase,
     copyToken,
     shareToken,

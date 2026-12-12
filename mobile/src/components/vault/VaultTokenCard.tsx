@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
+import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Card, Button, Badge } from '../ui';
@@ -13,6 +16,8 @@ export interface VaultTokenCardProps {
 }
 
 export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatus, checking }: VaultTokenCardProps) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const isFailed = item.status === 'FAILED';
   const badgeLabel =
     item.type === 'ZESA'
@@ -120,7 +125,7 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatu
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   tokenCard: {
     marginBottom: Tokens.spacing.md
   },
@@ -132,29 +137,29 @@ const styles = StyleSheet.create({
   customerName: {
     fontSize: 15,
     fontWeight: '700',
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     marginTop: 6
   },
   targetNum: {
     fontSize: 12,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     marginTop: 2,
     fontFamily: 'monospace'
   },
   agentRef: {
     fontSize: 10,
-    color: Tokens.colors.textMuted,
+    color: palette.textMuted,
     marginTop: 2,
     fontFamily: 'monospace'
   },
   tokenAmount: {
     fontSize: 17,
     fontWeight: '900',
-    color: Tokens.colors.hotGold
+    color: palette.hotGold
   },
   tokenTime: {
     fontSize: 11,
-    color: Tokens.colors.textMuted,
+    color: palette.textMuted,
     marginTop: 2
   },
   tokenDisplayBox: {
@@ -168,7 +173,7 @@ const styles = StyleSheet.create({
   tokenLabel: {
     fontSize: 10,
     fontWeight: '700',
-    color: Tokens.colors.hotGold,
+    color: palette.hotGold,
     letterSpacing: 1,
     marginBottom: 4
   },
@@ -187,11 +192,11 @@ const styles = StyleSheet.create({
   tokenKwh: {
     fontSize: 12,
     fontWeight: '700',
-    color: Tokens.colors.zesaGreen
+    color: palette.zesaGreen
   },
   receiptText: {
     fontSize: 11,
-    color: Tokens.colors.textMuted,
+    color: palette.textMuted,
     fontFamily: 'monospace'
   },
   errorBox: {

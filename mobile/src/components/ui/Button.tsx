@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
+import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import {
   TouchableOpacity,
@@ -23,6 +26,7 @@ export interface ButtonProps {
   fullWidth?: boolean;
   icon?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
+  accessibilityLabel?: string;
   labelStyle?: StyleProp<TextStyle>;
 }
 
@@ -36,13 +40,19 @@ export function Button({
   fullWidth = false,
   icon,
   style,
+  accessibilityLabel,
   labelStyle
 }: ButtonProps) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const isActionDisabled = disabled || loading;
 
   return (
     <TouchableOpacity
       activeOpacity={0.8}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: isActionDisabled, busy: loading }}
+      accessibilityLabel={accessibilityLabel}
       onPress={isActionDisabled ? undefined : onPress}
       style={[
         styles.base,
@@ -56,7 +66,7 @@ export function Button({
       {loading ? (
         <ActivityIndicator
           size="small"
-          color={variant === 'outline' || variant === 'ghost' ? Tokens.colors.primary : '#FFFFFF'}
+          color={variant === 'outline' || variant === 'ghost' ? palette.primary : '#FFFFFF'}
         />
       ) : (
         <>
@@ -77,7 +87,7 @@ export function Button({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   base: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -94,14 +104,14 @@ const styles = StyleSheet.create({
 
   // Variants
   primary: {
-    backgroundColor: Tokens.colors.primary,
+    backgroundColor: palette.primary,
     borderWidth: 1,
-    borderColor: Tokens.colors.primary
+    borderColor: palette.primary
   },
   secondary: {
-    backgroundColor: Tokens.colors.surfaceElevated,
+    backgroundColor: palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: Tokens.colors.surfaceBorderStrong
+    borderColor: palette.surfaceBorderStrong
   },
   outline: {
     backgroundColor: 'transparent',
@@ -113,21 +123,21 @@ const styles = StyleSheet.create({
     borderWidth: 0
   },
   danger: {
-    backgroundColor: Tokens.colors.alertRed,
+    backgroundColor: palette.alertRed,
     borderWidth: 1,
-    borderColor: Tokens.colors.alertRed
+    borderColor: palette.alertRed
   },
 
   // Sizes
   sm: {
     paddingVertical: 6,
     paddingHorizontal: 12,
-    minHeight: 32
+    minHeight: 48
   },
   md: {
     paddingVertical: 10,
     paddingHorizontal: 18,
-    minHeight: 44
+    minHeight: 48
   },
   lg: {
     paddingVertical: 14,
@@ -144,13 +154,13 @@ const styles = StyleSheet.create({
     color: '#FFFFFF'
   },
   secondaryLabel: {
-    color: Tokens.colors.textPrimary
+    color: palette.textPrimary
   },
   outlineLabel: {
-    color: Tokens.colors.textPrimary
+    color: palette.textPrimary
   },
   ghostLabel: {
-    color: Tokens.colors.textSecondary
+    color: palette.textSecondary
   },
   dangerLabel: {
     color: '#FFFFFF'

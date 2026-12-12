@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../theme/sunlightVendorTheme';
+import { useHotTheme } from '../context/ThemeContext';
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { Colors } from '../theme/theme';
@@ -13,6 +16,8 @@ export default function ExecutiveSpeedBar({
   onQuickZesaRecharge,
   onQuickAirtimeRecharge
 }: Props) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
@@ -20,18 +25,18 @@ export default function ExecutiveSpeedBar({
         <Text style={styles.badge}>Live 1-Tap</Text>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scroll}>
-        <TouchableOpacity style={[styles.pill, { borderColor: Colors.zesaAmber }]} onPress={onQuickZesaRecharge}>
+        <TouchableOpacity style={[styles.pill, { borderColor: palette.zesaAmber }]} onPress={onQuickZesaRecharge}>
           <Text style={styles.pillEmoji}>⚡</Text>
           <Text style={styles.pillText}>Buy ZESA Electricity</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={[styles.pill, { borderColor: Colors.hotRed }]} onPress={onQuickAirtimeRecharge}>
+        <TouchableOpacity style={[styles.pill, { borderColor: palette.hotRed }]} onPress={onQuickAirtimeRecharge}>
           <Text style={styles.pillEmoji}>📱</Text>
           <Text style={styles.pillText}>Econet $5 Airtime</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.pill, { borderColor: Colors.hotGold }]}
+          style={[styles.pill, { borderColor: palette.hotGold }]}
           onPress={() => navigation.navigate('Fleet')}
         >
           <Text style={styles.pillEmoji}>🏢</Text>
@@ -39,7 +44,7 @@ export default function ExecutiveSpeedBar({
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.pill, { borderColor: Colors.zesaGreen }]}
+          style={[styles.pill, { borderColor: palette.zesaGreen }]}
           onPress={() => navigation.navigate('Analytics')}
         >
           <Text style={styles.pillEmoji}>📊</Text>
@@ -58,7 +63,7 @@ export default function ExecutiveSpeedBar({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   container: {
     backgroundColor: '#0F1420',
     padding: 12,
@@ -82,7 +87,7 @@ const styles = StyleSheet.create({
   badge: {
     fontSize: 10,
     fontWeight: '700',
-    color: Colors.zesaGreen,
+    color: palette.zesaGreen,
     backgroundColor: 'rgba(16, 185, 129, 0.15)',
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -94,7 +99,7 @@ const styles = StyleSheet.create({
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface,
+    backgroundColor: palette.surface,
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 20,
@@ -106,7 +111,7 @@ const styles = StyleSheet.create({
     marginRight: 6
   },
   pillText: {
-    color: Colors.textPrimary,
+    color: palette.textPrimary,
     fontSize: 12,
     fontWeight: '700'
   }

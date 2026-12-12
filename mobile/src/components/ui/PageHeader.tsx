@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
+import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Tokens } from '../../theme/tokens';
@@ -15,6 +18,8 @@ export interface PageHeaderProps {
 }
 
 export function PageHeader({ title, subtitle, badges }: PageHeaderProps) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   return (
     <View style={styles.header}>
       {badges && badges.length > 0 && (
@@ -30,7 +35,7 @@ export function PageHeader({ title, subtitle, badges }: PageHeaderProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   header: {
     marginBottom: Tokens.spacing.lg
   },
@@ -43,12 +48,12 @@ const styles = StyleSheet.create({
   title: {
     fontSize: Tokens.typography?.titleLarge?.fontSize || 22,
     fontWeight: (Tokens.typography?.titleLarge?.fontWeight as any) || '800',
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     letterSpacing: -0.5
   },
   sub: {
     fontSize: Tokens.typography?.bodyMedium?.fontSize || 14,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     marginTop: 4,
     lineHeight: 20
   }

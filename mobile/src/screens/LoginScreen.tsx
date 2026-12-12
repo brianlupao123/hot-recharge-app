@@ -1,3 +1,8 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../theme/sunlightVendorTheme';
+import { useHotTheme } from '../context/ThemeContext';
+import { AuthBackdrop } from '../components/AuthBackdrop';
+import { HelperBanner } from '../components/ui/HelperBanner';
 import React from 'react';
 import {
   View,
@@ -19,6 +24,8 @@ import { useResponsive } from '../hooks/useResponsive';
 import { useAuthViewModel } from '../viewmodels/useAuthViewModel';
 
 export default function LoginScreen({ navigation, route }: any) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const { isWide } = useResponsive();
   const vm = useAuthViewModel(route?.params?.initialTab, () => navigation.replace('MainTabs'));
 
@@ -30,7 +37,7 @@ export default function LoginScreen({ navigation, route }: any) {
             <Text style={styles.brandIcon}>⚡</Text>
           </View>
           <Text style={styles.brandTitle}>
-            HOT<Text style={{ color: Tokens.colors.textPrimary }}>recharge</Text>
+            HOT<Text style={{ color: palette.textPrimary }}>recharge</Text>
           </Text>
         </View>
 
@@ -98,6 +105,9 @@ export default function LoginScreen({ navigation, route }: any) {
             <View style={styles.inputsBlock}>
               <Input
                 label="Mobile Phone or Email"
+                required
+                error={vm.signInProblem("identifier")}
+                helperText="Use your registered mobile number or email address."
                 placeholder="e.g. 0784529134 or lupaob@africau.edu"
                 value={vm.signInIdentifier}
                 onChangeText={vm.setSignInIdentifier}
@@ -106,14 +116,17 @@ export default function LoginScreen({ navigation, route }: any) {
               />
 
               <Input
-                label="4-Digit Security PIN"
+                label="Security PIN"
+                required
+                error={vm.signInProblem("pin")}
+                helperText="Use the PIN for your account."
                 placeholder="••••"
                 value={vm.signInPin}
                 onChangeText={vm.setSignInPin}
                 keyboardType="numeric"
-                maxLength={4}
+                maxLength={12}
                 isPassword
-                error={vm.signInError}
+
               />
 
               <Button
@@ -134,6 +147,7 @@ export default function LoginScreen({ navigation, route }: any) {
               >
                 🔐 Biometric Instant Unlock
               </Button>
+              {vm.signInError ? <Text accessibilityRole="alert" style={styles.globalError}>{vm.signInError}</Text> : null}
             </View>
           </View>
         ) : (
@@ -157,8 +171,12 @@ export default function LoginScreen({ navigation, route }: any) {
                 ))}
               </View>
 
+              <HelperBanner>Individuals are personal accounts. Retail is for shops and vendors. Corporates is for organisations. API Users is for system integrations.</HelperBanner>
               <Input
                 label="Account Name (Full Name / Business)"
+                required
+                error={vm.signUpProblem("name")}
+                helperText="Enter your personal or registered business name."
                 placeholder="e.g. Brian Lupao"
                 value={vm.signUpName}
                 onChangeText={vm.setSignUpName}
@@ -166,6 +184,9 @@ export default function LoginScreen({ navigation, route }: any) {
 
               <Input
                 label="National ID"
+                required
+                error={vm.signUpProblem("nationalId")}
+                helperText="Format 63-2019482-F-42."
                 placeholder="e.g. 63-2019482-F-42"
                 value={vm.nationalId}
                 onChangeText={vm.setNationalId}
@@ -174,6 +195,9 @@ export default function LoginScreen({ navigation, route }: any) {
 
               <Input
                 label="Mobile Phone Number"
+                required
+                error={vm.signUpProblem("phone")}
+                helperText="Enter a Zimbabwean mobile number."
                 placeholder="e.g. 0784529134"
                 value={vm.signUpPhone}
                 onChangeText={vm.setSignUpPhone}
@@ -182,6 +206,9 @@ export default function LoginScreen({ navigation, route }: any) {
 
               <Input
                 label="Email Address"
+                required
+                error={vm.signUpProblem("email")}
+                helperText="Use an email address you can access."
                 placeholder="e.g. lupaobrian98@gmail.com"
                 value={vm.signUpEmail}
                 onChangeText={vm.setSignUpEmail}
@@ -207,31 +234,40 @@ export default function LoginScreen({ navigation, route }: any) {
               <View style={styles.pinRow}>
                 <View style={styles.pinCol}>
                   <Input
-                    label="4-Digit PIN"
+                    label="Security PIN"
+                required
+                error={vm.signUpProblem("pin")}
+                helperText="Use 4 to 12 digits."
                     placeholder="••••"
                     value={vm.signUpPin}
                     onChangeText={vm.setSignUpPin}
                     keyboardType="numeric"
-                    maxLength={4}
+                    maxLength={12}
                     isPassword
                   />
                 </View>
                 <View style={styles.pinCol}>
                   <Input
                     label="Confirm PIN"
+                required
+                error={vm.signUpProblem("confirmation")}
+                helperText="Re-enter your chosen PIN."
                     placeholder="••••"
                     value={vm.signUpConfirmPin}
                     onChangeText={vm.setSignUpConfirmPin}
                     keyboardType="numeric"
-                    maxLength={4}
+                    maxLength={12}
                     isPassword
                   />
                 </View>
               </View>
 
               <Input
-                label="Human Verification (Anti-Bot Check): What is 4 + 3?"
-                placeholder="Enter 7"
+                label="Human verification · What is 4 + 3?"
+                required
+                error={vm.signUpProblem("captcha")}
+                helperText="Answer the arithmetic question to continue."
+                placeholder="Enter your answer"
                 value={vm.captchaInput}
                 onChangeText={vm.setCaptchaInput}
                 keyboardType="numeric"
@@ -243,6 +279,7 @@ export default function LoginScreen({ navigation, route }: any) {
                 </Text>
               </TouchableOpacity>
 
+              {vm.signUpProblem('terms') ? <Text accessibilityRole="alert" style={styles.globalError}>{vm.signUpProblem('terms')}</Text> : null}
               {vm.signUpError ? <Text style={styles.globalError}>{vm.signUpError}</Text> : null}
 
               <Button
@@ -258,7 +295,7 @@ export default function LoginScreen({ navigation, route }: any) {
               <TouchableOpacity style={styles.switchLink} onPress={() => vm.setActiveTab('signin')}>
                 <Text style={styles.switchText}>
                   Already have an account?{' '}
-                  <Text style={{ color: Tokens.colors.primary, fontWeight: '700' }}>Sign In</Text>
+                  <Text style={{ color: palette.primary, fontWeight: '700' }}>Sign In</Text>
                 </Text>
               </TouchableOpacity>
             </View>
@@ -274,6 +311,7 @@ export default function LoginScreen({ navigation, route }: any) {
       style={styles.screen}
       contentContainerStyle={styles.scrollContent}
     >
+      <AuthBackdrop />
       <Container>
         {/* Top Mobile Bar — Safely Padded Below Status Bar */}
         <View style={styles.topBar}>
@@ -308,10 +346,10 @@ export default function LoginScreen({ navigation, route }: any) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Tokens.colors.canvas
+    backgroundColor: palette.canvas
   },
   scrollContent: {
     paddingBottom: Tokens.spacing.xxl
@@ -326,12 +364,12 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 14,
     borderRadius: Tokens.radii.sm,
-    backgroundColor: Tokens.colors.surface,
+    backgroundColor: palette.surface,
     borderWidth: 1,
-    borderColor: Tokens.colors.surfaceBorder
+    borderColor: palette.surfaceBorder
   },
   backLinkText: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: Tokens.typography.caption.fontSize,
     fontWeight: '700'
   },
@@ -344,7 +382,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(229, 25, 55, 0.35)'
   },
   mobileBrandText: {
-    color: Tokens.colors.primary,
+    color: palette.primary,
     fontSize: 13,
     fontWeight: '900'
   },
@@ -362,7 +400,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#091322',
     borderRadius: Tokens.radii.lg,
     borderWidth: 1,
-    borderColor: Tokens.colors.surfaceBorderStrong,
+    borderColor: palette.surfaceBorderStrong,
     padding: Tokens.spacing.lg,
     justifyContent: 'space-between'
   },
@@ -379,7 +417,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: Tokens.radii.sm,
-    backgroundColor: Tokens.colors.primary,
+    backgroundColor: palette.primary,
     alignItems: 'center',
     justifyContent: 'center'
   },
@@ -389,20 +427,20 @@ const styles = StyleSheet.create({
   brandTitle: {
     fontSize: 19,
     fontWeight: '900',
-    color: Tokens.colors.primary,
+    color: palette.primary,
     letterSpacing: 0.4
   },
   panelHeading: {
     fontSize: 20,
     fontWeight: '800',
     lineHeight: 26,
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     marginBottom: Tokens.spacing.xs
   },
   panelSubtitle: {
     fontSize: 13,
     lineHeight: 19,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     marginBottom: Tokens.spacing.md
   },
   featureList: {
@@ -416,7 +454,7 @@ const styles = StyleSheet.create({
     borderRadius: Tokens.radii.md,
     padding: Tokens.spacing.sm,
     borderWidth: 1,
-    borderColor: Tokens.colors.surfaceBorder
+    borderColor: palette.surfaceBorder
   },
   featureEmoji: {
     fontSize: 18
@@ -425,12 +463,12 @@ const styles = StyleSheet.create({
     flex: 1
   },
   featureTitle: {
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     fontSize: 13,
     fontWeight: '700'
   },
   featureDesc: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: 11,
     marginTop: 2
   },
@@ -438,7 +476,7 @@ const styles = StyleSheet.create({
     marginTop: Tokens.spacing.md,
     paddingTop: Tokens.spacing.sm,
     borderTopWidth: 1,
-    borderTopColor: Tokens.colors.surfaceBorder
+    borderTopColor: palette.surfaceBorder
   },
   formPanel: {
     justifyContent: 'center'
@@ -464,7 +502,7 @@ const styles = StyleSheet.create({
     flex: 1
   },
   globalError: {
-    color: Tokens.colors.alertRed,
+    color: palette.alertRed,
     fontSize: 12,
     fontWeight: '600',
     marginBottom: Tokens.spacing.sm
@@ -475,11 +513,11 @@ const styles = StyleSheet.create({
     marginTop: Tokens.spacing.xs
   },
   switchText: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: Tokens.typography.caption.fontSize
   },
   fieldLabel: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: 12,
     fontWeight: '700',
     marginTop: 4,
@@ -495,16 +533,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
-    backgroundColor: Tokens.colors.surface,
+    backgroundColor: palette.surface,
     borderWidth: 1,
-    borderColor: Tokens.colors.surfaceBorder
+    borderColor: palette.surfaceBorder
   },
   chipActive: {
     backgroundColor: 'rgba(229, 25, 55, 0.16)',
-    borderColor: Tokens.colors.primary
+    borderColor: palette.primary
   },
   chipText: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: 11,
     fontWeight: '600'
   },
@@ -516,7 +554,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8
   },
   termsText: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: 12,
     fontWeight: '600'
   }

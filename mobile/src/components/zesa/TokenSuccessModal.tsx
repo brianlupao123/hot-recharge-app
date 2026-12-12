@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text } from 'react-native';
 import { Button, Badge } from '../ui';
-import { zesaStyles } from './zesa.styles';
+import { useZesaStyles } from './zesa.styles';
 
 export interface TokenSuccessModalProps {
   visible: boolean;
@@ -20,6 +20,7 @@ export function TokenSuccessModal({
   onCopyToken,
   onShareToken
 }: TokenSuccessModalProps) {
+  const zesaStyles = useZesaStyles();
   if (!visible) return null;
 
   return (

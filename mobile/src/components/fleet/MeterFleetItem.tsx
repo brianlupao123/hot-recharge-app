@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
+import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Card, Input, Badge } from '../ui';
@@ -19,6 +22,8 @@ export function MeterFleetItem({
   onToggleSelect,
   onAmountChange
 }: MeterFleetItemProps) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const isLowPower = meter.estRemainingKwh < 10;
 
   return (
@@ -66,12 +71,12 @@ export function MeterFleetItem({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   meterCard: {
     marginBottom: Tokens.spacing.sm
   },
   meterCardSelected: {
-    borderColor: Tokens.colors.hotRed,
+    borderColor: palette.hotRed,
     backgroundColor: 'rgba(229, 25, 55, 0.05)'
   },
   meterHeader: {
@@ -90,14 +95,14 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: Tokens.radii.xs,
     borderWidth: 1.5,
-    borderColor: Tokens.colors.border,
+    borderColor: palette.border,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 2
   },
   checkboxBoxActive: {
-    borderColor: Tokens.colors.hotRed,
-    backgroundColor: Tokens.colors.hotRed
+    borderColor: palette.hotRed,
+    backgroundColor: palette.hotRed
   },
   checkMark: {
     color: '#FFFFFF',
@@ -107,17 +112,17 @@ const styles = StyleSheet.create({
   nickname: {
     fontSize: 15,
     fontWeight: '700',
-    color: Tokens.colors.textPrimary
+    color: palette.textPrimary
   },
   meterNumber: {
     fontSize: 12,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontFamily: 'monospace',
     marginTop: 2
   },
   customerName: {
     fontSize: 12,
-    color: Tokens.colors.textMuted,
+    color: palette.textMuted,
     marginTop: 2
   },
   amountInputRow: {
@@ -132,6 +137,6 @@ const styles = StyleSheet.create({
   amountLabel: {
     fontSize: 12,
     fontWeight: '600',
-    color: Tokens.colors.textSecondary
+    color: palette.textSecondary
   }
 });

@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
+import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ViewStyle, StyleProp } from 'react-native';
 import { Tokens } from '../../theme/tokens';
@@ -11,6 +14,8 @@ export interface TabItemProps {
 }
 
 export function TabItem({ label, icon, active, onPress }: TabItemProps) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   return (
     <TouchableOpacity
       activeOpacity={0.7}
@@ -32,6 +37,8 @@ export interface TabsProps {
 }
 
 export function Tabs({ tabs, activeTab, onTabChange, children, style }: TabsProps) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   if (tabs && onTabChange) {
     return (
       <View style={[styles.tabContainer, style]}>
@@ -54,11 +61,11 @@ export function Tabs({ tabs, activeTab, onTabChange, children, style }: TabsProp
 
 Tabs.Item = TabItem;
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   tabContainer: {
     flexDirection: 'row',
     borderBottomWidth: 1,
-    borderBottomColor: Tokens.colors.surfaceBorder,
+    borderBottomColor: palette.surfaceBorder,
     marginBottom: Tokens.spacing.lg
   },
   tabItem: {
@@ -72,7 +79,7 @@ const styles = StyleSheet.create({
     gap: Tokens.spacing.xs
   },
   activeTabItem: {
-    borderBottomColor: Tokens.colors.primary
+    borderBottomColor: palette.primary
   },
   tabIcon: {
     marginRight: 4
@@ -80,10 +87,10 @@ const styles = StyleSheet.create({
   tabLabel: {
     fontSize: Tokens.typography.body.fontSize,
     fontWeight: '600',
-    color: Tokens.colors.textMuted
+    color: palette.textMuted
   },
   activeTabLabel: {
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     fontWeight: '800'
   }
 });

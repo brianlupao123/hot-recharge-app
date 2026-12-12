@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { Card } from '../ui';
-import { zesaStyles } from './zesa.styles';
+import { useZesaStyles } from './zesa.styles';
 
 export type PaymentRailType = 'EcoCash' | 'OneMoney' | 'InnBucks' | 'Wallet';
 
@@ -18,6 +18,7 @@ const RAILS: { id: PaymentRailType; label: string }[] = [
 ];
 
 export function PaymentRailSelector({ selectedRail, onSelectRail }: PaymentRailSelectorProps) {
+  const zesaStyles = useZesaStyles();
   return (
     <Card style={{ marginBottom: 16 }}>
       <Card.Header>

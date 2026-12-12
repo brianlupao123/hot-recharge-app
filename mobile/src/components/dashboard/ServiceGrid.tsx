@@ -1,20 +1,23 @@
+import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { Tokens } from '../../theme/tokens';
-import { dashboardStyles } from './dashboard.styles';
+import { useDashboardStyles } from './dashboard.styles';
 
 export interface ServiceGridProps {
   onNavigate: (screen: string, params?: any) => void;
 }
 
 export function ServiceGrid({ onNavigate }: ServiceGridProps) {
+  const { colors: palette } = useHotTheme();
+  const dashboardStyles = useDashboardStyles();
   return (
     <View>
       <Text style={dashboardStyles.sectionTitle}>Recharge Services</Text>
       <View style={dashboardStyles.tilesGrid}>
         {/* ZESA */}
         <TouchableOpacity
-          style={[dashboardStyles.tile, { borderColor: Tokens.colors.zesaAmber }]}
+          style={[dashboardStyles.tile, { borderColor: palette.zesaAmber }]}
           onPress={() => onNavigate('ZESA')}
         >
           <Text style={dashboardStyles.tileEmoji}>⚡</Text>
@@ -24,7 +27,7 @@ export function ServiceGrid({ onNavigate }: ServiceGridProps) {
 
         {/* Airtime */}
         <TouchableOpacity
-          style={[dashboardStyles.tile, { borderColor: Tokens.colors.hotRed }]}
+          style={[dashboardStyles.tile, { borderColor: palette.hotRed }]}
           onPress={() => onNavigate('Airtime')}
         >
           <Text style={dashboardStyles.tileEmoji}>📱</Text>
@@ -34,7 +37,7 @@ export function ServiceGrid({ onNavigate }: ServiceGridProps) {
 
         {/* Bundles */}
         <TouchableOpacity
-          style={[dashboardStyles.tile, { borderColor: Tokens.colors.hotGold }]}
+          style={[dashboardStyles.tile, { borderColor: palette.hotGold }]}
           onPress={() => onNavigate('Airtime', { tab: 'bundles' })}
         >
           <Text style={dashboardStyles.tileEmoji}>🌐</Text>
@@ -44,7 +47,7 @@ export function ServiceGrid({ onNavigate }: ServiceGridProps) {
 
         {/* Offline Vault */}
         <TouchableOpacity
-          style={[dashboardStyles.tile, { borderColor: Tokens.colors.zesaGreen }]}
+          style={[dashboardStyles.tile, { borderColor: palette.zesaGreen }]}
           onPress={() => onNavigate('Vault')}
         >
           <Text style={dashboardStyles.tileEmoji}>🔒</Text>

@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { Card, Input, Button } from '../ui';
 import { CurrencyType } from '../../types';
-import { walletStyles } from './wallet.styles';
+import { useWalletStyles } from './wallet.styles';
 
 export interface DepositFormCardProps {
   currency: CurrencyType;
@@ -27,6 +27,7 @@ export function DepositFormCard({
   loading,
   onSubmitDeposit
 }: DepositFormCardProps) {
+  const walletStyles = useWalletStyles();
   return (
     <Card style={walletStyles.sectionCard}>
       <Card.Header>

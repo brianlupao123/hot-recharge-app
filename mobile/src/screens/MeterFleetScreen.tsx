@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../theme/sunlightVendorTheme';
+import { useHotTheme } from '../context/ThemeContext';
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import {
@@ -13,6 +16,8 @@ import { MeterFleetItem } from '../components/fleet/MeterFleetItem';
 import { useMeterFleetViewModel } from '../viewmodels/useMeterFleetViewModel';
 
 export default function MeterFleetScreen() {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const vm = useMeterFleetViewModel();
 
   return (
@@ -96,7 +101,7 @@ export default function MeterFleetScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   summaryCard: {
     marginBottom: Tokens.spacing.lg,
     borderColor: 'rgba(245, 166, 35, 0.4)'
@@ -108,18 +113,18 @@ const styles = StyleSheet.create({
   },
   summaryLabel: {
     fontSize: 11,
-    color: Tokens.colors.textSecondary
+    color: palette.textSecondary
   },
   summaryCount: {
     fontSize: 18,
     fontWeight: '800',
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     marginTop: 2
   },
   summaryTotal: {
     fontSize: 24,
     fontWeight: '900',
-    color: Tokens.colors.hotGold,
+    color: palette.hotGold,
     marginTop: 2
   },
   sectionHeaderRow: {
@@ -131,12 +136,12 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: Tokens.colors.textPrimary
+    color: palette.textPrimary
   },
   toggleAllText: {
     fontSize: 12,
     fontWeight: '700',
-    color: Tokens.colors.hotGold
+    color: palette.hotGold
   },
   batchBtn: {
     marginTop: Tokens.spacing.md
@@ -162,16 +167,16 @@ const styles = StyleSheet.create({
   tokenLineMeter: {
     fontSize: 12,
     fontWeight: '700',
-    color: Tokens.colors.textSecondary
+    color: palette.textSecondary
   },
   tokenLineCode: {
-    color: Tokens.colors.hotGold,
+    color: palette.hotGold,
     fontFamily: 'monospace',
     fontSize: 15,
     fontWeight: '800'
   },
   tokenLineReceipt: {
-    color: Tokens.colors.textMuted,
+    color: palette.textMuted,
     fontSize: 11,
     marginTop: 4
   }

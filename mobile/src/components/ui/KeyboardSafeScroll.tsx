@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
+import { useHotTheme } from '../../context/ThemeContext';
 import React, { ReactNode, useEffect, useState } from 'react';
 import {
   Keyboard,
@@ -29,6 +32,8 @@ export function KeyboardSafeScroll({
   includeBottomInset = true,
   refreshControl
 }: KeyboardSafeScrollProps) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const insets = useSafeAreaInsets();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
 
@@ -79,14 +84,14 @@ export function KeyboardSafeScroll({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   wrapper: {
     flex: 1,
-    backgroundColor: Tokens.colors.background
+    backgroundColor: palette.background
   },
   scroll: {
     flex: 1,
-    backgroundColor: Tokens.colors.background
+    backgroundColor: palette.background
   },
   content: {
     flexGrow: 1

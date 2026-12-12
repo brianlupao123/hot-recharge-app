@@ -1,3 +1,9 @@
+import { useHotTheme } from '../context/ThemeContext';
+import { PreDebitConfirmModal } from '../components/PreDebitConfirmModal';
+import { ConnectivityBanner } from '../components/ConnectivityBanner';
+import { CopilotDrawer } from '../components/CopilotDrawer';
+import { RoleHighlights } from '../components/dashboard/RoleHighlights';
+import { Button } from '../components/ui';
 import React from 'react';
 import {
   View,
@@ -16,6 +22,8 @@ import { EnterpriseSystemsGrid } from '../components/dashboard/EnterpriseSystems
 import { RecentPurchasesCard } from '../components/dashboard/RecentPurchasesCard';
 
 export default function DashboardScreen({ navigation }: any) {
+  const { colors: palette } = useHotTheme();
+  const [copilot, setCopilot] = React.useState(false);
   const {
     user,
     currency,
@@ -26,11 +34,11 @@ export default function DashboardScreen({ navigation }: any) {
     vaultItems,
     refreshing,
     onRefresh,
-    payment, runQuickZesaRecharge, runQuickAirtimeRecharge
+    payment, debit, runQuickZesaRecharge, runQuickAirtimeRecharge
   } = useDashboardViewModel();
   return (
     <KeyboardSafeScroll
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Tokens.colors.hotGold} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.hotGold} />}
     >
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         {/* Brand Header */}
@@ -39,6 +47,11 @@ export default function DashboardScreen({ navigation }: any) {
           currency={currency}
           onToggleCurrency={toggleCurrency}
         />
+
+        <RoleHighlights role={user?.accountType} navigate={screen => navigation.navigate(screen)} />
+        <ConnectivityBanner onOpenVault={() => navigation.navigate('Vault')} />
+        <Button variant="secondary" onPress={() => setCopilot(true)}>HOT Copilot</Button>
+        <CopilotDrawer visible={copilot} onClose={() => setCopilot(false)} onNavigate={screen => navigation.navigate(screen)} />
 
         {/* Instant Services & Actions SpeedBar */}
         <ExecutiveSpeedBar
@@ -70,6 +83,7 @@ export default function DashboardScreen({ navigation }: any) {
         />
 
         {/* 5-Stage Payment Pipeline Modal */}
+        <PreDebitConfirmModal review={debit.review} onCancel={debit.cancel} onConfirm={debit.confirm} />
         <PaymentStateMachineModal {...payment} onDismiss={payment.dismiss} />
 
         <View style={{ height: 24 }} />

@@ -1,7 +1,10 @@
+import { useMemo } from 'react';
+import { useHotTheme } from '../../context/ThemeContext';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
 import { StyleSheet } from 'react-native';
 import { Tokens } from '../../theme/tokens';
 
-export const zesaStyles = StyleSheet.create({
+const createZesaStyles = (palette: HotPalette) => StyleSheet.create({
   cardHeaderBetween: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -26,16 +29,16 @@ export const zesaStyles = StyleSheet.create({
   verifiedName: {
     fontSize: 14,
     fontWeight: '700',
-    color: Tokens.colors.zesaGreen
+    color: palette.zesaGreen
   },
   verifiedAddress: {
     fontSize: 12,
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     marginTop: 2
   },
   verifiedMeter: {
     fontSize: 11,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     marginTop: 2
   },
   chipsRow: {
@@ -48,30 +51,30 @@ export const zesaStyles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 16,
     borderRadius: Tokens.radii.full,
-    backgroundColor: Tokens.colors.surfaceElevated,
+    backgroundColor: palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: Tokens.colors.border
+    borderColor: palette.border
   },
   amountChipActive: {
-    borderColor: Tokens.colors.hotRed,
+    borderColor: palette.hotRed,
     backgroundColor: 'rgba(229, 25, 55, 0.15)'
   },
   amountChipText: {
     fontSize: 12,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontWeight: '600'
   },
   amountChipTextActive: {
-    color: Tokens.colors.hotRed,
+    color: palette.hotRed,
     fontWeight: '800'
   },
   tariffBox: {
-    backgroundColor: Tokens.colors.surfaceElevated,
+    backgroundColor: palette.surfaceElevated,
     padding: Tokens.spacing.md,
     borderRadius: Tokens.radii.md,
     marginTop: Tokens.spacing.md,
     borderLeftWidth: 4,
-    borderLeftColor: Tokens.colors.zesaAmber
+    borderLeftColor: palette.zesaAmber
   },
   tariffTop: {
     flexDirection: 'row',
@@ -81,28 +84,28 @@ export const zesaStyles = StyleSheet.create({
   tariffTitle: {
     fontSize: 12,
     fontWeight: '700',
-    color: Tokens.colors.zesaAmber
+    color: palette.zesaAmber
   },
   tariffUnits: {
     fontSize: 15,
     fontWeight: '900',
-    color: Tokens.colors.textPrimary
+    color: palette.textPrimary
   },
   progressTrack: {
     height: 6,
     borderRadius: 3,
-    backgroundColor: Tokens.colors.background,
+    backgroundColor: palette.background,
     marginVertical: 8,
     overflow: 'hidden'
   },
   progressFill: {
     height: '100%',
-    backgroundColor: Tokens.colors.zesaAmber,
+    backgroundColor: palette.zesaAmber,
     borderRadius: 3
   },
   tariffSub: {
     fontSize: 11,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     lineHeight: 16
   },
   paymentRails: {
@@ -115,22 +118,22 @@ export const zesaStyles = StyleSheet.create({
     minWidth: 140,
     padding: 12,
     borderRadius: Tokens.radii.md,
-    backgroundColor: Tokens.colors.surfaceElevated,
+    backgroundColor: palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: Tokens.colors.border,
+    borderColor: palette.border,
     alignItems: 'center'
   },
   railItemActive: {
-    borderColor: Tokens.colors.hotGold,
+    borderColor: palette.hotGold,
     backgroundColor: 'rgba(245, 166, 35, 0.15)'
   },
   railText: {
     fontSize: 12,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontWeight: '600'
   },
   railTextActive: {
-    color: Tokens.colors.hotGold,
+    color: palette.hotGold,
     fontWeight: '800'
   },
   modalOverlay: {
@@ -148,23 +151,23 @@ export const zesaStyles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 480,
-    backgroundColor: Tokens.colors.surface,
+    backgroundColor: palette.surface,
     borderRadius: Tokens.radii.lg,
     borderWidth: 1,
-    borderColor: Tokens.colors.hotGold,
+    borderColor: palette.hotGold,
     padding: Tokens.spacing.lg
   },
   modalHeader: {
     marginBottom: Tokens.spacing.md
   },
   modalTitle: {
-    color: Tokens.colors.hotGold,
+    color: palette.hotGold,
     fontWeight: '800',
     fontSize: 20,
     marginTop: 6
   },
   modalSub: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: 13,
     marginTop: 2
   },
@@ -173,12 +176,12 @@ export const zesaStyles = StyleSheet.create({
     padding: Tokens.spacing.md,
     borderRadius: Tokens.radii.md,
     borderWidth: 1.5,
-    borderColor: Tokens.colors.hotGold,
+    borderColor: palette.hotGold,
     alignItems: 'center',
     marginVertical: Tokens.spacing.md
   },
   tokenDigits: {
-    color: Tokens.colors.hotGold,
+    color: palette.hotGold,
     fontSize: 20,
     fontWeight: '900',
     letterSpacing: 1.5,
@@ -191,12 +194,12 @@ export const zesaStyles = StyleSheet.create({
   },
   tokenMeta: {
     fontSize: 13,
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     fontWeight: '600'
   },
   vaultNote: {
     fontSize: 11,
-    color: Tokens.colors.zesaGreen,
+    color: palette.zesaGreen,
     marginBottom: Tokens.spacing.md
   },
   actionButtonsRow: {
@@ -210,3 +213,8 @@ export const zesaStyles = StyleSheet.create({
     marginTop: Tokens.spacing.md
   }
 });
+
+export function useZesaStyles() {
+  const { colors } = useHotTheme();
+  return useMemo(() => createZesaStyles(colors), [colors]);
+}

@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { Card } from '../ui';
 import { StoredToken } from '../../services/api';
-import { dashboardStyles } from './dashboard.styles';
+import { useDashboardStyles } from './dashboard.styles';
 
 export interface RecentPurchasesCardProps {
   vaultItems: StoredToken[];
@@ -10,6 +10,7 @@ export interface RecentPurchasesCardProps {
 }
 
 export function RecentPurchasesCard({ vaultItems, onViewAll }: RecentPurchasesCardProps) {
+  const dashboardStyles = useDashboardStyles();
   if (vaultItems.length === 0) return null;
 
   return (

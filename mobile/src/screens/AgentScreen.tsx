@@ -1,3 +1,4 @@
+import { useHotTheme } from '../context/ThemeContext';
 import React from 'react';
 import { View } from 'react-native';
 import {
@@ -15,6 +16,7 @@ import { Tokens } from '../theme/tokens';
 import { useAgentViewModel } from '../viewmodels/useAgentViewModel';
 
 export default function AgentScreen() {
+  const { colors: palette } = useHotTheme();
   const vm = useAgentViewModel();
 
   return (
@@ -40,7 +42,7 @@ export default function AgentScreen() {
             label="Commissions Earned (USD)"
             value={`+$${vm.metrics?.commissionsEarnedUsd.toFixed(2) || '48.60'}`}
             subtitle={`Today's Transactions: ${vm.metrics?.todaySalesCount || 19}`}
-            valueColor={Tokens.colors.zesaGreen}
+            valueColor={palette.zesaGreen}
             borderColor="rgba(16, 185, 129, 0.4)"
           />
         </View>

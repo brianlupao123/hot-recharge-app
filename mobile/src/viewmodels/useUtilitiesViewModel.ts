@@ -1,3 +1,5 @@
+import { useDebitReview } from './useDebitReview';
+import { rechargeProblems } from '../domain/validation/rechargeFormModel';
 import { useState, useEffect, useCallback } from 'react';
 import { Alert } from 'react-native';
 import { ApiService } from '../data/repositories/rechargeRepository';
@@ -6,6 +8,7 @@ import { useWallet } from '../context/WalletContext';
 export type UtilityProvider = 'TELONE' | 'NYARADZO';
 
 export function useUtilitiesViewModel(initialProvider?: UtilityProvider) {
+  const debit = useDebitReview();
   const { currency, toggleCurrency, refreshStockAccounts } = useWallet();
   const [provider, setProvider] = useState<UtilityProvider>(initialProvider || 'TELONE');
   const [accountNumber, setAccountNumber] = useState(
@@ -75,35 +78,47 @@ export function useUtilitiesViewModel(initialProvider?: UtilityProvider) {
     const productId = isNyaradzo ? (currency === 'USD' ? 42 : 15) : currency === 'USD' ? 40 : 31;
     const payCurrency = currency;
 
-    setLoading(true);
-    try {
-      const res = await ApiService.recharge({
-        productId,
-        target: accountNumber.trim(),
-        amount: numAmount,
-        currency: payCurrency,
-        productCode: isNyaradzo ? undefined : selectedCode,
-        notifyNumber: notifyNumber.trim() || '0784529134'
-      });
-      if (res.status !== 'SUCCESS') {
-        Alert.alert('Confirmation pending', res.message || 'Check the Vault for the latest status.');
-        return;
-      }
-
-      void refreshStockAccounts();
-
-      Alert.alert(
-        `${isNyaradzo ? 'Nyaradzo Policy Paid' : 'TelOne Credited'} ✅`,
-        `${res.message}\nReference: ${res.reference}\nReceipt: ${res.receiptNumber}`
-      );
-    } catch (err: any) {
-      Alert.alert('Payment Failed', err?.message || 'Unable to process utility payment.');
-    } finally {
-      setLoading(false);
+    const problems = rechargeProblems({ target: accountNumber, amount, currency: payCurrency, productId });
+    debit.setProblems(problems);
+    if (problems.target || problems.amount) {
+      Alert.alert('Check the recharge details', problems.target || problems.amount);
+      return;
     }
+    debit.open({ service: isNyaradzo ? 'Nyaradzo policy' : 'TelOne', productId, target: accountNumber.trim(), amount: numAmount, currency: payCurrency, recipient: customerInfo?.isValid && customerInfo.accountNumber === accountNumber.trim() ? customerInfo.customerName : undefined }, () => {
+      void (async () => {
+        setLoading(true);
+        try {
+          const res = await ApiService.recharge({
+            productId,
+            target: accountNumber.trim(),
+            amount: numAmount,
+            currency: payCurrency,
+            productCode: isNyaradzo ? undefined : selectedCode,
+            notifyNumber: notifyNumber.trim() || '0784529134'
+          });
+          if (res.status !== 'SUCCESS') {
+            Alert.alert('Confirmation pending', res.message || 'Check the Vault for the latest status.');
+            return;
+          }
+
+          void refreshStockAccounts();
+
+          Alert.alert(
+            `${isNyaradzo ? 'Nyaradzo Policy Paid' : 'TelOne Credited'} ✅`,
+            `${res.message}\nReference: ${res.reference}\nReceipt: ${res.receiptNumber}`
+          );
+        } catch (err: any) {
+          Alert.alert('Payment Failed', err?.message || 'Unable to process utility payment.');
+        } finally {
+          setLoading(false);
+        }
+      })();
+    });
+
   };
 
   return {
+    debit,
     provider,
     switchProvider,
     currency,

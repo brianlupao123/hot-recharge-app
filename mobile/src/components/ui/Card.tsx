@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
+import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, StyleSheet, ViewStyle, TextStyle, StyleProp } from 'react-native';
 import { Tokens } from '../../theme/tokens';
@@ -9,6 +12,8 @@ export interface CardProps {
 }
 
 export function Card({ children, style, elevated = false }: CardProps) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   return (
     <View style={[styles.card, elevated && styles.elevated, style]}>
       {children}
@@ -17,22 +22,32 @@ export function Card({ children, style, elevated = false }: CardProps) {
 }
 
 export function CardHeader({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   return <View style={[styles.header, style]}>{children}</View>;
 }
 
 export function CardTitle({ children, style }: { children: React.ReactNode; style?: StyleProp<TextStyle> }) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   return <Text style={[styles.title, style]}>{children}</Text>;
 }
 
 export function CardDescription({ children, style }: { children: React.ReactNode; style?: StyleProp<TextStyle> }) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   return <Text style={[styles.description, style]}>{children}</Text>;
 }
 
 export function CardContent({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   return <View style={[styles.content, style]}>{children}</View>;
 }
 
 export function CardFooter({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   return <View style={[styles.footer, style]}>{children}</View>;
 }
 
@@ -42,17 +57,17 @@ Card.Description = CardDescription;
 Card.Content = CardContent;
 Card.Footer = CardFooter;
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   card: {
-    backgroundColor: Tokens.colors.surface,
+    backgroundColor: palette.surface,
     borderRadius: Tokens.radii.lg,
     borderWidth: 1,
-    borderColor: Tokens.colors.surfaceBorder,
+    borderColor: palette.surfaceBorder,
     overflow: 'hidden'
   },
   elevated: {
-    backgroundColor: Tokens.colors.surfaceElevated,
-    borderColor: Tokens.colors.surfaceBorderStrong,
+    backgroundColor: palette.surfaceElevated,
+    borderColor: palette.surfaceBorderStrong,
     ...Tokens.shadows.card
   },
   header: {
@@ -63,11 +78,11 @@ const styles = StyleSheet.create({
   title: {
     fontSize: Tokens.typography.h3.fontSize,
     fontWeight: Tokens.typography.h3.fontWeight,
-    color: Tokens.colors.textPrimary
+    color: palette.textPrimary
   },
   description: {
     fontSize: Tokens.typography.caption.fontSize,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     marginTop: Tokens.spacing.xs
   },
   content: {
@@ -79,6 +94,6 @@ const styles = StyleSheet.create({
     paddingBottom: Tokens.spacing.lg,
     paddingTop: Tokens.spacing.sm,
     borderTopWidth: 1,
-    borderTopColor: Tokens.colors.surfaceBorder
+    borderTopColor: palette.surfaceBorder
   }
 });

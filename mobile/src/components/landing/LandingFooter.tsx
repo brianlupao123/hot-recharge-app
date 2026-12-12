@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
+import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -6,6 +9,8 @@ import { Tokens } from '../../theme/tokens';
 import { useResponsive } from '../../hooks/useResponsive';
 
 export function LandingFooter() {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const { isWide } = useResponsive();
   const insets = useSafeAreaInsets();
 
@@ -14,7 +19,7 @@ export function LandingFooter() {
       <Container style={[styles.footerContainer, isWide ? styles.footerRow : styles.footerCol]}>
         <View style={styles.brandCol}>
           <Text style={styles.brandTitle}>
-            HOT<Text style={{ color: Tokens.colors.textPrimary }}>recharge</Text>
+            HOT<Text style={{ color: palette.textPrimary }}>recharge</Text>
           </Text>
           <Text style={styles.brandSub}>
             Next-Generation Zimbabwean Utility & Airtime Infrastructure
@@ -31,11 +36,11 @@ export function LandingFooter() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   footerWrapper: {
     paddingVertical: Tokens.spacing.xxl,
     borderTopWidth: 1,
-    borderTopColor: Tokens.colors.surfaceBorder,
+    borderTopColor: palette.surfaceBorder,
     backgroundColor: '#060A12'
   },
   footerContainer: {
@@ -54,11 +59,11 @@ const styles = StyleSheet.create({
   brandTitle: {
     fontSize: Tokens.typography.h3.fontSize,
     fontWeight: '900',
-    color: Tokens.colors.primary,
+    color: palette.primary,
     marginBottom: Tokens.spacing.xs
   },
   brandSub: {
-    color: Tokens.colors.textMuted,
+    color: palette.textMuted,
     fontSize: Tokens.typography.caption.fontSize,
     lineHeight: 18
   },
@@ -66,11 +71,11 @@ const styles = StyleSheet.create({
     gap: Tokens.spacing.xs
   },
   metaText: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: Tokens.typography.caption.fontSize
   },
   copyText: {
-    color: Tokens.colors.textMuted,
+    color: palette.textMuted,
     fontSize: 11,
     marginTop: Tokens.spacing.xs
   }

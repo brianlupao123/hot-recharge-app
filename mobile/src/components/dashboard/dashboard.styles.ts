@@ -1,8 +1,11 @@
+import { useMemo } from 'react';
+import { useHotTheme } from '../../context/ThemeContext';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
 import { StyleSheet } from 'react-native';
 import { Tokens } from '../../theme/tokens';
 import { Colors } from '../../theme/theme';
 
-export const dashboardStyles = StyleSheet.create({
+const createDashboardStyles = (palette: HotPalette) => StyleSheet.create({
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -13,31 +16,31 @@ export const dashboardStyles = StyleSheet.create({
   appName: {
     fontSize: 22,
     fontWeight: '900',
-    color: Tokens.colors.hotRed,
+    color: palette.hotRed,
     letterSpacing: -0.5
   },
   appSub: {
     fontSize: 12,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     marginTop: 2
   },
   currencyToggle: {
-    backgroundColor: Tokens.colors.surfaceElevated,
+    backgroundColor: palette.surfaceElevated,
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: Tokens.radii.full,
     borderWidth: 1,
-    borderColor: Tokens.colors.hotGold
+    borderColor: palette.hotGold
   },
   currencyToggleText: {
-    color: Tokens.colors.hotGold,
+    color: palette.hotGold,
     fontSize: 11,
     fontWeight: '700'
   },
   balanceCard: {
-    backgroundColor: Tokens.colors.surface,
+    backgroundColor: palette.surface,
     borderWidth: 1.5,
-    borderColor: Tokens.colors.border,
+    borderColor: palette.border,
     borderRadius: Tokens.radii.lg,
     marginBottom: Tokens.spacing.lg
   },
@@ -48,18 +51,18 @@ export const dashboardStyles = StyleSheet.create({
   },
   balanceLabel: {
     fontSize: 11,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontWeight: '600'
   },
   balanceAmount: {
     fontSize: 28,
     fontWeight: '900',
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     marginTop: 4
   },
   currencyCode: {
     fontSize: 14,
-    color: Tokens.colors.hotGold,
+    color: palette.hotGold,
     fontWeight: '700'
   },
   balanceMetaRow: {
@@ -72,17 +75,17 @@ export const dashboardStyles = StyleSheet.create({
   },
   balanceMeta: {
     fontSize: 11,
-    color: Tokens.colors.textMuted
+    color: palette.textMuted
   },
   balanceNetwork: {
     fontSize: 11,
-    color: Tokens.colors.zesaGreen,
+    color: palette.zesaGreen,
     fontWeight: '600'
   },
   sectionTitle: {
     fontSize: 15,
     fontWeight: '800',
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     marginBottom: 10,
     marginTop: 8
   },
@@ -95,7 +98,7 @@ export const dashboardStyles = StyleSheet.create({
   tile: {
     flex: 1,
     minWidth: 140,
-    backgroundColor: Tokens.colors.surface,
+    backgroundColor: palette.surface,
     borderWidth: 1,
     borderRadius: Tokens.radii.md,
     padding: Tokens.spacing.md
@@ -107,11 +110,11 @@ export const dashboardStyles = StyleSheet.create({
   tileTitle: {
     fontSize: 14,
     fontWeight: '800',
-    color: Tokens.colors.textPrimary
+    color: palette.textPrimary
   },
   tileSubtitle: {
     fontSize: 11,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     marginTop: 2
   },
   enterpriseRow: {
@@ -123,7 +126,7 @@ export const dashboardStyles = StyleSheet.create({
   entCard: {
     flex: 1,
     minWidth: 140,
-    backgroundColor: Tokens.colors.surfaceElevated,
+    backgroundColor: palette.surfaceElevated,
     borderWidth: 1,
     borderRadius: Tokens.radii.md,
     padding: Tokens.spacing.md
@@ -135,11 +138,11 @@ export const dashboardStyles = StyleSheet.create({
   entTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: Tokens.colors.textPrimary
+    color: palette.textPrimary
   },
   entSub: {
     fontSize: 10,
-    color: Tokens.colors.textMuted,
+    color: palette.textMuted,
     marginTop: 2
   },
   favoritesRow: {
@@ -148,7 +151,7 @@ export const dashboardStyles = StyleSheet.create({
   },
   chip: {
     marginRight: 8,
-    backgroundColor: Tokens.colors.surfaceElevated
+    backgroundColor: palette.surfaceElevated
   },
   recentHeaderRow: {
     flexDirection: 'row',
@@ -159,12 +162,12 @@ export const dashboardStyles = StyleSheet.create({
   seeAllText: {
     fontSize: 12,
     fontWeight: '700',
-    color: Tokens.colors.hotGold
+    color: palette.hotGold
   },
   txCard: {
-    backgroundColor: Tokens.colors.surface,
+    backgroundColor: palette.surface,
     borderWidth: 1,
-    borderColor: Tokens.colors.border,
+    borderColor: palette.border,
     borderRadius: Tokens.radii.md,
     marginBottom: Tokens.spacing.xs
   },
@@ -176,28 +179,33 @@ export const dashboardStyles = StyleSheet.create({
   txTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: Tokens.colors.textPrimary
+    color: palette.textPrimary
   },
   txTarget: {
     fontSize: 11,
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     marginTop: 2
   },
   txToken: {
     fontSize: 10,
-    color: Tokens.colors.hotGold,
+    color: palette.hotGold,
     fontFamily: 'monospace',
     marginTop: 2
   },
   txAmount: {
     fontSize: 14,
     fontWeight: '800',
-    color: Tokens.colors.textPrimary
+    color: palette.textPrimary
   },
   txKwh: {
     fontSize: 11,
-    color: Tokens.colors.zesaGreen,
+    color: palette.zesaGreen,
     fontWeight: '700',
     marginTop: 2
   }
 });
+
+export function useDashboardStyles() {
+  const { colors } = useHotTheme();
+  return useMemo(() => createDashboardStyles(colors), [colors]);
+}

@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../theme/sunlightVendorTheme';
+import { useHotTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/ui';
 import React, { useState } from 'react';
@@ -12,6 +15,8 @@ import { ApkDownloadQrModal } from '../components/ApkDownloadQrModal';
 import { Tokens } from '../theme/tokens';
 
 export default function LandingScreen({ navigation }: any) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const [qrVisible, setQrVisible] = useState(false);
 
   const { preview } = useAuth();
@@ -42,10 +47,10 @@ export default function LandingScreen({ navigation }: any) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Tokens.colors.canvas
+    backgroundColor: palette.canvas
   },
   content: {
     flexGrow: 1

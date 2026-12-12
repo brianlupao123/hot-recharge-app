@@ -1,48 +1,42 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { PaperProvider } from 'react-native-paper';
-import { NavigationContainer } from '@react-navigation/native';
-import { CustomDarkTheme, Colors } from './src/theme/theme';
+import { MD3LightTheme, PaperProvider } from 'react-native-paper';
+import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import { CustomDarkTheme } from './src/theme/theme';
+import { ThemeProvider, useHotTheme } from './src/context/ThemeContext';
 import { AuthProvider } from './src/context/AuthContext';
 import { WalletProvider } from './src/context/WalletContext';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import AppNavigator from './src/navigation/AppNavigator';
 
-export default function App() {
+function ThemedApp() {
+  const { mode, colors } = useHotTheme();
+  const sunlight = mode === 'sunlight';
+  const paper = sunlight ? MD3LightTheme : CustomDarkTheme;
+  const navigation = sunlight ? DefaultTheme : DarkTheme;
+
   return (
-    <SafeAreaProvider>
-      <PaperProvider theme={CustomDarkTheme}>
-        <ErrorBoundary>
-          <AuthProvider>
-            <WalletProvider>
-              <View style={styles.rootContainer}>
-                <View style={styles.appContainer}>
-                  <NavigationContainer theme={CustomDarkTheme as any}>
-                    <StatusBar style="light" />
-                    <AppNavigator />
-                  </NavigationContainer>
-                </View>
-              </View>
-            </WalletProvider>
-          </AuthProvider>
-        </ErrorBoundary>
-      </PaperProvider>
-    </SafeAreaProvider>
+    <PaperProvider theme={{ ...paper, colors: { ...paper.colors, primary: colors.primary, background: colors.background,
+      surface: colors.surface, onSurface: colors.textPrimary, onSurfaceVariant: colors.textSecondary } }}>
+      <ErrorBoundary>
+        <AuthProvider>
+          <WalletProvider>
+            <View style={{ flex: 1, width: '100%', backgroundColor: colors.background }}>
+              <NavigationContainer theme={{ ...navigation, colors: { ...navigation.colors, primary: colors.primary,
+                background: colors.background, card: colors.surface, text: colors.textPrimary, border: colors.surfaceBorder } }}>
+                <StatusBar style={sunlight ? 'dark' : 'light'} />
+                <AppNavigator />
+              </NavigationContainer>
+            </View>
+          </WalletProvider>
+        </AuthProvider>
+      </ErrorBoundary>
+    </PaperProvider>
   );
 }
 
-const styles = StyleSheet.create({
-  rootContainer: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    width: '100%',
-    minHeight: '100%'
-  },
-  appContainer: {
-    flex: 1,
-    width: '100%',
-    backgroundColor: Colors.background
-  }
-});
+export default function App() {
+  return <SafeAreaProvider><ThemeProvider><ThemedApp /></ThemeProvider></SafeAreaProvider>;
+}

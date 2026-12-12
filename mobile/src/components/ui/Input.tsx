@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
+import { useHotTheme } from '../../context/ThemeContext';
 import React, { useState } from 'react';
 import {
   View,
@@ -13,6 +16,7 @@ import { Tokens } from '../../theme/tokens';
 
 export interface InputProps extends RNTextInputProps {
   label?: string;
+  required?: boolean;
   error?: string;
   helperText?: string;
   leftIcon?: React.ReactNode;
@@ -23,6 +27,7 @@ export interface InputProps extends RNTextInputProps {
 
 export function Input({
   label,
+  required = false,
   error,
   helperText,
   leftIcon,
@@ -32,12 +37,14 @@ export function Input({
   style,
   ...props
 }: InputProps) {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const [secure, setSecure] = useState(isPassword);
   const [focused, setFocused] = useState(false);
 
   return (
     <View style={[styles.container, containerStyle]}>
-      {label && <Text style={styles.label}>{label}</Text>}
+      {label && <Text style={styles.label}>{label}{required ? ' (required)' : ''}</Text>}
 
       <View
         style={[
@@ -49,7 +56,8 @@ export function Input({
         {leftIcon && <View style={styles.leftIconSlot}>{leftIcon}</View>}
 
         <RNTextInput
-          placeholderTextColor={Tokens.colors.textMuted}
+          accessibilityLabel={props.accessibilityLabel ?? label}
+          placeholderTextColor={palette.textMuted}
           secureTextEntry={isPassword ? secure : props.secureTextEntry}
           onFocus={(e) => {
             setFocused(true);
@@ -77,7 +85,7 @@ export function Input({
       </View>
 
       {error ? (
-        <Text style={styles.errorText}>{error}</Text>
+        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.errorText}>⚠ {error}</Text>
       ) : helperText ? (
         <Text style={styles.helperText}>{helperText}</Text>
       ) : null}
@@ -85,32 +93,32 @@ export function Input({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   container: {
     marginBottom: Tokens.spacing.md
   },
   label: {
     fontSize: Tokens.typography.caption.fontSize,
     fontWeight: '600',
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     marginBottom: Tokens.spacing.xs
   },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#121724',
+    backgroundColor: palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: Tokens.colors.surfaceBorderStrong,
+    borderColor: palette.surfaceBorderStrong,
     borderRadius: Tokens.radii.sm,
-    minHeight: 46,
+    minHeight: 48,
     paddingHorizontal: Tokens.spacing.md
   },
   focusedWrapper: {
-    borderColor: Tokens.colors.primary,
-    backgroundColor: '#161D2E'
+    borderColor: palette.primary,
+    backgroundColor: palette.surfaceElevated
   },
   errorWrapper: {
-    borderColor: Tokens.colors.alertRed
+    borderColor: palette.alertRed
   },
   leftIconSlot: {
     marginRight: Tokens.spacing.sm
@@ -124,19 +132,19 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    color: Tokens.colors.textPrimary,
-    fontSize: Tokens.typography.body.fontSize,
+    color: palette.textPrimary,
+    fontSize: 16,
     paddingVertical: Tokens.spacing.sm
   },
   errorText: {
     fontSize: 11,
-    color: Tokens.colors.alertRed,
+    color: palette.alertRed,
     marginTop: 4,
     fontWeight: '500'
   },
   helperText: {
     fontSize: 11,
-    color: Tokens.colors.textMuted,
+    color: palette.textMuted,
     marginTop: 4
   }
 });

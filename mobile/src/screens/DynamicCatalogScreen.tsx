@@ -1,3 +1,7 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../theme/sunlightVendorTheme';
+import { useHotTheme } from '../context/ThemeContext';
+import { PreDebitConfirmModal } from '../components/PreDebitConfirmModal';
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import {
@@ -21,6 +25,8 @@ const WALLET_FILTERS = [
 ];
 
 export default function DynamicCatalogScreen() {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const vm = useDynamicCatalogViewModel();
 
   return (
@@ -71,7 +77,7 @@ export default function DynamicCatalogScreen() {
                 Select V3 Product ({vm.filteredProducts.length})
               </Text>
               <TouchableOpacity onPress={vm.loadCatalog}>
-                <Text style={{ color: Tokens.colors.hotGold, fontSize: 12, fontWeight: '700' }}>
+                <Text style={{ color: palette.hotGold, fontSize: 12, fontWeight: '700' }}>
                   ↻ Sync /products/0
                 </Text>
               </TouchableOpacity>
@@ -106,7 +112,7 @@ export default function DynamicCatalogScreen() {
 
         {/* Dynamic Schema-Driven Form for Selected Product */}
         {vm.selectedProduct && (
-          <Card style={{ marginBottom: Tokens.spacing.lg, borderColor: Tokens.colors.primary }}>
+          <Card style={{ marginBottom: Tokens.spacing.lg, borderColor: palette.primary }}>
             <Card.Header>
               <View style={styles.rowBetween}>
                 <View style={{ flex: 1, paddingRight: 8 }}>
@@ -129,8 +135,11 @@ export default function DynamicCatalogScreen() {
               <Input
                 label={vm.selectedProduct.targetType || 'Target Account / Mobile / Meter'}
                 value={vm.target}
+              error={vm.debit.problems.target}
                 onChangeText={vm.setTarget}
                 placeholder="Enter target account or subscriber number"
+                helperText={vm.selectedProduct.targetInfo}
+                required
               />
 
               {(vm.selectedProduct.supportsCustomerQuery ||
@@ -175,12 +184,12 @@ export default function DynamicCatalogScreen() {
                             {pkg.name} ({pkg.productCode})
                           </Text>
                           {pkg.description ? (
-                            <Text style={{ color: Tokens.colors.textMuted, fontSize: 11 }}>
+                            <Text style={{ color: palette.textMuted, fontSize: 11 }}>
                               {pkg.description}
                             </Text>
                           ) : null}
                         </View>
-                        <Text style={{ color: Tokens.colors.hotGold, fontWeight: '900', fontSize: 13 }}>
+                        <Text style={{ color: palette.hotGold, fontWeight: '900', fontSize: 13 }}>
                           {pkg.currency === 'USD' ? `$${pkg.amount}` : `${pkg.amount} ZiG`}
                         </Text>
                       </TouchableOpacity>
@@ -193,7 +202,8 @@ export default function DynamicCatalogScreen() {
               {(vm.selectedProduct.requiredOptions || []).map((opt) => (
                 <Input
                   key={opt.name}
-                  label={`Required Option: ${opt.name} (${opt.parameterType || 'string'})`}
+                  label={opt.name.toLowerCase() === 'notifynumber' ? 'SMS Receipt Phone Number' : opt.name}
+                  required
                   placeholder={opt.description || `Enter ${opt.name}`}
                   value={vm.optionValues[opt.name] || ''}
                   onChangeText={(v) => vm.setOptionValue(opt.name, v)}
@@ -203,6 +213,7 @@ export default function DynamicCatalogScreen() {
               <Input
                 label={`Amount (${vm.selectedProduct.currency}) • Min ${vm.selectedProduct.minimumRecharge ?? 0.1} / Max ${vm.selectedProduct.maxRecharge ?? 10000}`}
                 value={vm.amount}
+              error={vm.debit.problems.amount}
                 onChangeText={vm.setAmount}
                 keyboardType="decimal-pad"
               />
@@ -237,12 +248,13 @@ export default function DynamicCatalogScreen() {
             </Card.Content>
           </Card>
         )}
+        <PreDebitConfirmModal review={vm.debit.review} onCancel={vm.debit.cancel} onConfirm={vm.debit.confirm} />
       </Container>
     </KeyboardSafeScroll>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   rowBetween: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -264,10 +276,10 @@ const styles = StyleSheet.create({
   },
   filterChipActive: {
     backgroundColor: 'rgba(229, 25, 55, 0.18)',
-    borderColor: Tokens.colors.primary
+    borderColor: palette.primary
   },
   filterChipText: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: 11,
     fontWeight: '600'
   },
@@ -276,7 +288,7 @@ const styles = StyleSheet.create({
     fontWeight: '800'
   },
   sectionTitle: {
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     fontSize: 15,
     fontWeight: '800'
   },
@@ -297,41 +309,41 @@ const styles = StyleSheet.create({
   },
   productPillActive: {
     backgroundColor: 'rgba(229, 25, 55, 0.14)',
-    borderColor: Tokens.colors.primary
+    borderColor: palette.primary
   },
   productIdBadge: {
-    color: Tokens.colors.hotGold,
+    color: palette.hotGold,
     fontSize: 11,
     fontWeight: '900'
   },
   walletBadge: {
-    color: Tokens.colors.textMuted,
+    color: palette.textMuted,
     fontSize: 10,
     fontWeight: '700'
   },
   productName: {
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     fontSize: 12,
     fontWeight: '700',
     marginTop: 4
   },
   productMeta: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: 10,
     marginTop: 3
   },
   selectedTitle: {
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     fontSize: 16,
     fontWeight: '900'
   },
   selectedSub: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: 12,
     marginTop: 2
   },
   dynamicHeading: {
-    color: Tokens.colors.hotGold,
+    color: palette.hotGold,
     fontSize: 12,
     fontWeight: '800',
     marginBottom: 8
@@ -349,7 +361,7 @@ const styles = StyleSheet.create({
   },
   pkgRowActive: {
     backgroundColor: 'rgba(245, 166, 35, 0.14)',
-    borderColor: Tokens.colors.hotGold
+    borderColor: palette.hotGold
   },
   verifiedBox: {
     marginTop: 8,
@@ -360,12 +372,12 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(16, 185, 129, 0.35)'
   },
   verifiedTitle: {
-    color: Tokens.colors.zesaGreen,
+    color: palette.zesaGreen,
     fontSize: 12,
     fontWeight: '800'
   },
   verifiedSub: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: 11,
     marginTop: 2
   },
@@ -375,10 +387,10 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: 'rgba(16, 185, 129, 0.12)',
     borderWidth: 1,
-    borderColor: Tokens.colors.zesaGreen
+    borderColor: palette.zesaGreen
   },
   resultTitle: {
-    color: Tokens.colors.zesaGreen,
+    color: palette.zesaGreen,
     fontWeight: '800',
     fontSize: 13
   },
@@ -390,7 +402,7 @@ const styles = StyleSheet.create({
     marginTop: 6
   },
   resultSub: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: 11,
     marginTop: 4
   }

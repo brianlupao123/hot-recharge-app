@@ -55,9 +55,182 @@ The current batch is identified by its commit subject. The next batch appends th
 | CDX-016 | BATCH-4 | DONE | Added Expo biometric verification for a previously PIN-verified session. Android hardware verification requires a native build. |
 | CDX-017 | BATCH-5 | DONE | Virtualized the Vault and Airtime bundle lists with keyboard-safe list headers and bounded render windows. |
 | CDX-018 | BATCH-5 | DONE | Bumped Android version code to 4 and turned off backups in the Expo manifest. |
+| CDX-019 | BATCH-6 | DONE | Added persistent dark and Sunlight palettes, theme controls, themed navigation and primitives, six landing services and dimmed zero-balance entries. |
+| CDX-020 | BATCH-6 | DONE | Added HOT gateway reachability, outbox count and sync, `*180#` and SMS 180 launchers, and a direct Vault action. |
+| CDX-021 | BATCH-6 | DONE | Added a pre-debit sheet to Airtime, ZESA, Utilities, Dynamic Catalog and Dashboard quick actions. Reviews show target, product, StockAccount, VAT and total. |
+| CDX-026 | BATCH-6 | DONE | Added pure authentication and recharge form validation, inline feedback and a lightweight SVG sign-in backdrop. |
+| CDX-027 | BATCH-6 | DONE | Added Dashboard workflows by account type and a deterministic HOT Copilot. The assistant uses the current gateway catalog, tariff engine and signed-in ledger scope. Its route is mounted through the existing router. |
 
 - Checkpoint 1 closed at `c4ce567f26e2121664c863c0c2a1c5fac778359c`.
 - BATCH-4 passed `powershell -ExecutionPolicy Bypass -File .\\scripts\\verify-codex-gate.ps1`. Server 64/64, both TypeScript checks passed, both Judge QR Hub assets present, mobile guard tests skipped because no mobile test script is configured. The BATCH-4 commit subject is `feat(batch-4): wire mobile gateway and secure sessions`.
 - Production payment initiation uses the existing gateway contract and reports pending until provider confirmation. Offline submissions keep their reference and pending state in the Vault. The sandbox gateway can credit signed-in demo accounts and complete reserved recharges.
 - BATCH-4 commit `8adb723a1aff0d91ec3e7fb747666624bd18109a`.
 - BATCH-5 passed `powershell -ExecutionPolicy Bypass -File .\\scripts\\verify-codex-gate.ps1`. Server 64/64, both TypeScript checks passed, both Judge QR Hub assets present, mobile guard tests skipped. The BATCH-5 commit subject is `feat(batch-5): virtualize lists and harden Android backups`. Android API 24 device performance remains a pilot measurement.
+- BATCH-5 commit `ce7fab38a9df0d13336919a001a427e996a2354f`.
+- BATCH-6 passed `powershell -ExecutionPolicy Bypass -File .\\scripts\\verify-codex-gate.ps1`. Server 67/67, including the original 17 tests and both architecture and route wiring guards. Both TypeScript checks passed and the Judge QR Hub files were present. Mobile guards skipped because the package has no mobile test script.
+- Ten independent mobile smoke assertions passed. Measured contrast was 19.92:1 for dark primary text on canvas, 7.18:1 for dark muted text on cards, 17.74:1 for Sunlight primary text on canvas and 7.58:1 for Sunlight muted text on cards.
+- An offline Expo web export to a temporary directory produced `index.html`, `download.html` and `apk-qr.png`. Native biometric prompts, GSM actions and Android API 24 performance remain unverified on hardware. Production payment initiation awaits provider confirmation. Verification used loopback HTTP and offline HOT fixtures.
+- Resolve the BATCH-6 SHA with `git log -1 --format=%H --fixed-strings --grep="feat(batch-6): add sunlight mode and providerless HOT Copilot"`.
+
+### Changed files by batch
+
+<details>
+<summary>BATCH-4 · 46 files</summary>
+
+~~~text
+Competition-Tracking-Hub/12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md
+mobile/package-lock.json
+mobile/package.json
+mobile/src/components/PaymentStateMachineModal.tsx
+mobile/src/context/AuthContext.tsx
+mobile/src/context/WalletContext.tsx
+mobile/src/core/config/endpoints.ts
+mobile/src/core/http/apiClient.ts
+mobile/src/core/storage/localStorage.ts
+mobile/src/core/storage/meterFleetStorage.ts
+mobile/src/core/storage/secureSessionStore.ts
+mobile/src/core/storage/vaultStorage.ts
+mobile/src/core/sync/singleFlightOutbox.ts
+mobile/src/data/datasources/hotV3RemoteDataSource.ts
+mobile/src/data/datasources/v3CatalogSeed.ts
+mobile/src/data/repositories/authRepository.ts
+mobile/src/data/repositories/rechargeRepository.ts
+mobile/src/domain/entities/recharge.ts
+mobile/src/domain/entities/session.ts
+mobile/src/domain/repositories/IAuthRepository.ts
+mobile/src/domain/repositories/IRechargeRepository.ts
+mobile/src/domain/services/carrierDetector.ts
+mobile/src/domain/services/lifelineEstimator.ts
+mobile/src/domain/services/spendingAnalytics.ts
+mobile/src/navigation/AppNavigator.tsx
+mobile/src/screens/DashboardScreen.tsx
+mobile/src/screens/LandingScreen.tsx
+mobile/src/screens/WalletScreen.tsx
+mobile/src/screens/ZesaScreen.tsx
+mobile/src/services/api.ts
+mobile/src/services/auth.ts
+mobile/src/services/websocket.ts
+mobile/src/viewmodels/useAgentViewModel.ts
+mobile/src/viewmodels/useAirtimeViewModel.ts
+mobile/src/viewmodels/useAnalyticsViewModel.ts
+mobile/src/viewmodels/useAuthViewModel.ts
+mobile/src/viewmodels/useDashboardViewModel.ts
+mobile/src/viewmodels/useDynamicCatalogViewModel.ts
+mobile/src/viewmodels/useMeterFleetViewModel.ts
+mobile/src/viewmodels/usePaymentFlow.ts
+mobile/src/viewmodels/useUtilitiesViewModel.ts
+mobile/src/viewmodels/useVaultViewModel.ts
+mobile/src/viewmodels/useWalletViewModel.ts
+mobile/src/viewmodels/useZesaViewModel.ts
+server/src/modules/recharges/routes.ts
+server/tests/guards/routeWiring.test.ts
+~~~
+
+</details>
+
+<details>
+<summary>BATCH-5 · 5 files</summary>
+
+~~~text
+Competition-Tracking-Hub/12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md
+mobile/app.json
+mobile/src/components/airtime/BundlePackageList.tsx
+mobile/src/screens/AirtimeScreen.tsx
+mobile/src/screens/VaultScreen.tsx
+~~~
+
+</details>
+
+<details>
+<summary>BATCH-6 · 86 files</summary>
+
+~~~text
+Competition-Tracking-Hub/12_CODEX_SDLC_IMPLEMENTATION_MARKING_LEDGER.md
+mobile/App.tsx
+mobile/src/components/airtime/airtime.styles.ts
+mobile/src/components/airtime/AirtimeAmountCard.tsx
+mobile/src/components/airtime/BundlePackageList.tsx
+mobile/src/components/airtime/CarrierInputCard.tsx
+mobile/src/components/analytics/analytics.styles.ts
+mobile/src/components/analytics/CategoryBreakdownCard.tsx
+mobile/src/components/analytics/FiscalInvoiceCard.tsx
+mobile/src/components/ApkDownloadQrModal.tsx
+mobile/src/components/AuthBackdrop.tsx
+mobile/src/components/CameraMeterScannerModal.tsx
+mobile/src/components/ConnectivityBanner.tsx
+mobile/src/components/CopilotDrawer.tsx
+mobile/src/components/dashboard/dashboard.styles.ts
+mobile/src/components/dashboard/DashboardHeader.tsx
+mobile/src/components/dashboard/EnterpriseSystemsGrid.tsx
+mobile/src/components/dashboard/RecentPurchasesCard.tsx
+mobile/src/components/dashboard/RoleHighlights.tsx
+mobile/src/components/dashboard/ServiceGrid.tsx
+mobile/src/components/dashboard/WalletBalanceBanner.tsx
+mobile/src/components/ExecutiveSpeedBar.tsx
+mobile/src/components/fleet/MeterFleetItem.tsx
+mobile/src/components/landing/LandingFooter.tsx
+mobile/src/components/landing/LandingHero.tsx
+mobile/src/components/landing/LandingNavbar.tsx
+mobile/src/components/landing/LandingServiceGrid.tsx
+mobile/src/components/landing/LandingStepper.tsx
+mobile/src/components/PreDebitConfirmModal.tsx
+mobile/src/components/ThemeToggle.tsx
+mobile/src/components/ui/Button.tsx
+mobile/src/components/ui/Card.tsx
+mobile/src/components/ui/Container.tsx
+mobile/src/components/ui/DataRow.tsx
+mobile/src/components/ui/HelperBanner.tsx
+mobile/src/components/ui/Input.tsx
+mobile/src/components/ui/KeyboardSafeScroll.tsx
+mobile/src/components/ui/KpiCard.tsx
+mobile/src/components/ui/PageHeader.tsx
+mobile/src/components/ui/Tabs.tsx
+mobile/src/components/vault/VaultTokenCard.tsx
+mobile/src/components/wallet/AccountProfileCard.tsx
+mobile/src/components/wallet/DepositFormCard.tsx
+mobile/src/components/wallet/wallet.styles.ts
+mobile/src/components/wallet/WalletBalanceGrid.tsx
+mobile/src/components/zesa/MeterVerificationCard.tsx
+mobile/src/components/zesa/PaymentRailSelector.tsx
+mobile/src/components/zesa/TariffOptimizerCard.tsx
+mobile/src/components/zesa/TokenSuccessModal.tsx
+mobile/src/components/zesa/zesa.styles.ts
+mobile/src/context/ThemeContext.tsx
+mobile/src/core/network/ussdFallback.ts
+mobile/src/data/repositories/assistantRepository.ts
+mobile/src/domain/validation/authFormModel.ts
+mobile/src/domain/validation/rechargeFormModel.ts
+mobile/src/navigation/AppNavigator.tsx
+mobile/src/screens/AgentScreen.tsx
+mobile/src/screens/AirtimeScreen.tsx
+mobile/src/screens/AnalyticsScreen.tsx
+mobile/src/screens/DashboardScreen.tsx
+mobile/src/screens/DynamicCatalogScreen.tsx
+mobile/src/screens/LandingScreen.tsx
+mobile/src/screens/LoginScreen.tsx
+mobile/src/screens/MeterFleetScreen.tsx
+mobile/src/screens/UtilitiesScreen.tsx
+mobile/src/screens/VaultScreen.tsx
+mobile/src/screens/ZesaScreen.tsx
+mobile/src/theme/sunlightVendorTheme.ts
+mobile/src/theme/tokens.ts
+mobile/src/types/index.ts
+mobile/src/viewmodels/useAirtimeViewModel.ts
+mobile/src/viewmodels/useAnalyticsViewModel.ts
+mobile/src/viewmodels/useAssistantViewModel.ts
+mobile/src/viewmodels/useAuthViewModel.ts
+mobile/src/viewmodels/useConnectivity.ts
+mobile/src/viewmodels/useDashboardViewModel.ts
+mobile/src/viewmodels/useDebitReview.ts
+mobile/src/viewmodels/useDynamicCatalogViewModel.ts
+mobile/src/viewmodels/useUtilitiesViewModel.ts
+mobile/src/viewmodels/useZesaViewModel.ts
+server/src/modules/accounts/routes.ts
+server/src/modules/assistant/routes.ts
+server/src/modules/assistant/service.ts
+server/src/router.ts
+server/tests/integration/assistantEndpoint.test.ts
+server/tests/integration/mobilePayment.test.ts
+~~~
+
+</details>

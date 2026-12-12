@@ -1,19 +1,22 @@
+import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { Tokens } from '../../theme/tokens';
-import { dashboardStyles } from './dashboard.styles';
+import { useDashboardStyles } from './dashboard.styles';
 
 export interface EnterpriseSystemsGridProps {
   onNavigate: (screen: string) => void;
 }
 
 export function EnterpriseSystemsGrid({ onNavigate }: EnterpriseSystemsGridProps) {
+  const { colors: palette } = useHotTheme();
+  const dashboardStyles = useDashboardStyles();
   return (
     <View>
       <Text style={dashboardStyles.sectionTitle}>Enterprise Subsystems</Text>
       <View style={dashboardStyles.enterpriseRow}>
         <TouchableOpacity
-          style={[dashboardStyles.entCard, { borderColor: Tokens.colors.hotGold }]}
+          style={[dashboardStyles.entCard, { borderColor: palette.hotGold }]}
           onPress={() => onNavigate('Fleet')}
         >
           <Text style={dashboardStyles.entEmoji}>🏢</Text>
@@ -22,7 +25,7 @@ export function EnterpriseSystemsGrid({ onNavigate }: EnterpriseSystemsGridProps
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[dashboardStyles.entCard, { borderColor: Tokens.colors.zesaGreen }]}
+          style={[dashboardStyles.entCard, { borderColor: palette.zesaGreen }]}
           onPress={() => onNavigate('Analytics')}
         >
           <Text style={dashboardStyles.entEmoji}>📊</Text>
@@ -31,7 +34,7 @@ export function EnterpriseSystemsGrid({ onNavigate }: EnterpriseSystemsGridProps
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[dashboardStyles.entCard, { borderColor: Tokens.colors.cszBlue }]}
+          style={[dashboardStyles.entCard, { borderColor: palette.cszBlue }]}
           onPress={() => onNavigate('Agent')}
         >
           <Text style={dashboardStyles.entEmoji}>🏪</Text>

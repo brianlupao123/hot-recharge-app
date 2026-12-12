@@ -1,3 +1,6 @@
+import { useMemo } from 'react';
+import type { HotPalette } from '../../theme/sunlightVendorTheme';
+import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Container } from '../ui';
@@ -5,6 +8,8 @@ import { Tokens } from '../../theme/tokens';
 import { useResponsive } from '../../hooks/useResponsive';
 
 export function LandingStepper() {
+  const { colors: palette } = useHotTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const { isWide } = useResponsive();
 
   const steps = [
@@ -34,14 +39,14 @@ export function LandingStepper() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (palette: HotPalette) => StyleSheet.create({
   stepperWrapper: {
     paddingVertical: Tokens.spacing.xl,
     borderTopWidth: 1,
-    borderTopColor: Tokens.colors.surfaceBorder
+    borderTopColor: palette.surfaceBorder
   },
   preTitle: {
-    color: Tokens.colors.secondary,
+    color: palette.secondary,
     fontSize: Tokens.typography.caption.fontSize,
     fontWeight: '800',
     letterSpacing: 1.5,
@@ -50,7 +55,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: Tokens.typography.h2.fontSize,
     fontWeight: Tokens.typography.h2.fontWeight,
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     marginBottom: Tokens.spacing.xl
   },
   stepGrid: {
@@ -64,28 +69,28 @@ const styles = StyleSheet.create({
   },
   stepCard: {
     flex: 1,
-    backgroundColor: Tokens.colors.surface,
+    backgroundColor: palette.surface,
     borderRadius: Tokens.radii.md,
     borderLeftWidth: 3,
-    borderLeftColor: Tokens.colors.primary,
+    borderLeftColor: palette.primary,
     borderWidth: 1,
-    borderColor: Tokens.colors.surfaceBorder,
+    borderColor: palette.surfaceBorder,
     padding: Tokens.spacing.md
   },
   stepNum: {
-    color: Tokens.colors.secondary,
+    color: palette.secondary,
     fontSize: Tokens.typography.caption.fontSize,
     fontWeight: '900',
     marginBottom: Tokens.spacing.xs
   },
   stepTitle: {
-    color: Tokens.colors.textPrimary,
+    color: palette.textPrimary,
     fontSize: Tokens.typography.h4.fontSize,
     fontWeight: Tokens.typography.h4.fontWeight,
     marginBottom: Tokens.spacing.xs
   },
   stepDesc: {
-    color: Tokens.colors.textSecondary,
+    color: palette.textSecondary,
     fontSize: 12,
     lineHeight: 18
   }

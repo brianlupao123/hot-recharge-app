@@ -1,3 +1,4 @@
+import { useDebitReview } from './useDebitReview';
 import { useState, useEffect, useCallback } from 'react';
 import { ApiService } from '../data/repositories/rechargeRepository';
 import type { StoredToken } from '../domain/entities/recharge';
@@ -33,17 +34,23 @@ export function useDashboardViewModel() {
     try { await loadDashboardData(); } finally { setRefreshing(false); }
   }, [loadDashboardData]);
 
+  const debit = useDebitReview();
   const payment = usePaymentFlow(() => { void loadDashboardData().catch(() => undefined); });
-  const runQuickZesaRecharge = () => payment.start({ target: '04192837461', amount: 20, currency: 'USD',
-    paymentMethod: 'EcoCash', isZesa: true, phone: user?.phone });
+  const runQuickZesaRecharge = async () => {
+    const order = { target: '04192837461', amount: 20, currency: 'USD' as const, paymentMethod: 'EcoCash', isZesa: true, phone: user?.phone };
+    const verified = await ApiService.verifyCustomer(41, order.target).catch(() => undefined);
+    debit.open({ ...order, recipient: verified?.isValid ? verified.customerName : undefined, service: 'ZETDC prepaid electricity', productId: 41 }, () => { void payment.start(order); });
+  };
   const runQuickAirtimeRecharge = () => {
     if (!user?.phone) return;
-    void payment.start({ target: user.phone, amount: 5, currency: 'USD', paymentMethod: 'OneMoney', isZesa: false, phone: user.phone });
+    const order = { target: user.phone, amount: 5, currency: 'USD' as const, paymentMethod: 'OneMoney', isZesa: false, phone: user.phone };
+    debit.open({ ...order, service: 'Universal airtime', productId: 100, recipient: user.name }, () => { void payment.start(order); });
   };
 
   return {
     user,
     payment,
+    debit,
     runQuickZesaRecharge,
     runQuickAirtimeRecharge,
     currency,
