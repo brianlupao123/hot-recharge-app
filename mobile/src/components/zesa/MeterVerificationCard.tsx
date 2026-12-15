@@ -9,6 +9,8 @@ export interface MeterVerificationCardProps {
   onMeterChange: (val: string) => void;
   validating: boolean;
   customerInfo: any;
+  verificationUnavailable?: string | null;
+  isSandbox?: boolean;
   onScanPress: () => void;
 }
 
@@ -18,6 +20,8 @@ export function MeterVerificationCard({
   onMeterChange,
   validating,
   customerInfo,
+  verificationUnavailable,
+  isSandbox,
   onScanPress
 }: MeterVerificationCardProps) {
   const zesaStyles = useZesaStyles();
@@ -30,28 +34,39 @@ export function MeterVerificationCard({
             📷 Scan Card
           </Button>
         </View>
-        <Card.Description>Enter 11-digit or 13-digit meter number for real-time validation</Card.Description>
+        <Card.Description>Enter 11-digit meter number for mandatory holder verification</Card.Description>
       </Card.Header>
       <Card.Content>
         <Input
           label="Meter Number"
           required
           helperText="Enter all 11 digits without spaces."
-          placeholder="e.g. 04192837461"
+          placeholder="Enter customer 11-digit ZETDC meter"
           value={meterNumber}
           error={error}
           onChangeText={onMeterChange}
           keyboardType="number-pad"
         />
-        <Button variant="ghost" onPress={() => onMeterChange("04192837461")}>Use sample meter</Button>
+        {isSandbox && (
+          <Button variant="ghost" onPress={() => onMeterChange('04192837461')}>
+            Use sandbox sample meter (04192837461)
+          </Button>
+        )}
 
         {validating && (
           <View style={zesaStyles.statusBox}>
-            <Badge variant="info" label="Querying ZETDC Database..." size="sm" />
+            <Badge variant="info" label="Querying ZETDC Directory..." size="sm" />
           </View>
         )}
 
-        {customerInfo && (
+        {verificationUnavailable && !validating && (
+          <View style={[zesaStyles.verifiedBox, { borderColor: 'rgba(245, 166, 35, 0.45)' }]}>
+            <Badge variant="warning" label="VERIFICATION UNAVAILABLE" size="sm" />
+            <Text style={[zesaStyles.verifiedAddress, { marginTop: 6 }]}>{verificationUnavailable}</Text>
+          </View>
+        )}
+
+        {customerInfo && customerInfo.isValid && (
           <View style={zesaStyles.verifiedBox}>
             <View style={zesaStyles.verifiedTop}>
               <Text style={zesaStyles.verifiedName}>✓ {customerInfo.customerName}</Text>
@@ -63,6 +78,17 @@ export function MeterVerificationCard({
             {customerInfo.meterType && (
               <Text style={zesaStyles.verifiedMeter}>Meter Type: {customerInfo.meterType}</Text>
             )}
+          </View>
+        )}
+
+        {customerInfo && !customerInfo.isValid && (
+          <View style={[zesaStyles.verifiedBox, { borderColor: 'rgba(239, 68, 68, 0.5)' }]}>
+            <View style={zesaStyles.verifiedTop}>
+              <Text style={[zesaStyles.verifiedName, { color: '#EF4444' }]}>
+                ✕ {customerInfo.customerName || 'Meter not verified'}
+              </Text>
+              <Badge variant="error" label="INVALID METER" size="sm" />
+            </View>
           </View>
         )}
       </Card.Content>

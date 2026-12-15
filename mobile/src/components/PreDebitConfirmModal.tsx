@@ -18,12 +18,15 @@ export function PreDebitConfirmModal({ review, onCancel, onConfirm }: {
             <Card.Header><Card.Title>Review debit</Card.Title></Card.Header>
             <Card.Content>
               <DataRow label="Service" value={review.service + ' #' + review.productId} />
-              <DataRow label="Recipient" value={review.recipient || 'Name unavailable'} />
+              <DataRow label="Recipient" value={review.recipient || 'Verified customer not required / unavailable'} />
               <DataRow label="Target" value={review.target} />
+              <DataRow label="Payment method" value={review.paymentMethod} />
               <DataRow label="StockAccount" value={'#' + account.id + ' ' + account.name} />
               <DataRow label="Tax" value={account.isUtility ? '0% VAT · segregated utility' : '15% VAT · standard telecom'} />
               <DataRow label="Total debit" value={review.currency + ' ' + review.amount.toFixed(2)} highlight />
-              <Text style={{ color: colors.textSecondary, marginBottom: 12 }}>Check the amount and recipient before continuing.</Text>
+              <Text style={{ color: colors.textSecondary, marginBottom: 12 }}>
+                Verify recipient, amount, currency, and payment method before approving this debit.
+              </Text>
               <Button size="lg" onPress={onConfirm} accessibilityLabel="Confirm and debit">Confirm &amp; Debit</Button>
               <Button size="lg" variant="ghost" onPress={onCancel} accessibilityLabel="Cancel debit">Cancel</Button>
             </Card.Content>

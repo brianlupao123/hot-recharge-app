@@ -1,6 +1,8 @@
 import { useDebitReview } from './useDebitReview';
 import { rechargeProblems } from '../domain/validation/rechargeFormModel';
-import { useState, useEffect, useMemo } from 'react';
+import { createVerificationTracker, type VerifiedRecipientRecord } from '../domain/services/verificationTracker';
+import { classifyPurchaseOutcome } from '../domain/services/purchaseOutcome';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Alert } from 'react-native';
 import { ApiService } from '../data/repositories/rechargeRepository';
 import { useWallet } from '../context/WalletContext';
@@ -26,28 +28,42 @@ export interface DynamicV3Product {
   metaData?: Record<string, any>;
 }
 
-/**
- * MVVM ViewModel for Generic Dynamic HOT V3 Product Explorer (/products/0 + requiredOptions + /query/stock/{ProductId})
- */
+const VERIFICATION_MANDATORY_PRODUCTS = new Set([15, 24, 30, 31, 32, 33, 40, 41, 42]);
+
 export function useDynamicCatalogViewModel() {
   const debit = useDebitReview();
+  const trackerRef = useRef(createVerificationTracker());
   const { refreshStockAccounts } = useWallet();
   const [products, setProducts] = useState<DynamicV3Product[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [search, setSearch] = useState('');
-  const [walletFilter, setWalletFilter] = useState<number>(0); // 0 = All, 1..4 = StockAccounts
+  const [walletFilter, setWalletFilter] = useState<number>(0);
 
   const [selectedProduct, setSelectedProduct] = useState<DynamicV3Product | null>(null);
   const [stockPackages, setStockPackages] = useState<any[]>([]);
   const [loadingStock, setLoadingStock] = useState(false);
 
-  const [target, setTarget] = useState('0784529134');
-  const [amount, setAmount] = useState('5');
+  const [target, setTargetState] = useState('');
+  const [amount, setAmountState] = useState('');
   const [optionValues, setOptionValues] = useState<Record<string, string>>({});
-  const [customerInfo, setCustomerInfo] = useState<any>(null);
+  const [customerInfo, setCustomerInfo] = useState<VerifiedRecipientRecord | null>(null);
+  const [verificationUnavailable, setVerificationUnavailable] = useState<string | null>(null);
   const [verifyingCustomer, setVerifyingCustomer] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [lastResult, setLastResult] = useState<any>(null);
+
+  const setTarget = (val: string) => {
+    debit.cancel();
+    trackerRef.current.invalidate();
+    setCustomerInfo(null);
+    setVerificationUnavailable(null);
+    setTargetState(val);
+  };
+
+  const setAmount = (val: string) => {
+    debit.cancel();
+    setAmountState(val);
+  };
 
   const loadCatalog = async () => {
     setLoadingCatalog(true);
@@ -67,40 +83,21 @@ export function useDynamicCatalogViewModel() {
   }, []);
 
   const selectProduct = async (prod: DynamicV3Product) => {
+    debit.cancel();
+    trackerRef.current.invalidate();
     setSelectedProduct(prod);
     setCustomerInfo(null);
+    setVerificationUnavailable(null);
     setLastResult(null);
+    setTargetState('');
+    setAmountState('');
 
-    // Smart default target & amount based on dynamic product metadata
-    const isElectricity = prod.productId === 41 || prod.productId === 24 || prod.category === 'Electricity';
-    const isNyaradzo = prod.productId === 15 || prod.productId === 42 || prod.network === 'Nyaradzo';
-    const isTelOne = [30, 31, 32, 33, 40].includes(prod.productId) || prod.network === 'TelOne';
-
-    setTarget(
-      isElectricity
-        ? '04192837461'
-        : isNyaradzo
-        ? 'NYR-884920'
-        : isTelOne
-        ? '0242700123'
-        : '0784529134'
-    );
-
-    const minAmt = Number(prod.minimumRecharge || (prod.currency === 'ZiG' ? 50 : 1));
-    setAmount(String(Math.max(minAmt, prod.currency === 'ZiG' ? 100 : 5)));
-
-    // Pre-initialize dynamic requiredOptions
     const defaults: Record<string, string> = {};
     (prod.requiredOptions || []).forEach((opt) => {
-      if (opt.name.toLowerCase().includes('notify')) {
-        defaults[opt.name] = '0784529134';
-      } else {
-        defaults[opt.name] = '';
-      }
+      defaults[opt.name] = '';
     });
     setOptionValues(defaults);
 
-    // Dynamically query /query/stock/{ProductId} if applicable
     const needsStock =
       prod.hasDynamicStock ||
       (prod.requiredOptions || []).some((o) => o.name.toLowerCase() === 'productcode') ||
@@ -117,7 +114,7 @@ export function useDynamicCatalogViewModel() {
             ProductCode: String(pkgs[0].productCode)
           }));
           if (pkgs[0].amount) {
-            setAmount(String(pkgs[0].amount));
+            setAmountState(String(pkgs[0].amount));
           }
         }
       } catch {
@@ -131,17 +128,30 @@ export function useDynamicCatalogViewModel() {
   };
 
   const setOptionValue = (key: string, val: string) => {
+    debit.cancel();
     setOptionValues((prev) => ({ ...prev, [key]: val }));
   };
 
   const verifyCustomer = async () => {
     if (!selectedProduct || !target.trim()) return;
+    const cleanTarget = target.trim();
+    const reqId = trackerRef.current.begin({
+      productId: selectedProduct.productId,
+      target: cleanTarget,
+      currency: selectedProduct.currency
+    });
+    setCustomerInfo(null);
+    setVerificationUnavailable(null);
     setVerifyingCustomer(true);
     try {
-      const info = await ApiService.verifyCustomer(selectedProduct.productId, target.trim());
-      setCustomerInfo(info);
+      const info = await ApiService.verifyCustomer(selectedProduct.productId, cleanTarget);
+      if (trackerRef.current.accept(reqId, info)) {
+        setCustomerInfo(trackerRef.current.current());
+      }
     } catch (err: any) {
-      Alert.alert('Customer Query', err?.message || 'Could not verify customer account.');
+      const msg = err?.message || 'Could not verify customer account.';
+      setVerificationUnavailable(msg);
+      Alert.alert('Customer Verification Unavailable', msg);
     } finally {
       setVerifyingCustomer(false);
     }
@@ -149,17 +159,9 @@ export function useDynamicCatalogViewModel() {
 
   const executeDynamicRecharge = async () => {
     if (!selectedProduct) return;
-    const numericAmount = parseFloat(amount);
-    if (!target.trim()) {
-      Alert.alert('Missing Target', `Please enter ${selectedProduct.targetType || 'target account'}.`);
-      return;
-    }
-    if (isNaN(numericAmount) || numericAmount <= 0) {
-      Alert.alert('Invalid Amount', 'Please enter a valid recharge amount.');
-      return;
-    }
+    const cleanTarget = target.trim();
+    const numericAmount = Number(amount);
 
-    // Validate requiredOptions dynamically
     for (const opt of selectedProduct.requiredOptions || []) {
       if (!optionValues[opt.name]?.trim()) {
         Alert.alert('Required V3 Option Missing', `Please provide ${opt.name} (${opt.description || 'required by HOT V3'}).`);
@@ -167,48 +169,106 @@ export function useDynamicCatalogViewModel() {
       }
     }
 
-    const problems = rechargeProblems({ target, amount, currency: selectedProduct.currency, productId: selectedProduct.productId });
+    const problems = rechargeProblems({
+      target: cleanTarget,
+      amount,
+      currency: selectedProduct.currency,
+      productId: selectedProduct.productId
+    });
     debit.setProblems(problems);
     if (problems.target || problems.amount) {
       Alert.alert('Check the recharge details', problems.target || problems.amount);
       return;
     }
-    debit.open({ service: selectedProduct.name, productId: selectedProduct.productId, accountTypeId: selectedProduct.accountTypeId, target: target.trim(), amount: numericAmount, currency: selectedProduct.currency, recipient: customerInfo?.isValid && customerInfo.accountNumber === target.trim() ? customerInfo.customerName : undefined }, () => {
-      void (async () => {
-        setSubmitting(true);
-        try {
-          const res = await ApiService.recharge({
-            productId: selectedProduct.productId,
-            target: target.trim(),
-            amount: numericAmount,
-            currency: selectedProduct.currency,
-            productCode: optionValues.ProductCode || undefined,
-            notifyNumber: optionValues.NotifyNumber || undefined,
-            rechargeOptions: optionValues
-          });
-          if (res.status !== 'SUCCESS') {
-            Alert.alert('Confirmation pending', res.message || 'Check the Vault for the latest status.');
-            return;
+
+    const needsVerification =
+      Boolean(selectedProduct.supportsCustomerQuery) || VERIFICATION_MANDATORY_PRODUCTS.has(selectedProduct.productId);
+
+    if (needsVerification) {
+      if (verificationUnavailable) {
+        await ApiService.saveDraft('dynamic_catalog', {
+          productId: selectedProduct.productId,
+          target: cleanTarget,
+          amount,
+          optionValues,
+          savedAt: new Date().toISOString()
+        });
+        Alert.alert(
+          'Verification Unavailable — Draft Saved',
+          `${verificationUnavailable}\n\nYour entry was saved as a draft. Payment is blocked until the recipient can be verified.`
+        );
+        return;
+      }
+      if (
+        !trackerRef.current.matches({
+          productId: selectedProduct.productId,
+          target: cleanTarget,
+          currency: selectedProduct.currency
+        }) ||
+        !customerInfo?.isValid
+      ) {
+        Alert.alert(
+          'Recipient Verification Required',
+          customerInfo && !customerInfo.isValid
+            ? customerInfo.customerName || 'Account was rejected by provider verification.'
+            : 'Verify the recipient account first before approving this payment.'
+        );
+        return;
+      }
+    }
+
+    const walletNames = ['', 'ZiG (#1)', 'ZiG Utility (#2)', 'USD (#3)', 'USD Utility (#4)'];
+    const paymentMethod = `Wallet (StockAccount ${walletNames[selectedProduct.accountTypeId] || '#' + selectedProduct.accountTypeId})`;
+
+    debit.open(
+      {
+        service: selectedProduct.name,
+        productId: selectedProduct.productId,
+        accountTypeId: selectedProduct.accountTypeId,
+        target: cleanTarget,
+        amount: numericAmount,
+        currency: selectedProduct.currency,
+        paymentMethod,
+        recipient: customerInfo?.isValid ? customerInfo.customerName : undefined
+      },
+      () => {
+        void (async () => {
+          setSubmitting(true);
+          try {
+            const res = await ApiService.recharge({
+              productId: selectedProduct.productId,
+              target: cleanTarget,
+              amount: numericAmount,
+              currency: selectedProduct.currency,
+              productCode: optionValues.ProductCode || undefined,
+              notifyNumber: optionValues.NotifyNumber || undefined,
+              rechargeOptions: optionValues
+            });
+            const outcome = classifyPurchaseOutcome(res, selectedProduct.productId);
+            const warnSuffix = outcome.storageWarning ? `\n\nStorage Notice: ${outcome.storageWarning}` : '';
+
+            if (outcome.kind !== 'DELIVERED') {
+              Alert.alert(outcome.headline, `${outcome.detail}${warnSuffix}`);
+              return;
+            }
+            setLastResult(res);
+            await refreshStockAccounts();
+
+            Alert.alert(
+              'Dynamic V3 Recharge Confirmed',
+              `${selectedProduct.name} (#${selectedProduct.productId})\nTarget: ${cleanTarget}\nAmount: ${selectedProduct.currency} ${numericAmount.toFixed(2)}\nRef: ${outcome.reference}` +
+                (res.token ? `\nToken: ${res.token}` : '') +
+                (res.pin ? `\nPIN: ${res.pin}` : '') +
+                warnSuffix
+            );
+          } catch (err: any) {
+            Alert.alert('Recharge Declined', err?.message || 'Gateway rejected request.');
+          } finally {
+            setSubmitting(false);
           }
-          setLastResult(res);
-          const isUtility = selectedProduct.accountTypeId === 2 || selectedProduct.accountTypeId === 4;
-
-          await refreshStockAccounts();
-
-          Alert.alert(
-            'Dynamic V3 Recharge Succeeded! ✅',
-            `${selectedProduct.name} (#${selectedProduct.productId})\nTarget: ${target}\nAmount: ${selectedProduct.currency} ${numericAmount.toFixed(2)}` +
-              (res.token ? `\nToken: ${res.token}` : '') +
-              (res.pin ? `\nPIN: ${res.pin}` : '')
-          );
-        } catch (err: any) {
-          Alert.alert('Recharge Failed (Logged to Vault)', err?.message || 'Gateway rejected request.');
-        } finally {
-          setSubmitting(false);
-        }
-      })();
-    });
-
+        })();
+      }
+    );
   };
 
   const filteredProducts = useMemo(() => {
@@ -246,6 +306,7 @@ export function useDynamicCatalogViewModel() {
     optionValues,
     setOptionValue,
     customerInfo,
+    verificationUnavailable,
     verifyingCustomer,
     verifyCustomer,
     submitting,

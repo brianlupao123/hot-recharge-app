@@ -1,3 +1,5 @@
+export type VerificationSource = 'SERVER_VERIFIED' | 'LOCAL_CACHE' | 'NOT_FOUND_ON_SERVER';
+
 export interface StoredToken {
   id: string;
   agentReference?: string;
@@ -18,6 +20,17 @@ export interface StoredToken {
   productId?: number;
   meterSerial?: string;
   syncStatus?: 'SYNCED' | 'QUEUED_OFFLINE';
+  verificationSource?: VerificationSource;
+  lastVerifiedAt?: string;
+  storageSaved?: boolean;
+  storageWarning?: string;
+}
+
+export interface TransactionAuditResult {
+  item?: StoredToken;
+  verificationSource: VerificationSource;
+  lastVerifiedAt?: string;
+  recoveryHint?: string;
 }
 
 export interface StockAccountItem {
@@ -50,11 +63,14 @@ export interface SavedMeter {
 
 export interface AgentMetrics {
   isAgentMode: boolean;
-  floatBalanceUsd: number;
-  floatBalanceZig: number;
-  commissionsEarnedUsd: number;
-  todaySalesCount: number;
-  tillNumber: string;
+  available: boolean;
+  floatBalanceUsd: number | null;
+  floatBalanceZig: number | null;
+  commissionsEarnedUsd: number | null;
+  commissionsEarnedZig?: number | null;
+  todaySalesCount: number | null;
+  pendingCount?: number | null;
+  tillNumber: string | null;
   commissionRates: {
     airtime: string;
     zesa: string;
@@ -71,6 +87,8 @@ export interface AnalyticsSummary {
   topMeter: string;
   teloneTotal: CurrencyTotals;
   nyaradzoTotal: CurrencyTotals;
+  isPartialOffline?: boolean;
+  transactionCount?: number;
 }
 
 export type Currency = 'USD' | 'ZiG';
@@ -90,11 +108,13 @@ export interface RechargeInput {
   target: string;
   amount: number;
   currency: Currency;
+  agentReference?: string;
   customerSMS?: string;
   productCode?: string;
   notifyNumber?: string;
   rechargeOptions?: Record<string, string | boolean>;
 }
+
 export interface RechargeResult extends Omit<StoredToken, 'id' | 'type' | 'receiptNumber'> {
   reference: string;
   agentReference: string;

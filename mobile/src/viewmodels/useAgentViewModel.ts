@@ -1,59 +1,142 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Alert } from 'react-native';
 import { ApiService } from '../data/repositories/rechargeRepository';
+import { classifyPurchaseOutcome, type ClassifiedPurchaseOutcome } from '../domain/services/purchaseOutcome';
+import { rechargeProblems } from '../domain/validation/rechargeFormModel';
 import type { AgentMetrics } from '../domain/entities/recharge';
+import { useDebitReview } from './useDebitReview';
 
 /**
  * MVVM ViewModel for Merchant & Reseller Agent Point-of-Sale Console
  */
 export function useAgentViewModel() {
+  const debit = useDebitReview();
   const [metrics, setMetrics] = useState<AgentMetrics | null>(null);
-  const [sellTarget, setSellTarget] = useState('0771234567');
-  const [sellAmount, setSellAmount] = useState('5');
+  const [loadingMetrics, setLoadingMetrics] = useState(true);
+  const [sellTarget, setSellTargetState] = useState('');
+  const [sellAmount, setSellAmountState] = useState('');
   const [dispensing, setDispensing] = useState(false);
+  const [lastOutcome, setLastOutcome] = useState<ClassifiedPurchaseOutcome | null>(null);
 
-  useEffect(() => {
-    ApiService.getAgentMetrics().then(setMetrics);
+  const loadMetrics = useCallback(async () => {
+    setLoadingMetrics(true);
+    try {
+      const m = await ApiService.getAgentMetrics();
+      setMetrics(m);
+    } catch {
+      setMetrics(null);
+    } finally {
+      setLoadingMetrics(false);
+    }
   }, []);
 
+  useEffect(() => {
+    void loadMetrics();
+  }, [loadMetrics]);
+
+  const setSellTarget = (val: string) => {
+    debit.cancel();
+    setSellTargetState(val.replace(/[^0-9+]/g, ''));
+  };
+
+  const setSellAmount = (val: string) => {
+    debit.cancel();
+    setSellAmountState(val);
+  };
+
   const handleAgentSell = async () => {
-    const num = parseFloat(sellAmount);
-    if (!sellTarget || isNaN(num) || num <= 0) {
-      Alert.alert('Validation Error', 'Please enter a valid target number and amount.');
+    const cleanTarget = sellTarget.trim();
+    const problems = rechargeProblems({
+      target: cleanTarget,
+      amount: sellAmount,
+      currency: 'USD',
+      productId: 100
+    });
+    debit.setProblems(problems);
+    if (problems.target || problems.amount) {
+      Alert.alert('Validation Error', problems.target || problems.amount || 'Check recipient and amount.');
       return;
     }
 
-    setDispensing(true);
-    try {
-      await ApiService.recharge({
+    const num = Number(sellAmount);
+    const verified = await ApiService.verifyCustomer(100, cleanTarget).catch(() => undefined);
+
+    debit.open(
+      {
+        service: 'Agent POS Universal Pinless Airtime',
         productId: 100,
-        target: sellTarget.trim(),
+        target: cleanTarget,
         amount: num,
         currency: 'USD',
-        customerSMS: 'Agent POS Airtime Recharge'
-      });
-      const commission = (num * 0.025).toFixed(2);
-      Alert.alert(
-        'Voucher Dispensed to Walk-in Customer! ⚡',
-        `Sold: $${num.toFixed(2)} Airtime (Product #100) to ${sellTarget}\nEarned Commission: +$${commission} USD\nSaved to Vault & float ledger.`
-      );
-    } catch (err: any) {
-      Alert.alert('POS Dispensation Failed', err?.message || 'Unable to complete walk-in sale.');
-    } finally {
-      setDispensing(false);
-    }
+        paymentMethod: 'Agent Float (StockAccount #3 USD)',
+        recipient: verified?.isValid ? verified.customerName : undefined
+      },
+      () => {
+        void (async () => {
+          setDispensing(true);
+          try {
+            const res = await ApiService.recharge({
+              productId: 100,
+              target: cleanTarget,
+              amount: num,
+              currency: 'USD',
+              customerSMS: 'Agent POS Airtime Recharge'
+            });
+            const outcome = classifyPurchaseOutcome(res, 100);
+            setLastOutcome(outcome);
+            await loadMetrics();
+
+            const warnSuffix = outcome.storageWarning ? `\n\nStorage Notice: ${outcome.storageWarning}` : '';
+
+            if (outcome.kind === 'DELIVERED') {
+              Alert.alert(
+                'Sale Settled & Delivered',
+                `Sold: USD ${num.toFixed(2)} Airtime (Product #100) to ${cleanTarget}\n` +
+                  `Reference: ${outcome.reference}\n` +
+                  `Settled Commission: +$${outcome.earnedCommissionUsd.toFixed(2)} USD` +
+                  warnSuffix
+              );
+            } else {
+              Alert.alert(
+                outcome.headline,
+                `${outcome.detail}${warnSuffix}`
+              );
+            }
+          } catch (err: any) {
+            setLastOutcome({
+              kind: 'DECLINED',
+              isDelivered: false,
+              requiresFulfillmentRecovery: false,
+              earnedCommissionUsd: 0,
+              reference: '—',
+              headline: 'POS Sale Declined',
+              detail: err?.message || 'Unable to complete walk-in sale.'
+            });
+            Alert.alert('POS Sale Declined', err?.message || 'Unable to complete walk-in sale.');
+          } finally {
+            setDispensing(false);
+          }
+        })();
+      }
+    );
   };
 
-  const estimatedCommission = (parseFloat(sellAmount || '0') * 0.025).toFixed(2);
+  const parsed = Number(sellAmount);
+  const projectedSettledCommission =
+    Number.isFinite(parsed) && parsed > 0 ? ((Math.round(parsed * 100) * 250) / 1_000_000).toFixed(2) : '0.00';
 
   return {
+    debit,
     metrics,
+    loadingMetrics,
+    loadMetrics,
     sellTarget,
     setSellTarget,
     sellAmount,
     setSellAmount,
     dispensing,
-    estimatedCommission,
+    projectedSettledCommission,
+    lastOutcome,
     handleAgentSell
   };
 }

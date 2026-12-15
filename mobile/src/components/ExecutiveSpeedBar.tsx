@@ -7,32 +7,32 @@ import { Colors } from '../theme/theme';
 
 interface Props {
   navigation: any;
-  onQuickZesaRecharge: () => void;
-  onQuickAirtimeRecharge: () => void;
 }
 
-export default function ExecutiveSpeedBar({
-  navigation,
-  onQuickZesaRecharge,
-  onQuickAirtimeRecharge
-}: Props) {
+export default function ExecutiveSpeedBar({ navigation }: Props) {
   const { colors: palette } = useHotTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
-        <Text style={styles.title}>⚡ Instant Services & Quick Actions</Text>
-        <Text style={styles.badge}>Live 1-Tap</Text>
+        <Text style={styles.title}>⚡ Instant Services &amp; Quick Navigation</Text>
+        <Text style={styles.badge}>Direct Flows</Text>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.scroll}>
-        <TouchableOpacity style={[styles.pill, { borderColor: palette.zesaAmber }]} onPress={onQuickZesaRecharge}>
+        <TouchableOpacity
+          style={[styles.pill, { borderColor: palette.zesaAmber }]}
+          onPress={() => navigation.navigate('Zesa')}
+        >
           <Text style={styles.pillEmoji}>⚡</Text>
           <Text style={styles.pillText}>Buy ZESA Electricity</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={[styles.pill, { borderColor: palette.hotRed }]} onPress={onQuickAirtimeRecharge}>
+        <TouchableOpacity
+          style={[styles.pill, { borderColor: palette.hotRed }]}
+          onPress={() => navigation.navigate('Airtime')}
+        >
           <Text style={styles.pillEmoji}>📱</Text>
-          <Text style={styles.pillText}>Econet $5 Airtime</Text>
+          <Text style={styles.pillText}>Pinless Airtime (#100)</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -48,7 +48,7 @@ export default function ExecutiveSpeedBar({
           onPress={() => navigation.navigate('Analytics')}
         >
           <Text style={styles.pillEmoji}>📊</Text>
-          <Text style={styles.pillText}>Tax Reports & Invoices</Text>
+          <Text style={styles.pillText}>Tax Reports &amp; Receipts</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -63,56 +63,58 @@ export default function ExecutiveSpeedBar({
   );
 }
 
-const createStyles = (palette: HotPalette) => StyleSheet.create({
-  container: {
-    backgroundColor: '#0F1420',
-    padding: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    marginBottom: 16
-  },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8
-  },
-  title: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#CBD5E1',
-    letterSpacing: 0.5
-  },
-  badge: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: palette.zesaGreen,
-    backgroundColor: 'rgba(16, 185, 129, 0.15)',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 10
-  },
-  scroll: {
-    flexDirection: 'row'
-  },
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: palette.surface,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 20,
-    borderWidth: 1,
-    marginRight: 8
-  },
-  pillEmoji: {
-    fontSize: 14,
-    marginRight: 6
-  },
-  pillText: {
-    color: palette.textPrimary,
-    fontSize: 12,
-    fontWeight: '700'
-  }
-});
+const createStyles = (palette: HotPalette) =>
+  StyleSheet.create({
+    container: {
+      backgroundColor: palette.surface,
+      padding: 12,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: 'rgba(255, 255, 255, 0.08)',
+      marginBottom: 16
+    },
+    headerRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 8
+    },
+    title: {
+      fontSize: 12,
+      fontWeight: '800',
+      color: palette.textSecondary,
+      letterSpacing: 0.5
+    },
+    badge: {
+      fontSize: 10,
+      fontWeight: '700',
+      color: palette.zesaGreen,
+      backgroundColor: 'rgba(16, 185, 129, 0.12)',
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: 10
+    },
+    scroll: {
+      flexDirection: 'row'
+    },
+    pill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: palette.surfaceElevated,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      minHeight: 48,
+      borderRadius: 12,
+      borderWidth: 1,
+      marginRight: 10
+    },
+    pillEmoji: {
+      fontSize: 14,
+      marginRight: 6
+    },
+    pillText: {
+      color: palette.textPrimary,
+      fontSize: 12,
+      fontWeight: '700'
+    }
+  });

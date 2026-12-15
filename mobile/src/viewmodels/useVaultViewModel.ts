@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Alert, Clipboard, Share, Platform } from 'react-native';
 import { ApiService } from '../data/repositories/rechargeRepository';
+import { classifyPurchaseOutcome, formatUnitsLabel } from '../domain/services/purchaseOutcome';
 import type { StoredToken } from '../domain/entities/recharge';
 
 export type VaultFilter = 'ALL' | 'TOKENS_PINS' | 'SUCCESS' | 'FAILED';
@@ -18,28 +19,50 @@ export function useVaultViewModel() {
   }, []);
 
   useEffect(() => {
-    loadVault();
+    void loadVault();
   }, [loadVault]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await loadVault();
-    setRefreshing(false);
-  }, [loadVault]);
+    try {
+      const merged = await ApiService.refreshVaultFromServer();
+      setTokens(merged);
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
 
   const recheckTransactionStatus = useCallback(
     async (item: StoredToken) => {
       const ref = item.agentReference || item.id;
       setCheckingRef(item.id);
       try {
-        const liveStatus = await ApiService.checkTransactionStatus(ref);
-        if (liveStatus) {
+        const audit = await ApiService.auditTransactionStatus(ref);
+        const latest = audit.item || item;
+        const outcome = classifyPurchaseOutcome(latest, latest.productId);
+        const verifiedTime = audit.lastVerifiedAt
+          ? new Date(audit.lastVerifiedAt).toLocaleString()
+          : 'Never verified online';
+
+        if (audit.verificationSource === 'LOCAL_CACHE') {
           Alert.alert(
-            `Transaction Audit (${liveStatus.status || item.status || 'SUCCESS'})`,
-            `Reference: ${ref}\nTarget: ${item.target}\nStatus: ${liveStatus.status || item.status || 'SUCCESS'}\n${liveStatus.message || item.message || 'Verified on HOT Recharge V3 ledger.'}`
+            `Offline Cached Record (${outcome.kind})`,
+            `Reference: ${ref}\nTarget: ${latest.target}\nCached Status: ${latest.status || 'PENDING'}\nLast Online Verification: ${verifiedTime}\n\n${audit.recoveryHint || 'Connect to verify live status on server.'}`
           );
-          await loadVault();
+        } else if (audit.verificationSource === 'NOT_FOUND_ON_SERVER') {
+          Alert.alert(
+            'Server Record Missing — Recovery Needed',
+            `Reference: ${ref}\nTarget: ${latest.target}\nLocal Status: ${latest.status || 'PENDING'}\nLast Online Verification: ${verifiedTime}\n\n${audit.recoveryHint || 'Keep this reference and sync outbox or contact support.'}`
+          );
+        } else {
+          Alert.alert(
+            `Server-Verified Audit (${outcome.headline})`,
+            `Reference: ${ref}\nTarget: ${latest.target}\nServer Status: ${latest.status || 'PENDING'}\nVerified At: ${verifiedTime}\n${outcome.detail}`
+          );
         }
+        await loadVault();
+      } catch (err: any) {
+        Alert.alert('Status Check Failed', err?.message || 'Unable to check transaction status.');
       } finally {
         setCheckingRef(null);
       }
@@ -54,23 +77,27 @@ export function useVaultViewModel() {
     } else if (Clipboard && Clipboard.setString) {
       Clipboard.setString(clean);
     }
-    Alert.alert('Copied! 📋', 'Token / PIN digits copied to clipboard.');
+    Alert.alert('Copied', 'Token / PIN digits copied to clipboard.');
   };
 
   const shareRecord = async (item: StoredToken) => {
+    const outcome = classifyPurchaseOutcome(item, item.productId);
     const codeLine = item.token
-      ? `Token: ${item.token}\nUnits: ${item.kwh || 0} kWh`
+      ? `Token: ${item.token}\nUnits: ${formatUnitsLabel(item.kwh)}`
       : item.pin
-      ? `Voucher PIN: ${item.pin}\nSerial: ${item.pinSerial || 'N/A'}`
+      ? `Voucher PIN: ${item.pin}\nSerial: ${item.pinSerial || 'Unavailable'}`
       : `Service: ${item.type}`;
-    const message = `HOT Recharge Receipt\nStatus: ${item.status || 'SUCCESS'}\n${codeLine}\nTarget: ${item.target}\nAmount: ${item.currency} ${item.amount}\nReceipt: ${item.receiptNumber}`;
+    const message =
+      `HOT Recharge Receipt\nStatus: ${outcome.headline} (${item.status || 'PENDING'})\n` +
+      `${codeLine}\nTarget: ${item.target}\nAmount: ${item.currency} ${item.amount.toFixed(2)}\n` +
+      `Reference: ${item.agentReference || item.id}\nReceipt: ${item.receiptNumber}`;
     try {
       if (Platform.OS === 'web') {
         if (typeof navigator !== 'undefined' && navigator.share) {
           await navigator.share({ title: 'HOT Recharge Receipt', text: message });
         } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
           await navigator.clipboard.writeText(message);
-          Alert.alert('Copied for Sharing! 📲', 'Receipt details copied to clipboard.');
+          Alert.alert('Copied for Sharing', 'Receipt details copied to clipboard.');
         }
       } else {
         await Share.share({ message });
@@ -85,11 +112,13 @@ export function useVaultViewModel() {
       (t.token && t.token.includes(search)) ||
       (t.pin && t.pin.includes(search)) ||
       (t.receiptNumber && t.receiptNumber.toLowerCase().includes(search.toLowerCase())) ||
+      (t.agentReference && t.agentReference.toLowerCase().includes(search.toLowerCase())) ||
       (t.customerName && t.customerName.toLowerCase().includes(search.toLowerCase()));
 
     if (!matchesSearch) return false;
+    const outcome = classifyPurchaseOutcome(t, t.productId);
     if (filter === 'TOKENS_PINS') return Boolean(t.token || t.pin);
-    if (filter === 'SUCCESS') return (t.status || 'SUCCESS') === 'SUCCESS';
+    if (filter === 'SUCCESS') return outcome.isDelivered;
     if (filter === 'FAILED') return t.status === 'FAILED';
     return true;
   });

@@ -55,10 +55,35 @@ export function rechargeRoutes(services: AppServices) {
   router.get(['/analytics', '/agent/metrics'], asyncHandler(async (req, res) => {
     const transactions = await ownTransactions(services, req);
     const settled = transactions.filter(item => item.status === 'SUCCESS');
+    const pendingCount = transactions.filter(item => item.status === 'PENDING' || item.status === 'RESERVED').length;
     const total = (currency: 'USD' | 'ZiG') => settled.filter(row => row.currency === currency)
       .reduce((sum, row) => sum + Money.minorUnits(row.amount), 0) / 100;
-    const metrics = { transactionCount: transactions.length, successCount: settled.length,
-      failedCount: transactions.filter(row => row.status === 'FAILED').length, totalSpentUsd: total('USD'), totalSpentZig: total('ZiG') };
+    const harareDay = (iso: string) => {
+      try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Harare' }).format(new Date(iso)); }
+      catch { return ''; }
+    };
+    const today = harareDay(new Date().toISOString());
+    const todaySalesCount = settled.filter(row => harareDay(row.timestamp) === today).length;
+    const commissionBps = (productId: number) => {
+      if ([24, 41].includes(productId)) return 150; // 1.5%
+      if ([30, 31, 32, 33, 40].includes(productId)) return 200; // 2.0%
+      if ([15, 42].includes(productId)) return 0;
+      return 250; // 2.5% airtime/bundles/PINs
+    };
+    const commissionTotal = (currency: 'USD' | 'ZiG') => settled.filter(row => row.currency === currency)
+      .reduce((sum, row) => sum + Math.round(Money.minorUnits(row.amount) * commissionBps(row.productId) / 10_000), 0) / 100;
+    const metrics = {
+      transactionCount: transactions.length,
+      successCount: settled.length,
+      pendingCount,
+      failedCount: transactions.filter(row => row.status === 'FAILED').length,
+      totalSpentUsd: total('USD'),
+      totalSpentZig: total('ZiG'),
+      todaySalesCount,
+      commissionsEarnedUsd: commissionTotal('USD'),
+      commissionsEarnedZig: commissionTotal('ZiG'),
+      tillNumber: req.user ? 'TILL-' + req.user.id.slice(-6).toUpperCase() : null
+    };
     res.json(req.path === '/analytics' ? { success: true, analytics: metrics } : { success: true, metrics });
   }));
   router.post('/payments/initiate', asyncHandler(async (req, res) => {

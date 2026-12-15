@@ -39,31 +39,34 @@ export default function UtilitiesScreen({ route }: any) {
               <Text style={{ color: palette.textPrimary, fontSize: 16, fontWeight: '800' }}>
                 {vm.provider === 'TELONE' ? 'TelOne Account / Landline' : 'Nyaradzo Policy Number'}
               </Text>
-              {vm.provider === 'TELONE' ? (
-                <TouchableOpacity
-                  onPress={vm.toggleCurrency}
-                  style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, backgroundColor: '#1E2430' }}
-                >
-                  <Text style={{ color: palette.hotGold, fontSize: 11, fontWeight: '800' }}>
-                    {vm.currency} Mode (Tap to Switch)
-                  </Text>
-                </TouchableOpacity>
-              ) : (
-                <Badge label="Account #2 • ZiG Utility" variant="success" size="sm" />
-              )}
+              <TouchableOpacity
+                onPress={vm.toggleCurrency}
+                style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, backgroundColor: palette.surfaceElevated }}
+              >
+                <Text style={{ color: palette.hotGold, fontSize: 11, fontWeight: '800' }}>
+                  {vm.currency} Mode (Tap to Switch)
+                </Text>
+              </TouchableOpacity>
             </View>
           </Card.Header>
           <Card.Content>
             <Input
               label={vm.provider === 'TELONE' ? 'Landline or Account Number' : 'Nyaradzo Policy Reference'}
-              placeholder={vm.provider === 'TELONE' ? 'e.g. 0242700123' : 'e.g. NYR-884920'}
+              placeholder={vm.provider === 'TELONE' ? 'Enter TelOne landline or account' : 'Enter Nyaradzo policy number'}
               value={vm.accountNumber}
               error={vm.debit.problems.target}
               onChangeText={vm.setAccountNumber}
               required
               helperText="Use the account or policy number shown on your provider statement."
             />
-            <Button variant="ghost" onPress={() => vm.setAccountNumber(vm.provider === 'TELONE' ? '0242700123' : 'NYR-884920')}>Use sample account</Button>
+            {vm.isSandbox && (
+              <Button
+                variant="ghost"
+                onPress={() => vm.setAccountNumber(vm.provider === 'TELONE' ? '0242700123' : 'NYR-884920')}
+              >
+                Use sandbox sample account
+              </Button>
+            )}
 
             <View style={{ marginTop: Tokens.spacing.sm }}>
               <Button variant="outline" size="sm" loading={vm.verifying} onPress={vm.verifyAccount}>
@@ -71,7 +74,7 @@ export default function UtilitiesScreen({ route }: any) {
               </Button>
             </View>
 
-            {vm.customerInfo && (
+            {vm.customerInfo && vm.customerInfo.isValid && (
               <View
                 style={{
                   marginTop: Tokens.spacing.md,
@@ -93,6 +96,23 @@ export default function UtilitiesScreen({ route }: any) {
                 </Text>
               </View>
             )}
+
+            {vm.customerInfo && !vm.customerInfo.isValid && (
+              <View
+                style={{
+                  marginTop: Tokens.spacing.md,
+                  padding: Tokens.spacing.md,
+                  borderRadius: Tokens.radii.md,
+                  backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                  borderWidth: 1,
+                  borderColor: 'rgba(239, 68, 68, 0.4)'
+                }}
+              >
+                <Text style={{ color: '#EF4444', fontWeight: '800', fontSize: 13 }}>
+                  ✕ {vm.customerInfo.customerName || 'Account not verified'}
+                </Text>
+              </View>
+            )}
           </Card.Content>
         </Card>
 
@@ -100,7 +120,7 @@ export default function UtilitiesScreen({ route }: any) {
           <Card style={{ marginBottom: Tokens.spacing.md }}>
             <Card.Header>
               <Text style={{ color: palette.textPrimary, fontSize: 15, fontWeight: '800' }}>
-                Dynamic TelOne Packages (/query/stock/{vm.currency === 'USD' ? '40' : '31'})
+                Select TelOne Package
               </Text>
             </Card.Header>
             <Card.Content>
@@ -117,9 +137,9 @@ export default function UtilitiesScreen({ route }: any) {
                       padding: 12,
                       borderRadius: 10,
                       marginBottom: 8,
-                      backgroundColor: active ? 'rgba(229, 25, 55, 0.14)' : '#0D1016',
+                      backgroundColor: active ? 'rgba(229, 25, 55, 0.14)' : palette.surfaceElevated,
                       borderWidth: 1,
-                      borderColor: active ? palette.hotRed : 'rgba(255,255,255,0.08)',
+                      borderColor: active ? palette.primary : 'rgba(255,255,255,0.08)',
                       flexDirection: 'row',
                       justifyContent: 'space-between',
                       alignItems: 'center'
@@ -132,7 +152,7 @@ export default function UtilitiesScreen({ route }: any) {
                       <Text style={{ color: palette.textMuted, fontSize: 11 }}>{pkg.description}</Text>
                     </View>
                     <Text style={{ color: palette.hotGold, fontWeight: '900', fontSize: 14 }}>
-                      {pkg.currency === 'USD' ? `$${pkg.amount}` : `${pkg.amount} ZiG`}
+                      {vm.currency} {Number(pkg.amount).toFixed(2)}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -144,40 +164,40 @@ export default function UtilitiesScreen({ route }: any) {
         <Card style={{ marginBottom: Tokens.spacing.lg }}>
           <Card.Header>
             <Text style={{ color: palette.textPrimary, fontSize: 15, fontWeight: '800' }}>
-              Payment & Notification Options
+              Payment Amount &amp; SMS Confirmation
             </Text>
           </Card.Header>
           <Card.Content>
             <Input
               label={`Amount (${vm.currency})`}
-              keyboardType="numeric"
+              required
+              placeholder="Enter payment amount"
               value={vm.amount}
               error={vm.debit.problems.amount}
               onChangeText={vm.setAmount}
+              keyboardType="decimal-pad"
             />
-            <View style={{ height: 10 }} />
             <Input
               label="SMS Receipt Phone Number"
-              helperText="The customer receives their payment receipt at this number."
-              keyboardType="phone-pad"
+              required
+              helperText="Mobile number that receives instant payment confirmation SMS."
+              placeholder="Enter customer mobile number"
               value={vm.notifyNumber}
               onChangeText={vm.setNotifyNumber}
-              placeholder="0784529134"
+              keyboardType="phone-pad"
             />
+            <Button
+              variant="primary"
+              size="lg"
+              loading={vm.loading}
+              disabled={vm.loading || !vm.accountNumber.trim() || !vm.amount.trim() || !vm.notifyNumber.trim()}
+              onPress={vm.submitPayment}
+            >
+              Review {vm.provider === 'NYARADZO' ? 'Nyaradzo Policy' : 'TelOne'} Payment
+            </Button>
           </Card.Content>
         </Card>
 
-        <Button
-          variant="primary"
-          size="lg"
-          loading={vm.loading}
-          disabled={vm.loading}
-          onPress={vm.submitPayment}
-        >
-          Pay {vm.provider === 'NYARADZO' ? `Nyaradzo Policy (${vm.amount} ZiG)` : `TelOne (${vm.currency === 'USD' ? '$' : ''}${vm.amount} ${vm.currency})`}
-        </Button>
-
-        <View style={{ height: 24 }} />
         <PreDebitConfirmModal review={vm.debit.review} onCancel={vm.debit.cancel} onConfirm={vm.debit.confirm} />
       </Container>
     </KeyboardSafeScroll>

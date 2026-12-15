@@ -397,6 +397,15 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
         );
         if (response.data) {
           const details = response.data.details || {};
+          const explicitValid = response.data.isValid ?? response.data.IsValid;
+          if (explicitValid === false) {
+            return {
+              productId,
+              accountNumber: cleanAccount,
+              customerName: response.data.message || response.data.Message || 'Unverified recipient account',
+              isValid: false
+            };
+          }
           return {
             productId,
             accountNumber: cleanAccount,
@@ -411,8 +420,30 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
             isValid: true
           };
         }
-      } catch {
-        console.warn('[HotRechargeAdapter] Live verification failed, using verified fallback directory.');
+        return {
+          productId,
+          accountNumber: cleanAccount,
+          customerName: 'Unverified recipient account',
+          isValid: false
+        };
+      } catch (err: any) {
+        const status = err?.response?.status;
+        if (status === 400 || status === 404 || status === 422) {
+          return {
+            productId,
+            accountNumber: cleanAccount,
+            customerName:
+              err?.response?.data?.message ||
+              err?.response?.data?.title ||
+              'Account or meter not found on provider directory',
+            isValid: false
+          };
+        }
+        const unavailableErr: any = new Error(
+          'Live customer verification service is temporarily unavailable. Payment is blocked until the recipient can be verified.'
+        );
+        unavailableErr.status = 503;
+        throw unavailableErr;
       }
     }
 

@@ -17,12 +17,13 @@ export function rechargeProblems(input: { target: string; amount: string; curren
 
 export type DebitReview = Pick<RechargeInput, 'productId' | 'target' | 'amount' | 'currency'> & {
   service: string;
+  paymentMethod: string;
   recipient?: string;
   accountTypeId?: number;
 };
 
 export function debitAccount(review: DebitReview) {
   const id = review.accountTypeId ?? ((review.currency === 'USD' ? 3 : 1) + Number([15, 24, 41, 42].includes(review.productId)));
-  const name = ['','ZiG','ZiG Utility','USD','USD Utility'][id];
+  const name = ['', 'ZiG', 'ZiG Utility', 'USD', 'USD Utility'][id];
   return { id, name, isUtility: id === 2 || id === 4 };
 }

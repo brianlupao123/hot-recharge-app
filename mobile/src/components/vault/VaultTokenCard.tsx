@@ -4,7 +4,8 @@ import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Card, Button, Badge } from '../ui';
-import { StoredToken } from '../../services/api';
+import type { StoredToken } from '../../domain/entities/recharge';
+import { classifyPurchaseOutcome, formatUnitsLabel } from '../../domain/services/purchaseOutcome';
 import { Tokens } from '../../theme/tokens';
 
 export interface VaultTokenCardProps {
@@ -18,7 +19,8 @@ export interface VaultTokenCardProps {
 export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatus, checking }: VaultTokenCardProps) {
   const { colors: palette } = useHotTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
-  const isFailed = item.status === 'FAILED';
+  const outcome = classifyPurchaseOutcome(item, item.productId);
+  const isFailed = outcome.kind === 'DECLINED';
   const badgeLabel =
     item.type === 'ZESA'
       ? 'ZETDC PREPAID'
@@ -31,6 +33,37 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatu
       : item.type === 'BUNDLE'
       ? 'DATA BUNDLE'
       : 'AIRTIME TOP-UP';
+
+  const statusBadgeVariant =
+    outcome.kind === 'DELIVERED'
+      ? 'success'
+      : outcome.kind === 'DECLINED'
+      ? 'error'
+      : 'warning';
+
+  const statusBadgeText =
+    outcome.kind === 'DELIVERED'
+      ? 'DELIVERED'
+      : outcome.kind === 'FULFILLMENT_PENDING'
+      ? 'FULFILLMENT PENDING'
+      : outcome.kind === 'RESERVED'
+      ? 'RESERVED'
+      : outcome.kind === 'QUEUED_OR_UNCERTAIN'
+      ? item.syncStatus === 'QUEUED_OFFLINE'
+        ? 'QUEUED OFFLINE'
+        : 'PENDING'
+      : outcome.kind === 'DECLINED'
+      ? 'FAILED'
+      : 'DRAFT';
+
+  const provenanceLabel =
+    item.verificationSource === 'SERVER_VERIFIED'
+      ? `Server-verified${item.lastVerifiedAt ? ' · ' + new Date(item.lastVerifiedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}`
+      : item.verificationSource === 'NOT_FOUND_ON_SERVER'
+      ? 'Not found on server — recovery needed'
+      : item.syncStatus === 'QUEUED_OFFLINE'
+      ? 'Queued locally (not yet sent)'
+      : 'Cached copy (tap Check Status to verify)';
 
   const secretCode = item.token || item.pin;
 
@@ -46,16 +79,15 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatu
                 size="sm"
               />
               <Badge
-                variant={isFailed ? 'error' : 'success'}
-                label={isFailed ? 'FAILED' : item.status || 'SUCCESS'}
+                variant={statusBadgeVariant}
+                label={statusBadgeText}
                 size="sm"
               />
             </View>
-            <Text style={styles.customerName}>{item.customerName || 'Registered Account'}</Text>
+            <Text style={styles.customerName}>{item.customerName || 'Customer name unavailable'}</Text>
             <Text style={styles.targetNum}>Target: {item.target}</Text>
-            {item.agentReference && (
-              <Text style={styles.agentRef}>Ref: {item.agentReference}</Text>
-            )}
+            <Text style={styles.agentRef}>Ref: {item.agentReference || item.id}</Text>
+            <Text style={styles.provenanceText}>{provenanceLabel}</Text>
           </View>
           <View style={{ alignItems: 'flex-end' }}>
             <Text style={[styles.tokenAmount, isFailed && { color: '#EF4444' }]}>
@@ -76,10 +108,16 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatu
             <Text style={styles.tokenDigits}>{secretCode}</Text>
             <View style={styles.tokenMetaRow}>
               <Text style={styles.tokenKwh}>
-                {item.pin ? `Serial: ${item.pinSerial || 'EVD-PIN'}` : `⚡ ${item.kwh || 114.5} kWh Units`}
+                {item.pin ? `Serial: ${item.pinSerial || 'Unavailable'}` : `Units: ${formatUnitsLabel(item.kwh)}`}
               </Text>
               <Text style={styles.receiptText}>Receipt: {item.receiptNumber}</Text>
             </View>
+          </View>
+        )}
+
+        {outcome.kind === 'FULFILLMENT_PENDING' && (
+          <View style={styles.pendingBox}>
+            <Text style={styles.pendingText}>{outcome.detail}</Text>
           </View>
         )}
 
@@ -110,13 +148,13 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatu
           </Button>
           {onRecheckStatus && (
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
               loading={checking}
               onPress={() => onRecheckStatus(item)}
               style={styles.actionBtn}
             >
-              🔄 Check Status
+              {outcome.requiresFulfillmentRecovery ? 'Recover / Verify' : 'Check Status'}
             </Button>
           )}
         </View>
@@ -125,100 +163,116 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatu
   );
 }
 
-const createStyles = (palette: HotPalette) => StyleSheet.create({
-  tokenCard: {
-    marginBottom: Tokens.spacing.md
-  },
-  tokenCardTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start'
-  },
-  customerName: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: palette.textPrimary,
-    marginTop: 6
-  },
-  targetNum: {
-    fontSize: 12,
-    color: palette.textSecondary,
-    marginTop: 2,
-    fontFamily: 'monospace'
-  },
-  agentRef: {
-    fontSize: 10,
-    color: palette.textMuted,
-    marginTop: 2,
-    fontFamily: 'monospace'
-  },
-  tokenAmount: {
-    fontSize: 17,
-    fontWeight: '900',
-    color: palette.hotGold
-  },
-  tokenTime: {
-    fontSize: 11,
-    color: palette.textMuted,
-    marginTop: 2
-  },
-  tokenDisplayBox: {
-    backgroundColor: '#0A0C10',
-    borderRadius: Tokens.radii.md,
-    padding: Tokens.spacing.md,
-    borderWidth: 1,
-    borderColor: 'rgba(245, 166, 35, 0.4)',
-    marginVertical: Tokens.spacing.sm
-  },
-  tokenLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: palette.hotGold,
-    letterSpacing: 1,
-    marginBottom: 4
-  },
-  tokenDigits: {
-    fontSize: 18,
-    fontWeight: '900',
-    color: '#FFFFFF',
-    fontFamily: 'monospace',
-    letterSpacing: 1.5
-  },
-  tokenMetaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 8
-  },
-  tokenKwh: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: palette.zesaGreen
-  },
-  receiptText: {
-    fontSize: 11,
-    color: palette.textMuted,
-    fontFamily: 'monospace'
-  },
-  errorBox: {
-    backgroundColor: 'rgba(239, 68, 68, 0.1)',
-    borderRadius: Tokens.radii.sm,
-    padding: Tokens.spacing.sm,
-    marginVertical: Tokens.spacing.xs,
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.35)'
-  },
-  errorText: {
-    color: '#FCA5A5',
-    fontSize: 12
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: Tokens.spacing.sm,
-    flexWrap: 'wrap'
-  },
-  actionBtn: {
-    flex: 1,
-    minWidth: 100
-  }
-});
+const createStyles = (palette: HotPalette) =>
+  StyleSheet.create({
+    tokenCard: {
+      marginBottom: Tokens.spacing.md,
+      borderColor: 'rgba(255, 255, 255, 0.08)'
+    },
+    tokenCardTop: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'flex-start'
+    },
+    customerName: {
+      fontSize: 15,
+      fontWeight: '800',
+      color: palette.textPrimary,
+      marginTop: 8
+    },
+    targetNum: {
+      fontSize: 12,
+      color: palette.textSecondary,
+      marginTop: 2
+    },
+    agentRef: {
+      fontSize: 11,
+      color: palette.textMuted,
+      marginTop: 2
+    },
+    provenanceText: {
+      fontSize: 11,
+      color: palette.hotGold,
+      marginTop: 3,
+      fontWeight: '600'
+    },
+    tokenAmount: {
+      fontSize: 18,
+      fontWeight: '900',
+      color: palette.zesaGreen
+    },
+    tokenTime: {
+      fontSize: 11,
+      color: palette.textMuted,
+      marginTop: 4
+    },
+    tokenDisplayBox: {
+      backgroundColor: palette.surfaceElevated,
+      borderRadius: Tokens.radii.md,
+      padding: Tokens.spacing.md,
+      borderWidth: 1,
+      borderColor: 'rgba(245, 166, 35, 0.3)',
+      marginBottom: Tokens.spacing.md
+    },
+    tokenLabel: {
+      fontSize: 10,
+      fontWeight: '800',
+      color: palette.hotGold,
+      letterSpacing: 0.8,
+      marginBottom: 6
+    },
+    tokenDigits: {
+      fontSize: 18,
+      fontWeight: '900',
+      color: palette.textPrimary,
+      letterSpacing: 1.5
+    },
+    tokenMetaRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginTop: 8
+    },
+    tokenKwh: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: palette.zesaGreen
+    },
+    receiptText: {
+      fontSize: 11,
+      color: palette.textSecondary
+    },
+    pendingBox: {
+      backgroundColor: 'rgba(245, 166, 35, 0.12)',
+      borderWidth: 1,
+      borderColor: 'rgba(245, 166, 35, 0.35)',
+      borderRadius: Tokens.radii.sm,
+      padding: 10,
+      marginBottom: Tokens.spacing.sm
+    },
+    pendingText: {
+      fontSize: 12,
+      color: palette.textPrimary
+    },
+    errorBox: {
+      backgroundColor: 'rgba(239, 68, 68, 0.1)',
+      borderWidth: 1,
+      borderColor: 'rgba(239, 68, 68, 0.3)',
+      borderRadius: Tokens.radii.sm,
+      padding: 10,
+      marginBottom: Tokens.spacing.sm
+    },
+    errorText: {
+      fontSize: 12,
+      color: '#EF4444'
+    },
+    actionsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginTop: 4
+    },
+    actionBtn: {
+      flex: 1,
+      minWidth: 110
+    }
+  });

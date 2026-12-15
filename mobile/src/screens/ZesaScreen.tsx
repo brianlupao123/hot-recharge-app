@@ -32,6 +32,8 @@ export default function ZesaScreen({ route }: any) {
           onMeterChange={vm.setMeterNumber}
           validating={vm.validating}
           customerInfo={vm.customerInfo}
+          verificationUnavailable={vm.verificationUnavailable}
+          isSandbox={vm.isSandbox}
           onScanPress={() => vm.setScannerVisible(true)}
         />
 
@@ -52,10 +54,10 @@ export default function ZesaScreen({ route }: any) {
         <Button
           variant="primary"
           size="lg"
-          disabled={!vm.meterNumber || !vm.amount}
+          disabled={!vm.meterNumber.trim() || !vm.amount.trim() || vm.validating}
           onPress={vm.handleStartPurchase}
         >
-          Pay {vm.currency === 'USD' ? `$${vm.amount}` : `${vm.amount} ZiG`} & Launch Order Pipeline
+          Review {vm.currency === 'USD' ? `$${vm.amount || '0.00'}` : `${vm.amount || '0'} ZiG`} ZETDC Purchase
         </Button>
 
         <CameraMeterScannerModal
@@ -63,7 +65,7 @@ export default function ZesaScreen({ route }: any) {
           onDismiss={() => vm.setScannerVisible(false)}
           onMeterScanned={(scanned) => {
             vm.setMeterNumber(scanned);
-            vm.verifyMeter(scanned);
+            void vm.verifyMeter(scanned);
           }}
         />
 
