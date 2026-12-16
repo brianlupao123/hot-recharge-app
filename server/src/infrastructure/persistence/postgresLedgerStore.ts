@@ -623,6 +623,27 @@ export class PostgresLedgerStore implements LedgerStore {
              COUNT(*) FILTER (WHERE status = 'SUCCESS' AND (timestamp AT TIME ZONE 'Africa/Harare')::date = $2::date)::int AS today_sales_count,
              COALESCE(SUM(amount_cents) FILTER (WHERE status = 'SUCCESS' AND currency = 'USD'), 0)::bigint AS usd_cents,
              COALESCE(SUM(amount_cents) FILTER (WHERE status = 'SUCCESS' AND currency = 'ZiG'), 0)::bigint AS zig_cents,
+             COALESCE(SUM(amount_cents) FILTER (WHERE status = 'SUCCESS' AND currency = 'USD' AND product_id IN (24, 41)), 0)::bigint AS zesa_usd_cents,
+             COALESCE(SUM(amount_cents) FILTER (
+               WHERE status = 'SUCCESS' AND currency = 'USD'
+                 AND (product_id IN (16, 35, 47, 111)
+                   OR (product_id NOT IN (15, 24, 30, 31, 32, 33, 40, 41, 42) AND COALESCE(data->>'productCode', '') <> ''))
+             ), 0)::bigint AS bundles_usd_cents,
+             COALESCE(SUM(amount_cents) FILTER (
+               WHERE status = 'SUCCESS' AND currency = 'USD'
+                 AND product_id NOT IN (15, 16, 24, 30, 31, 32, 33, 35, 40, 41, 42, 47, 111)
+                 AND COALESCE(data->>'productCode', '') = ''
+             ), 0)::bigint AS airtime_usd_cents,
+             COALESCE(SUM(amount_cents) FILTER (WHERE status = 'SUCCESS' AND currency = 'USD' AND product_id IN (30, 31, 32, 33, 40)), 0)::bigint AS telone_usd_cents,
+             COALESCE(SUM(amount_cents) FILTER (WHERE status = 'SUCCESS' AND currency = 'ZiG' AND product_id IN (30, 31, 32, 33, 40)), 0)::bigint AS telone_zig_cents,
+             COALESCE(SUM(amount_cents) FILTER (WHERE status = 'SUCCESS' AND currency = 'USD' AND product_id IN (15, 42)), 0)::bigint AS nyaradzo_usd_cents,
+             COALESCE(SUM(amount_cents) FILTER (WHERE status = 'SUCCESS' AND currency = 'ZiG' AND product_id IN (15, 42)), 0)::bigint AS nyaradzo_zig_cents,
+             COALESCE(SUM(GREATEST(0,
+               ROUND((CASE WHEN COALESCE(data->>'kwh', '') ~ '^[0-9]+(\.[0-9]+)?$' THEN (data->>'kwh')::numeric ELSE 0 END) * 12) - amount_cents
+             )) FILTER (
+               WHERE status = 'SUCCESS' AND currency = 'USD' AND product_id IN (24, 41)
+                 AND to_char(timestamp AT TIME ZONE 'Africa/Harare', 'YYYY-MM') = to_char($2::date, 'YYYY-MM')
+             ), 0)::bigint AS lifeline_savings_cents,
              COALESCE(SUM(CASE WHEN status = 'SUCCESS' AND currency = 'USD'
                THEN ROUND(amount_cents::numeric * (CASE WHEN product_id IN (24, 41) THEN 150 WHEN product_id IN (30, 31, 32, 33, 40) THEN 200 WHEN product_id IN (15, 42) THEN 0 ELSE 250 END) / 10000.0)
                ELSE 0 END), 0)::bigint AS comm_usd_cents,
@@ -663,6 +684,16 @@ export class PostgresLedgerStore implements LedgerStore {
         )
       ).rows;
 
+      const topMeterRes = await client.query(
+        `SELECT data->>'target' AS target
+         FROM hot_ledger.transactions
+         WHERE user_id = $1 AND status = 'SUCCESS' AND product_id IN (24, 41) AND COALESCE(data->>'target', '') <> ''${catRange}
+         GROUP BY data->>'target'
+         ORDER BY COUNT(*) DESC, MAX(timestamp) DESC
+         LIMIT 1`,
+        catParams
+      );
+
       return {
         transactionCount: Number(agg?.total_count ?? 0),
         totalSettledCount: Number(agg?.success_count ?? 0),
@@ -673,6 +704,19 @@ export class PostgresLedgerStore implements LedgerStore {
         settledZig: Number(agg?.zig_cents ?? 0) / 100,
         commissionsEarnedUsd: Number(agg?.comm_usd_cents ?? 0) / 100,
         commissionsEarnedZig: Number(agg?.comm_zig_cents ?? 0) / 100,
+        zesaTotalUsd: Number(agg?.zesa_usd_cents ?? 0) / 100,
+        airtimeTotalUsd: Number(agg?.airtime_usd_cents ?? 0) / 100,
+        bundlesTotalUsd: Number(agg?.bundles_usd_cents ?? 0) / 100,
+        teloneTotal: {
+          USD: Number(agg?.telone_usd_cents ?? 0) / 100,
+          ZiG: Number(agg?.telone_zig_cents ?? 0) / 100
+        },
+        nyaradzoTotal: {
+          USD: Number(agg?.nyaradzo_usd_cents ?? 0) / 100,
+          ZiG: Number(agg?.nyaradzo_zig_cents ?? 0) / 100
+        },
+        monthlySavingsLifeline: Number(agg?.lifeline_savings_cents ?? 0) / 100,
+        topMeter: topMeterRes.rows[0]?.target ? String(topMeterRes.rows[0].target) : 'No settled meter purchases',
         byCategory: catRows.map(row => ({
           productId: Number(row.product_id),
           productName: String(row.product_name),

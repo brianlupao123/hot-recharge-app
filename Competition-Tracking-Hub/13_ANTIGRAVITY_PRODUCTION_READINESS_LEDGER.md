@@ -57,6 +57,7 @@
 ---
 
 ### `BATCH-10` — Durable Payment Orders, Wallet/Float Separation & Recovery (`DONE`)
+- **Commit SHA:** `764cbd91dfb5e5d68f8ba8ddf1f58c74ced76164`
 - **Commit Subject:** `feat(batch-10): implement durable payment orders, wallet-float separation, and recovery worker`
 - **Migration Added (Additive & Reversible):**
   - `server/migrations/003_payment_orders_and_recovery.sql` & `.down.sql`: creates `hot_ledger.payment_orders`, `hot_ledger.provider_events`, and `hot_ledger.recovery_exceptions` with foreign keys, status check constraints, and indexed lookups (`user_id`, `status`, `provider_reference`, `recharge_reference`, `resolved`).
@@ -70,4 +71,19 @@
   - **Server Tests (`npm test`):** **`72/72` passed** (`0` failures, `0` skipped; includes `batch10PaymentLifecycleAndRecovery.test.ts` and `postgresConcurrencyAndScale.test.ts` against real PostgreSQL 16.15 + `003.down.sql` rollback)
   - **Mobile TypeScript (`npx tsc --noEmit`):** `0` errors
   - **Mobile Tests (`npm test`):** **`21/21` passed** (`0` failures, `0` skipped; includes `batch10OrderRecovery.test.ts`)
+  - **QR Hub Assets:** Intact
+
+---
+
+### `BATCH-11` — Offline Privacy, Encrypted Vault Storage, Shared-Device Safety & Full-History Analytics (`DONE`)
+- **Commit Subject:** `feat(batch-11): enforce per-account encrypted vault isolation and server-backed historical analytics`
+- **Key Engineering Changes:**
+  - **Session & Shared-Device Identity Isolation (`session.ts`, `secureSessionStore.ts`, `authRepository.ts`, `WalletContext.tsx`, `meterFleetStorage.ts`, `rechargeRepository.ts`):** Added explicit `SessionMode` (`authenticated` | `preview` | `offline_local`) and `tokenExpired` state; fixed `401` `expireSession` so expired JWTs keep `acct:<user.id>` scope (never falling back to `'preview'`) while halting outbox replay until re-authenticated; fixed `PREVIEW_USER.id` collision (`mode: 'preview'`); enforced `'signed_out'` empty reads/blocked writes; cleared wallet balances and StockAccounts immediately on logout; linked offline PIN login to the synced server account scope and re-verified session ownership before each queued outbox item.
+  - **Encrypted Per-Account Vault & Crash-Safe Storage (`protectedVaultCipher.ts`, `vaultStorage.ts`, `localStorage.ts`, `ts-loader.mjs`):** Implemented Hermes/Android-API-24-compatible SHA-256 CTR + HMAC-SHA256 authenticated encryption (`enc:v1:`) keyed per account in `expo-secure-store`, ensuring raw `AsyncStorage` entries and `:bak` shadow backups never store plaintext 20-digit ZESA tokens or PINs on native platforms, denying cross-account decryption, supporting `vaultStorage(scope).purge()`, and omitting persistent plaintext tokens/PINs when `SecureStore` is unavailable (e.g., Web) without claiming hardware encryption. Added `:bak` shadow backup recovery on primary JSON corruption or interrupted low-storage writes.
+  - **Authoritative Server Analytics (>100 Transactions) & Honest Fiscal Metadata (`ledgerStore.ts`, `postgresLedgerStore.ts`, `atomicJsonLedgerStore.ts`, `recharges/routes.ts`, `hotV3RemoteDataSource.ts`, `rechargeRepository.ts`, `fiscal.ts`, `zimraFiscal.ts`):** Replaced capped client-side `100`-row fallback math with full-history SQL/store aggregates across all settled rows (`zesaTotalUsd`, `airtimeTotalUsd`, `bundlesTotalUsd`, `teloneTotal`, `nyaradzoTotal`, `monthlySavingsLifeline`, `topMeter`) with optional date-range filtering and `TransportError`-only offline fallback (`isPartialOffline: true`). Added explicit `fdmsConfigured`, `complianceStatus`, `gatewayVerificationPath`, and `regulatoryNotice` to fiscal invoice outputs while preserving existing `qrCodeUrl` format.
+- **Verification Evidence (`.\scripts\verify-codex-gate.ps1`):** `PASS`
+  - **Server TypeScript (`npx tsc --noEmit`):** `0` errors
+  - **Server Tests (`npm test`):** **`74/74` passed** (`0` failures, `0` skipped; includes `batch11AnalyticsAndFiscalHonesty.test.ts` validating `115` settled transactions + failed/pending/user-B isolation + date-range filters on both JSON store and PostgreSQL 16.15, plus honest FDMS status)
+  - **Mobile TypeScript (`npx tsc --noEmit`):** `0` errors
+  - **Mobile Tests (`npm test`):** **`26/26` passed** (`0` failures, `0` skipped; includes `batch11PrivacyAndIsolation.test.ts` verifying SHA-256/HMAC vectors, native ciphertext/cross-account MAC rejection, Web non-plaintext omission, shared-device User A/logout/User B/Preview/`401` isolation, `:bak` recovery, `QuotaExceededError` preservation, and `115`-tx server analytics)
   - **QR Hub Assets:** Intact

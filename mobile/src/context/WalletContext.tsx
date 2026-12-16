@@ -18,35 +18,42 @@ interface WalletContextType {
 
 const WalletContext = createContext<WalletContextType | undefined>(undefined);
 
-const INITIAL_STOCK_ACCOUNTS: StockAccountBalance[] = [
-  { accountTypeId: 1, name: 'ZiG', balance: 2850.00, currency: 'ZiG', isUtility: false, taxRule: 'Standard 15% VAT / Airtime & Bundles' },
-  { accountTypeId: 2, name: 'ZiG Utility', balance: 18500.00, currency: 'ZiG', isUtility: true, taxRule: '0% VAT / IMTT Utility (ZETDC, Nyaradzo)' },
-  { accountTypeId: 3, name: 'USD', balance: 142.50, currency: 'USD', isUtility: false, taxRule: 'Standard 15% VAT / Airtime, Bundles & TelOne' },
-  { accountTypeId: 4, name: 'USD Utility', balance: 95.00, currency: 'USD', isUtility: true, taxRule: '0% VAT / IMTT Utility (ZETDC USD)' }
-];
-
 export function WalletProvider({ children }: { children: ReactNode }) {
   const { user, refreshUser } = useAuth();
   const [currency, setCurrency] = useState<CurrencyType>('USD');
-  const [balanceUsd, setBalanceUsd] = useState<number>(user?.walletBalanceUsd ?? 142.50);
-  const [balanceZig, setBalanceZig] = useState<number>(user?.walletBalanceZig ?? 2850.00);
-  const [stockAccounts, setStockAccounts] = useState<StockAccountBalance[]>(INITIAL_STOCK_ACCOUNTS);
+  const [balanceUsd, setBalanceUsd] = useState<number>(user?.walletBalanceUsd ?? 0);
+  const [balanceZig, setBalanceZig] = useState<number>(user?.walletBalanceZig ?? 0);
+  const [stockAccounts, setStockAccounts] = useState<StockAccountBalance[]>([]);
 
   const refreshStockAccounts = useCallback(async () => {
+    if (!user) {
+      setStockAccounts([]);
+      return;
+    }
     try {
       const list = await ApiService.getStockAccounts();
       setStockAccounts(list);
     } catch {}
-  }, []);
+  }, [user]);
 
   useEffect(() => {
+    if (!user) {
+      setBalanceUsd(0);
+      setBalanceZig(0);
+      setStockAccounts([]);
+      return;
+    }
     void refreshStockAccounts();
-  }, [user?.id, refreshStockAccounts]);
+  }, [user, refreshStockAccounts]);
 
   useEffect(() => {
     if (user) {
       setBalanceUsd(user.walletBalanceUsd);
       setBalanceZig(user.walletBalanceZig);
+    } else {
+      setBalanceUsd(0);
+      setBalanceZig(0);
+      setStockAccounts([]);
     }
   }, [user]);
 

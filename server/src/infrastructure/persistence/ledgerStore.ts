@@ -88,6 +88,13 @@ export interface ScopedAgentMetrics {
   settledZig: number;
   commissionsEarnedUsd: number;
   commissionsEarnedZig: number;
+  zesaTotalUsd: number;
+  airtimeTotalUsd: number;
+  bundlesTotalUsd: number;
+  teloneTotal: { USD: number; ZiG: number };
+  nyaradzoTotal: { USD: number; ZiG: number };
+  monthlySavingsLifeline: number;
+  topMeter: string;
   byCategory: CategoryBreakdown[];
 }
 

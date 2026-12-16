@@ -19,6 +19,14 @@ export const hotV3 = {
   },
   async transaction(reference: string) { return (await api.get(`/transactions/${encodeURIComponent(reference)}`)).data.transaction; },
   async transactions() { return (await api.get('/transactions')).data.transactions; },
+  async analytics(params?: { from?: string; to?: string }) {
+    const query = new URLSearchParams();
+    if (params?.from) query.set('from', params.from);
+    if (params?.to) query.set('to', params.to);
+    const qs = query.toString();
+    const res = qs ? await api.get(`/analytics?${qs}`) : await api.get('/analytics');
+    return res.data.analytics;
+  },
   async agentMetrics() { return (await api.get('/agent/metrics')).data.metrics; },
   async invoice(payload: unknown) { return (await api.post('/fiscal/invoice', payload)).data.fiscal; },
   async payment(payload: {

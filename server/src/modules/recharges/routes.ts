@@ -80,6 +80,13 @@ export function rechargeRoutes(services: AppServices) {
           settledZig: 0,
           commissionsEarnedUsd: 0,
           commissionsEarnedZig: 0,
+          zesaTotalUsd: 0,
+          airtimeTotalUsd: 0,
+          bundlesTotalUsd: 0,
+          teloneTotal: { USD: 0, ZiG: 0 },
+          nyaradzoTotal: { USD: 0, ZiG: 0 },
+          monthlySavingsLifeline: 0,
+          topMeter: 'No settled meter purchases',
           byCategory: []
         };
     const metrics = {
@@ -92,6 +99,13 @@ export function rechargeRoutes(services: AppServices) {
       todaySalesCount: agg.todaySalesCount,
       commissionsEarnedUsd: agg.commissionsEarnedUsd,
       commissionsEarnedZig: agg.commissionsEarnedZig,
+      zesaTotalUsd: agg.zesaTotalUsd,
+      airtimeTotalUsd: agg.airtimeTotalUsd,
+      bundlesTotalUsd: agg.bundlesTotalUsd,
+      teloneTotal: agg.teloneTotal,
+      nyaradzoTotal: agg.nyaradzoTotal,
+      monthlySavingsLifeline: agg.monthlySavingsLifeline,
+      topMeter: agg.topMeter,
       byCategory: agg.byCategory,
       dateRange: fromIso || toIso ? { from: fromIso ?? null, to: toIso ?? null } : null,
       tillNumber: req.user ? 'TILL-' + req.user.id.slice(-6).toUpperCase() : null

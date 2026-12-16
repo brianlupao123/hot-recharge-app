@@ -2,7 +2,7 @@ import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 import { authApi, HttpError, TransportError } from '../../core/http/apiClient';
 import { emptySession, getSession, readPrivate, setSession, writePrivate } from '../../core/storage/secureSessionStore';
-import type { RegistrationDetails, Session, UserSession } from '../../domain/entities/session';
+import type { RegistrationDetails, Session, SessionMode, UserSession } from '../../domain/entities/session';
 import type { IAuthRepository } from '../../domain/repositories/IAuthRepository';
 
 type LocalAccount = { user: UserSession; salt: string; digest: string };
@@ -59,9 +59,14 @@ function saveLocalAccount(record: LocalAccount, replace: boolean) {
   return write;
 }
 
-async function useVerifiedSession(user: UserSession, token: string | null) {
+async function useVerifiedSession(
+  user: UserSession,
+  token: string | null,
+  mode: SessionMode = token ? 'authenticated' : 'offline_local',
+  tokenExpired = false
+) {
   const profile = decorate(user);
-  await setSession({ user: profile, token, signedOut: false, pinVerified: true });
+  await setSession({ user: profile, token, signedOut: false, pinVerified: true, mode, tokenExpired });
   return profile;
 }
 
@@ -83,7 +88,11 @@ async function loginOffline(identifier: string, pin: string) {
     throw new HttpError('Invalid credentials. Please verify your phone number/email and PIN.', 401, null);
   }
   attempts.delete(key);
-  return useVerifiedSession(match?.user ?? PREVIEW_USER, null);
+  if (match?.user) {
+    const mode: SessionMode = match.user.id.startsWith('LOCAL-') ? 'offline_local' : 'authenticated';
+    return useVerifiedSession(match.user, null, mode, mode === 'authenticated');
+  }
+  return useVerifiedSession(PREVIEW_USER, null, 'preview', false);
 }
 
 export const AuthService: IAuthRepository & {
@@ -94,13 +103,16 @@ export const AuthService: IAuthRepository & {
 } = {
   getSession,
   async getUser() {
-    return (await getSession()).user ?? decorate(PREVIEW_USER);
+    const session = await getSession();
+    if (session.user) return session.user;
+    if (session.signedOut) throw new Error('Sign in required.');
+    return decorate(PREVIEW_USER);
   },
   async saveSession(user, token) {
-    await useVerifiedSession(user, token.split('.').length === 3 ? token : null);
+    await useVerifiedSession(user, token.split('.').length === 3 ? token : null, 'authenticated', false);
   },
   async preview() {
-    await setSession({ ...emptySession, user: decorate(PREVIEW_USER) });
+    await setSession({ ...emptySession, user: decorate(PREVIEW_USER), mode: 'preview', signedOut: false, tokenExpired: false });
   },
   async login(identifier, pin) {
     const cleanId = identifierValue(identifier);
@@ -109,7 +121,7 @@ export const AuthService: IAuthRepository & {
       const { data } = await authApi.post<AuthResponse>('/login', { identifier: cleanId, pin: cleanPin }, false);
       if (!data?.user || !data.token) throw new Error('The gateway returned no session.');
       await saveLocalAccount(await localRecord(data.user, cleanPin), true).catch(() => undefined);
-      return await useVerifiedSession(data.user, data.token);
+      return await useVerifiedSession(data.user, data.token, 'authenticated', false);
     } catch (error) {
       if (!(error instanceof TransportError)) throw error;
       return loginOffline(cleanId, cleanPin);
@@ -122,7 +134,7 @@ export const AuthService: IAuthRepository & {
       const { data } = await authApi.post<AuthResponse>('/register', fields, false);
       if (!data?.user || !data.token) throw new Error('The gateway returned no session.');
       await saveLocalAccount(await localRecord(data.user, fields.pin), true).catch(() => undefined);
-      return await useVerifiedSession(data.user, data.token);
+      return await useVerifiedSession(data.user, data.token, 'authenticated', false);
     } catch (error) {
       if (!(error instanceof TransportError)) throw error;
       if (!fields.name || !/^07\d{8}$/.test(fields.phone) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email)
@@ -132,7 +144,7 @@ export const AuthService: IAuthRepository & {
       const user: UserSession = { id: 'LOCAL-' + Crypto.randomUUID(), name: fields.name, phone: fields.phone, email: fields.email,
         walletBalanceUsd: 0, walletBalanceZig: 0, accountType: fields.accountType as UserSession['accountType'] };
       await saveLocalAccount(await localRecord(user, fields.pin), false);
-      return useVerifiedSession(user, null);
+      return useVerifiedSession(user, null, 'offline_local', false);
     }
   },
   async refreshProfile() {
@@ -156,6 +168,6 @@ export const AuthService: IAuthRepository & {
     return after.user;
   },
   logout() {
-    return setSession({ ...emptySession, signedOut: true });
+    return setSession({ ...emptySession, signedOut: true, mode: undefined, tokenExpired: false });
   }
 };

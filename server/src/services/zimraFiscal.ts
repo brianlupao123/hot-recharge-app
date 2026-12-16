@@ -81,6 +81,13 @@ export class ZimraFiscalService {
       `Total: ${req.currency} ${req.amount.toFixed(2)} (Incl. ${vatRate * 100}% VAT: ${req.currency} ${vatAmount.toFixed(2)})\n` +
       `Fiscal Sig: ${fiscalSignature.slice(0, 8)}-${fiscalSignature.slice(8, 16)}`;
 
+    const fdmsConfigured = Boolean(process.env.ZIMRA_FDMS_ENDPOINT && process.env.ZIMRA_PRIVATE_KEY && process.env.ZIMRA_DEVICE_ID);
+    const complianceStatus = fdmsConfigured ? 'EXTERNAL_FDMS_CONFIGURED' : 'GATEWAY_SIGNED_LOCAL_RECEIPT';
+    const gatewayVerificationPath = `/api/v3/fiscal/verify/${encodeURIComponent(invoiceNumber)}`;
+    const regulatoryNotice = fdmsConfigured
+      ? 'Signed transaction tax receipt configured for external ZIMRA FDMS device submission.'
+      : 'Gateway-signed transaction tax receipt; live ZIMRA FDMS device submission is not configured in this environment.';
+
     return {
       invoiceNumber,
       fiscalDay: dateStr,
@@ -93,7 +100,11 @@ export class ZimraFiscalService {
       fiscalSignature,
       qrCodeUrl,
       formattedVerificationText,
-      timestamp: now.toISOString()
+      timestamp: now.toISOString(),
+      fdmsConfigured,
+      complianceStatus,
+      gatewayVerificationPath,
+      regulatoryNotice
     };
   }
 

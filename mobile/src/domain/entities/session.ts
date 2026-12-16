@@ -1,4 +1,5 @@
 export type AccountCategory = 'Individuals' | 'Retail' | 'Corporates' | 'API Users';
+export type SessionMode = 'authenticated' | 'preview' | 'offline_local';
 
 export interface UserSession {
   id: string;
@@ -27,4 +28,6 @@ export interface Session {
   token: string | null;
   pinVerified: boolean;
   signedOut: boolean;
+  mode?: SessionMode;
+  tokenExpired?: boolean;
 }

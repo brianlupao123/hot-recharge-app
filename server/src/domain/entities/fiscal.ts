@@ -11,4 +11,8 @@ export interface FiscalInvoiceResult {
   qrCodeUrl: string;
   formattedVerificationText: string;
   timestamp: string;
+  fdmsConfigured?: boolean;
+  complianceStatus?: 'EXTERNAL_FDMS_CONFIGURED' | 'GATEWAY_SIGNED_LOCAL_RECEIPT';
+  gatewayVerificationPath?: string;
+  regulatoryNotice?: string;
 }

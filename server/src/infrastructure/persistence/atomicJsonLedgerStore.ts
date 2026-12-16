@@ -320,6 +320,41 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         byCatMap.set(key, entry);
       }
 
+      const sumCategory = (predicate: (item: DbTransaction) => boolean, currency: 'USD' | 'ZiG') =>
+        settled
+          .filter(item => item.currency === currency && predicate(item))
+          .reduce((sum, item) => sum + Money.minorUnits(item.amount), 0) / 100;
+      const isZesa = (p: number) => p === 24 || p === 41;
+      const isNyaradzo = (p: number) => p === 15 || p === 42;
+      const isTelone = (p: number) => [30, 31, 32, 33, 40].includes(p);
+      const isBundleOrPin = (item: DbTransaction) =>
+        !isZesa(item.productId) &&
+        !isNyaradzo(item.productId) &&
+        !isTelone(item.productId) &&
+        ([16, 35, 47, 111].includes(item.productId) || Boolean((item as unknown as Record<string, unknown>).productCode));
+      const isAirtime = (item: DbTransaction) =>
+        !isZesa(item.productId) && !isNyaradzo(item.productId) && !isTelone(item.productId) && !isBundleOrPin(item);
+
+      const meters = new Map<string, { count: number; lastTs: number }>();
+      let savingsCents = 0;
+      const harareMonth = harareDay.slice(0, 7);
+      for (const item of settled) {
+        if (isZesa(item.productId)) {
+          const prev = meters.get(item.target) ?? { count: 0, lastTs: 0 };
+          const ts = Date.parse(item.timestamp) || 0;
+          meters.set(item.target, { count: prev.count + 1, lastTs: Math.max(prev.lastTs, ts) });
+          if (item.currency === 'USD' && harareDayOf(item.timestamp).startsWith(harareMonth)) {
+            const kwh = Number((item as unknown as Record<string, unknown>).kwh ?? 0);
+            if (Number.isFinite(kwh) && kwh > 0) {
+              savingsCents += Math.max(0, Math.round(kwh * 12) - Money.minorUnits(item.amount));
+            }
+          }
+        }
+      }
+      const topMeter =
+        [...meters.entries()].sort((a, b) => b[1].count - a[1].count || b[1].lastTs - a[1].lastTs)[0]?.[0] ??
+        'No settled meter purchases';
+
       return {
         transactionCount: rows.length,
         totalSettledCount: settled.length,
@@ -330,6 +365,19 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         settledZig: sumCents('ZiG'),
         commissionsEarnedUsd: commTotal('USD'),
         commissionsEarnedZig: commTotal('ZiG'),
+        zesaTotalUsd: sumCategory(item => isZesa(item.productId), 'USD'),
+        airtimeTotalUsd: sumCategory(isAirtime, 'USD'),
+        bundlesTotalUsd: sumCategory(isBundleOrPin, 'USD'),
+        teloneTotal: {
+          USD: sumCategory(item => isTelone(item.productId), 'USD'),
+          ZiG: sumCategory(item => isTelone(item.productId), 'ZiG')
+        },
+        nyaradzoTotal: {
+          USD: sumCategory(item => isNyaradzo(item.productId), 'USD'),
+          ZiG: sumCategory(item => isNyaradzo(item.productId), 'ZiG')
+        },
+        monthlySavingsLifeline: savingsCents / 100,
+        topMeter,
         byCategory: [...byCatMap.values()]
           .sort((a, b) => b.amountCents - a.amountCents)
           .slice(0, 20)

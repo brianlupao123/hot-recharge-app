@@ -70,5 +70,16 @@ export function subscribeToSession(listener: (session: Session) => void) {
 
 export async function expireSession(bearer: string) {
   const session = await getSession();
-  if (session.token === bearer) await setSession({ ...emptySession, signedOut: true });
+  if (session.token !== bearer) return;
+  if (session.user) {
+    // Keep the customer identity and scope intact while blocking unauthenticated retries
+    await setSession({
+      ...session,
+      token: null,
+      tokenExpired: true,
+      signedOut: false
+    });
+    return;
+  }
+  await setSession({ ...emptySession, signedOut: true, mode: undefined, tokenExpired: false });
 }

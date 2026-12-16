@@ -88,9 +88,9 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
 
   async function identity() {
     const session = await getSession();
-    if (session.user?.id && !session.user.id.startsWith('PREVIEW')) {
-      return session.user.id.startsWith('LOCAL-') ? session.user.id : 'server:' + session.user.id;
-    }
+    if (session.signedOut) return 'signed_out';
+    if (session.mode === 'preview' || session.user?.id.startsWith('PREVIEW')) return 'preview';
+    if (session.user?.id) return 'acct:' + session.user.id;
     return 'preview';
   }
 
@@ -135,11 +135,12 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
 
     async getStockAccounts(): Promise<StockAccountItem[]> {
       const scope = await identity();
+      if (scope === 'signed_out') return [];
       const key = '@hot_recharge_stock_accounts:' + scope;
       return withOffline(
         async () => {
           const accounts = await hotV3.accounts();
-          await updateLocal(key, DEFAULT_STOCK_ACCOUNTS, () => accounts).catch(() => undefined);
+          await updateLocal(key, scope === 'preview' ? DEFAULT_STOCK_ACCOUNTS : [], () => accounts).catch(() => undefined);
           return accounts;
         },
         () => readLocal(key, scope === 'preview' ? DEFAULT_STOCK_ACCOUNTS : [])
@@ -147,8 +148,10 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
     },
 
     async updateLocalStockAccount(accountTypeId: number, delta: number) {
-      const key = '@hot_recharge_stock_accounts:' + (await identity());
-      return updateLocal(key, DEFAULT_STOCK_ACCOUNTS, (accounts) =>
+      const scope = await identity();
+      if (scope === 'signed_out') return [];
+      const key = '@hot_recharge_stock_accounts:' + scope;
+      return updateLocal(key, scope === 'preview' ? DEFAULT_STOCK_ACCOUNTS : [], (accounts) =>
         accounts.map((account) =>
           account.accountTypeId === accountTypeId
             ? { ...account, balance: Math.max(0, Math.round((account.balance + delta) * 100) / 100) }
@@ -165,15 +168,18 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
 
     async saveDraft<T>(name: string, draft: T) {
       const scope = await identity();
+      if (scope === 'signed_out') return;
       await updateLocal<T | null>(draftKey(scope, name), null, () => draft).catch(() => undefined);
     },
     async getDraft<T>(name: string): Promise<T | null> {
       const scope = await identity();
+      if (scope === 'signed_out') return null;
       return readLocal<T | null>(draftKey(scope, name), null);
     },
 
     async recharge(input: RechargeInput) {
       const scope = await identity();
+      if (scope === 'signed_out') throw new Error('Sign in required before submitting a recharge.');
       const pendingKey = draftKey(scope, 'pending_order');
       const existingDraft = await readLocal<{ agentReference: string; productId: number; target: string; amount: number; currency: Currency } | null>(pendingKey, null).catch(() => null);
       const matchesDraft =
@@ -306,6 +312,7 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
     async queueOutboxTransaction(payload: QueuedTransaction['payload']) {
       if (!payload.agentReference) throw new Error('An agent reference is required.');
       const scope = await identity();
+      if (scope === 'signed_out') throw new Error('Sign in required to queue an offline order.');
       await updateLocal<QueuedTransaction[]>(outboxKey(scope), [], (rows) =>
         rows.some((row) => row.id === payload.agentReference)
           ? rows
@@ -314,19 +321,26 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
     },
 
     async getOutboxQueue() {
-      return readLocal<QueuedTransaction[]>(outboxKey(await identity()), []);
+      const scope = await identity();
+      if (scope === 'signed_out') return [];
+      return readLocal<QueuedTransaction[]>(outboxKey(scope), []);
     },
 
     async syncOfflineOutbox() {
       const scope = await identity();
       const session = await getSession();
-      if (scope.startsWith('server:') && !session.token) {
+      if (scope === 'signed_out') return 0;
+      if (scope.startsWith('acct:') && !session.user?.id.startsWith('LOCAL-') && (!session.token || session.tokenExpired)) {
         return 0;
       }
+      const startToken = session.token;
       return syncOnce(scope, async () => {
         let synced = 0;
         for (const item of await readLocal<QueuedTransaction[]>(outboxKey(scope), [])) {
-          if (scope !== (await identity())) break;
+          const latestSession = await getSession();
+          if (scope !== (await identity()) || latestSession.token !== startToken || latestSession.tokenExpired) {
+            break;
+          }
           try {
             const result = await hotV3.recharge(item.payload);
             await vaultStorage(scope).save(toVault(result, item.payload, false, true)).catch(() => undefined);
@@ -370,10 +384,14 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
     },
 
     async getBatchState(): Promise<PersistedBatchState | null> {
-      return readLocal<PersistedBatchState | null>(batchStateKey(await identity()), null);
+      const scope = await identity();
+      if (scope === 'signed_out') return null;
+      return readLocal<PersistedBatchState | null>(batchStateKey(scope), null);
     },
     async saveBatchState(state: PersistedBatchState | null) {
-      await updateLocal<PersistedBatchState | null>(batchStateKey(await identity()), null, () => state);
+      const scope = await identity();
+      if (scope === 'signed_out') return;
+      await updateLocal<PersistedBatchState | null>(batchStateKey(scope), null, () => state);
     },
 
     async batchRecharge(meters: { meterNumber: string; customerName: string; amount: number; currency: Currency; agentReference?: string }[]) {
@@ -439,7 +457,43 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
 
     async getAnalytics() {
       const scope = await identity();
+      if (scope === 'signed_out') {
+        return { ...spendingAnalytics([]), isPartialOffline: false, transactionCount: 0 };
+      }
+
+      let serverUnavailable = false;
+      if (typeof hotV3.analytics === 'function') {
+        try {
+          const remote = await hotV3.analytics();
+          if (remote && typeof remote.totalSpentUsd === 'number') {
+            return {
+              totalSpentUsd: remote.totalSpentUsd ?? 0,
+              totalSpentZig: remote.totalSpentZig ?? 0,
+              zesaTotalUsd: remote.zesaTotalUsd ?? 0,
+              airtimeTotalUsd: remote.airtimeTotalUsd ?? 0,
+              bundlesTotalUsd: remote.bundlesTotalUsd ?? 0,
+              monthlySavingsLifeline: remote.monthlySavingsLifeline ?? 0,
+              topMeter: remote.topMeter || 'No settled meter purchases',
+              teloneTotal: remote.teloneTotal ?? { USD: 0, ZiG: 0 },
+              nyaradzoTotal: remote.nyaradzoTotal ?? { USD: 0, ZiG: 0 },
+              isPartialOffline: false,
+              transactionCount: remote.transactionCount ?? remote.successCount ?? 0
+            };
+          }
+        } catch (err) {
+          if (err instanceof TransportError) {
+            serverUnavailable = true;
+          } else if (!(err instanceof HttpError && err.status === 401)) {
+            throw err;
+          }
+        }
+      }
+
       const stored = await vaultStorage(scope).list();
+      if (serverUnavailable) {
+        return { ...spendingAnalytics(stored), isPartialOffline: true, transactionCount: stored.length };
+      }
+
       let isPartialOffline = false;
       const rows = await hotV3.transactions().catch((err) => {
         if (err instanceof TransportError) {

@@ -8,14 +8,23 @@ const ts = require('../node_modules/typescript');
 
 const STUB_MODULES = {
   'expo-crypto': `
-    import { randomUUID } from 'node:crypto';
+    import { createHash, randomBytes, randomUUID } from 'node:crypto';
+    export const CryptoDigestAlgorithm = { SHA256: 'SHA-256' };
+    export async function digestStringAsync(_algorithm, value) {
+      return createHash('sha256').update(String(value)).digest('hex');
+    }
+    export function getRandomBytes(length) {
+      return new Uint8Array(randomBytes(length));
+    }
     export { randomUUID };
   `,
   'expo-secure-store': `
     const mem = new Map();
-    export async function isAvailableAsync() { return false; }
+    export const __mem = mem;
+    export function __reset() { mem.clear(); }
+    export async function isAvailableAsync() { return globalThis.__SECURE_STORE_AVAILABLE__ ?? true; }
     export async function getItemAsync(k) { return mem.get(k) ?? null; }
-    export async function setItemAsync(k, v) { mem.set(k, v); }
+    export async function setItemAsync(k, v) { mem.set(k, String(v)); }
     export async function deleteItemAsync(k) { mem.delete(k); }
   `,
   'expo-local-authentication': `
