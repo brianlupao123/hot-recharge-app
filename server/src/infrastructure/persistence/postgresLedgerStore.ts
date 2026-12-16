@@ -2,7 +2,15 @@ import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Config } from '../../config';
 import type { FiscalInvoiceResult } from '../../domain/entities/fiscal';
-import type { DbAuditLog, DbReservation, DbTransaction, DbUser } from '../../domain/entities/ledger';
+import type {
+  DbAuditLog,
+  DbPaymentOrder,
+  DbProviderEvent,
+  DbRecoveryException,
+  DbReservation,
+  DbTransaction,
+  DbUser
+} from '../../domain/entities/ledger';
 import { Money } from '../../domain/value-objects/Money';
 import {
   CANDIDATE_IDENTIFIERS,
@@ -74,6 +82,7 @@ export class PostgresLedgerStore implements LedgerStore {
   public readonly driver = 'postgres' as const;
   private readonly pool: SqlPool;
   private ready: Promise<void> | null = null;
+  private closed = false;
   private fullLoadCount = 0;
 
   constructor(config: Config, private readonly seed: () => LedgerState, pool?: SqlPool) {
@@ -909,6 +918,27 @@ export class PostgresLedgerStore implements LedgerStore {
           [sideEffects.reservationStatus.reference, sideEffects.reservationStatus.status]
         );
       }
+      if (sideEffects?.paymentOrder) {
+        await this.upsertPaymentOrderSql(client, sideEffects.paymentOrder);
+      }
+      if (sideEffects?.orderStatusUpdate) {
+        const update = sideEffects.orderStatusUpdate;
+        const rowRes = await client.query(
+          'SELECT data FROM hot_ledger.payment_orders WHERE order_id = $1 FOR UPDATE',
+          [update.orderId]
+        );
+        if (rowRes.rows.length > 0) {
+          const order = {
+            ...(rowRes.rows[0].data as DbPaymentOrder),
+            status: update.status,
+            updatedAt: new Date().toISOString(),
+            ...(update.statusReason !== undefined ? { statusReason: update.statusReason } : {}),
+            ...(update.walletDebited !== undefined ? { walletDebited: update.walletDebited } : {}),
+            ...(update.walletRefunded !== undefined ? { walletRefunded: update.walletRefunded } : {})
+          };
+          await this.upsertPaymentOrderSql(client, order);
+        }
+      }
       await client.query(
         `INSERT INTO hot_ledger.idempotency (key, expires_at, data)
          VALUES ($1, $2, $3::jsonb)
@@ -1080,6 +1110,206 @@ export class PostgresLedgerStore implements LedgerStore {
     };
   }
 
+  private async upsertPaymentOrderSql(client: SqlClient, order: DbPaymentOrder): Promise<DbPaymentOrder> {
+    const amountCents = Money.minorUnits(order.amount);
+    await client.query(
+      `INSERT INTO hot_ledger.payment_orders
+       (order_id, agent_reference, user_id, purpose, payment_method, product_id, target, amount_cents, currency, account_type_id, status, provider_reference, recharge_reference, wallet_debited, wallet_refunded, created_at, updated_at, expires_at, data)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb)
+       ON CONFLICT (order_id) DO UPDATE SET
+         status = EXCLUDED.status,
+         provider_reference = COALESCE(EXCLUDED.provider_reference, hot_ledger.payment_orders.provider_reference),
+         recharge_reference = COALESCE(EXCLUDED.recharge_reference, hot_ledger.payment_orders.recharge_reference),
+         wallet_debited = EXCLUDED.wallet_debited OR hot_ledger.payment_orders.wallet_debited,
+         wallet_refunded = EXCLUDED.wallet_refunded OR hot_ledger.payment_orders.wallet_refunded,
+         updated_at = EXCLUDED.updated_at,
+         data = EXCLUDED.data`,
+      [
+        order.orderId,
+        order.agentReference,
+        order.userId ?? null,
+        order.purpose,
+        order.paymentMethod,
+        order.productId ?? null,
+        order.target ?? null,
+        amountCents,
+        order.currency,
+        order.accountTypeId,
+        order.status,
+        order.providerReference ?? null,
+        order.rechargeReference ?? null,
+        order.walletDebited,
+        order.walletRefunded,
+        order.createdAt,
+        order.updatedAt,
+        order.expiresAt ?? null,
+        JSON.stringify(order)
+      ]
+    );
+    return order;
+  }
+
+  async upsertPaymentOrder(order: DbPaymentOrder): Promise<DbPaymentOrder> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', client => this.upsertPaymentOrderSql(client, order));
+  }
+
+  async getPaymentOrder(idOrRef: string): Promise<DbPaymentOrder | undefined> {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const { rows } = await client.query(
+        `SELECT data FROM hot_ledger.payment_orders
+         WHERE order_id = $1 OR agent_reference = $1 OR recharge_reference = $1 OR provider_reference = $1
+         ORDER BY updated_at DESC
+         LIMIT 1`,
+        [idOrRef]
+      );
+      return rows[0]?.data as DbPaymentOrder | undefined;
+    });
+  }
+
+  async listPendingOrders(limit = 100): Promise<DbPaymentOrder[]> {
+    await this.ensureReady();
+    const safeLimit = Math.max(1, Math.min(Math.trunc(limit), 500));
+    return this.withClient(async client => {
+      const { rows } = await client.query(
+        `SELECT data FROM hot_ledger.payment_orders
+         WHERE status IN ('INITIATED', 'COLLECTION_PENDING', 'COLLECTION_CONFIRMED', 'WALLET_DEBITED', 'FULFILLMENT_PENDING')
+         ORDER BY updated_at DESC
+         LIMIT $1`,
+        [safeLimit]
+      );
+      return rows.map(row => row.data as DbPaymentOrder);
+    });
+  }
+
+  async recordProviderEvent(event: DbProviderEvent): Promise<{ duplicate: boolean }> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', async client => {
+      const res = await client.query(
+        `INSERT INTO hot_ledger.provider_events (event_key, provider, provider_reference, order_id, received_at, outcome, data)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+         ON CONFLICT (event_key) DO NOTHING
+         RETURNING event_key`,
+        [event.eventKey, event.provider, event.providerReference, event.orderId ?? null, event.receivedAt, event.outcome, JSON.stringify(event)]
+      );
+      return { duplicate: res.rows.length === 0 };
+    });
+  }
+
+  async recordRecoveryException(entry: DbRecoveryException): Promise<void> {
+    await this.ensureReady();
+    await this.transaction('BEGIN', async client => {
+      await client.query(
+        `INSERT INTO hot_ledger.recovery_exceptions (id, order_id, agent_reference, user_id, category, amount_cents, currency, resolved, created_at, data)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          entry.id,
+          entry.orderId ?? null,
+          entry.agentReference ?? null,
+          entry.userId ?? null,
+          entry.category,
+          Money.minorUnits(entry.amount),
+          entry.currency,
+          entry.resolved,
+          entry.createdAt,
+          JSON.stringify(entry)
+        ]
+      );
+    });
+  }
+
+  async listRecoveryExceptions(limit = 100): Promise<DbRecoveryException[]> {
+    await this.ensureReady();
+    const safeLimit = Math.max(1, Math.min(Math.trunc(limit), 500));
+    return this.withClient(async client => {
+      const { rows } = await client.query(
+        'SELECT data FROM hot_ledger.recovery_exceptions ORDER BY created_at DESC LIMIT $1',
+        [safeLimit]
+      );
+      return rows.map(row => row.data as DbRecoveryException);
+    });
+  }
+
+  async expireStaleReservations(nowIso: string): Promise<number> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', async client => {
+      const updated = await client.query(
+        `UPDATE hot_ledger.reservations
+         SET status = 'EXPIRED',
+             data = jsonb_set(data, '{status}', '"EXPIRED"'::jsonb)
+         WHERE status = 'RESERVED' AND expires_at <= $1::timestamptz
+         RETURNING reference`,
+        [nowIso]
+      );
+      if (updated.rows.length > 0) {
+        const refs = updated.rows.map(row => String(row.reference));
+        await client.query(
+          `UPDATE hot_ledger.payment_orders
+           SET status = 'EXPIRED',
+               updated_at = $2::timestamptz,
+               data = jsonb_set(jsonb_set(data, '{status}', '"EXPIRED"'::jsonb), '{updatedAt}', to_jsonb($2::text))
+           WHERE recharge_reference = ANY($1::text[])
+             AND status IN ('INITIATED', 'COLLECTION_PENDING')`,
+          [refs, nowIso]
+        );
+      }
+      return updated.rows.length;
+    });
+  }
+
+  async refundOrderToWallet(
+    orderId: string,
+    reason: string,
+    exceptionId = `EXC-REF-${orderId}`
+  ): Promise<{ refunded: boolean; alreadyRefunded: boolean }> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', async client => {
+      const orderRes = await client.query(
+        'SELECT data FROM hot_ledger.payment_orders WHERE order_id = $1 FOR UPDATE',
+        [orderId]
+      );
+      if (orderRes.rows.length === 0) return { refunded: false, alreadyRefunded: false };
+      const order = orderRes.rows[0].data as DbPaymentOrder;
+      if (order.walletRefunded) return { refunded: false, alreadyRefunded: true };
+      if (!order.walletDebited || !order.userId) return { refunded: false, alreadyRefunded: false };
+
+      const adjusted = await this.adjustStockAccountSql(client, order.userId, order.currency, order.amount, order.accountTypeId);
+      if (!adjusted.ok) return { refunded: false, alreadyRefunded: false };
+
+      const now = new Date().toISOString();
+      const updatedOrder: DbPaymentOrder = {
+        ...order,
+        walletRefunded: true,
+        status: 'REFUNDED',
+        statusReason: reason,
+        updatedAt: now
+      };
+      await this.upsertPaymentOrderSql(client, updatedOrder);
+
+      const exc: DbRecoveryException = {
+        id: exceptionId,
+        orderId: order.orderId,
+        agentReference: order.agentReference,
+        userId: order.userId,
+        category: 'REFUND_ISSUED',
+        amount: order.amount,
+        currency: order.currency,
+        resolved: true,
+        createdAt: now,
+        detail: reason
+      };
+      await client.query(
+        `INSERT INTO hot_ledger.recovery_exceptions (id, order_id, agent_reference, user_id, category, amount_cents, currency, resolved, created_at, data)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
+         ON CONFLICT (id) DO NOTHING`,
+        [exc.id, exc.orderId, exc.agentReference, exc.userId, exc.category, Money.minorUnits(exc.amount), exc.currency, true, exc.createdAt, JSON.stringify(exc)]
+      );
+      return { refunded: true, alreadyRefunded: false };
+    });
+  }
+
   async read<T>(project: (state: LedgerState) => T): Promise<T> {
     await this.ensureReady();
     return this.transaction('BEGIN', async client => project(await this.load(client, false)));
@@ -1150,7 +1380,9 @@ export class PostgresLedgerStore implements LedgerStore {
     }
   }
 
-  close(): Promise<void> {
-    return this.pool.end();
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    await this.pool.end();
   }
 }

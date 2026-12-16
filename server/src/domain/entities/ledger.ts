@@ -9,13 +9,13 @@ export interface DbUser {
   accountType?: string;
   nationalId?: string;
   canReconcile?: boolean;
-  failedAttempts?: number;
-  lockedUntil?: number;
-  stockBalances?: number[];
   walletBalanceUsd: number;
   walletBalanceZig: number;
+  stockBalances?: [number, number, number, number];
   createdAt: string;
   lastLogin: string;
+  failedAttempts?: number;
+  lockedUntil?: number;
 }
 
 export interface DbTransaction {
@@ -29,17 +29,17 @@ export interface DbTransaction {
   customerName?: string;
   amount: number;
   currency: 'USD' | 'ZiG';
+  accountTypeId?: number;
   token?: string;
   pin?: string;
   pinSerial?: string;
   kwh?: number;
   receiptNumber: string;
-  status: 'SUCCESS' | 'PENDING' | 'FAILED' | 'RESERVED';
+  status: 'SUCCESS' | 'FAILED' | 'RESERVED' | 'PENDING';
+  vatRate: number;
+  vatAmount: number;
   message?: string;
   timestamp: string;
-  vatAmount: number;
-  accountTypeId?: number;
-  vatRate?: number;
   paymentRail?: string;
 }
 
@@ -63,4 +63,69 @@ export interface DbAuditLog {
   ip?: string;
   durationMs: number;
   correlationId?: string;
+}
+
+export type PaymentMethodType = 'Wallet' | 'EcoCash' | 'OneMoney' | 'InnBucks' | 'Card';
+
+export type PaymentOrderStatus =
+  | 'INITIATED'
+  | 'COLLECTION_PENDING'
+  | 'COLLECTION_CONFIRMED'
+  | 'WALLET_DEBITED'
+  | 'FULFILLMENT_PENDING'
+  | 'DELIVERED'
+  | 'FAILED'
+  | 'EXPIRED'
+  | 'REFUNDED'
+  | 'EXCEPTION';
+
+export interface DbPaymentOrder {
+  orderId: string;
+  agentReference: string;
+  userId?: string;
+  purpose: 'recharge' | 'recharge_settlement' | 'deposit';
+  paymentMethod: PaymentMethodType;
+  productId?: number;
+  target?: string;
+  amount: number;
+  currency: 'USD' | 'ZiG';
+  accountTypeId: 1 | 2 | 3 | 4;
+  status: PaymentOrderStatus;
+  providerReference?: string;
+  rechargeReference?: string;
+  walletDebited: boolean;
+  walletRefunded: boolean;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt?: string;
+  statusReason?: string;
+}
+
+export interface DbProviderEvent {
+  eventKey: string;
+  provider: 'ecocash' | 'onemoney' | 'innbucks' | 'card';
+  providerReference: string;
+  orderId?: string;
+  receivedAt: string;
+  outcome: string;
+  payloadSummary?: Record<string, unknown>;
+}
+
+export type RecoveryCategory =
+  | 'LATE_PAYMENT_AFTER_EXPIRY'
+  | 'CONFLICTING_PROVIDER_CALLBACK'
+  | 'UPSTREAM_TIMEOUT_PENDING'
+  | 'REFUND_ISSUED';
+
+export interface DbRecoveryException {
+  id: string;
+  orderId?: string;
+  agentReference?: string;
+  userId?: string;
+  category: RecoveryCategory;
+  amount: number;
+  currency: 'USD' | 'ZiG';
+  resolved: boolean;
+  createdAt: string;
+  detail: string;
 }

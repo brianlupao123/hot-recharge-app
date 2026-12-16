@@ -18,6 +18,10 @@ export function isReconciler(req: Request, services: AppServices) {
     || (!services.config.production && req.user.canReconcile)));
 }
 
+export function isLiveOperator(req: Request, services: AppServices) {
+  return Boolean(req.user && services.config.liveOperatorUsers.has(req.user.id));
+}
+
 export function requestGateway(req: Request, services: AppServices, debit = false) {
   if (services.liveGateway.getAuthStatus().mode !== 'LIVE_HOT_V3') return services.liveGateway;
   if (req.user && services.config.liveOperatorUsers.has(req.user.id)) return services.liveGateway;

@@ -37,6 +37,8 @@ export function readConfig(env = process.env) {
     port, production, storeDriver, databaseUrl, trustProxyHops,
     liveOperatorUsers: identifiers(env.HOT_LIVE_OPERATOR_USER_IDS),
     reconciliationUsers: identifiers(env.RECONCILIATION_USER_IDS),
+    ecocashApiUrl: env.ECOCASH_API_URL,
+    onemoneyApiUrl: env.ONEMONEY_API_URL,
     ecocashSecret: env.ECOCASH_WEBHOOK_SECRET,
     onemoneySecret: env.ONEMONEY_WEBHOOK_SECRET,
     databaseSsl: env.DATABASE_SSL ? env.DATABASE_SSL === 'true' : production,

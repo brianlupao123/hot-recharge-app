@@ -1,6 +1,14 @@
 import { readConfig, type Config } from '../config';
 import type { FiscalInvoiceResult } from '../domain/entities/fiscal';
-import type { DbAuditLog, DbReservation, DbTransaction, DbUser } from '../domain/entities/ledger';
+import type {
+  DbAuditLog,
+  DbPaymentOrder,
+  DbProviderEvent,
+  DbRecoveryException,
+  DbReservation,
+  DbTransaction,
+  DbUser
+} from '../domain/entities/ledger';
 import type { ILedgerRepository } from '../domain/repositories/ILedgerRepository';
 import { configuredLedgerStore } from '../infrastructure/persistence/configuredLedgerStore';
 import { ledgerSeed } from '../infrastructure/persistence/ledgerSeed';
@@ -28,7 +36,11 @@ export function saveLedgerTransaction(state: LedgerState, tx: DbTransaction): Db
 }
 
 export class DatabaseService implements ILedgerRepository {
-  constructor(public readonly store: LedgerStore) {}
+  private readonly seedDemoRegistrationFloat: boolean;
+
+  constructor(public readonly store: LedgerStore, options?: { seedDemoRegistrationFloat?: boolean }) {
+    this.seedDemoRegistrationFloat = options?.seedDemoRegistrationFloat ?? true;
+  }
 
   checkReadiness() {
     return this.store.ping();
@@ -43,6 +55,8 @@ export class DatabaseService implements ILedgerRepository {
   ): Promise<DbUser> {
     const digest = await hashPinAsync(pin);
     const now = new Date().toISOString();
+    const initialUsd = this.seedDemoRegistrationFloat ? 50 : 0;
+    const initialZig = this.seedDemoRegistrationFloat ? 1_000 : 0;
     const user: DbUser = {
       id: `USR-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
       name: name.trim(),
@@ -50,9 +64,9 @@ export class DatabaseService implements ILedgerRepository {
       email: email.trim().toLowerCase(),
       ...digest,
       ...profile,
-      walletBalanceUsd: 50,
-      walletBalanceZig: 1_000,
-      stockBalances: [1_000, 0, 50, 0],
+      walletBalanceUsd: initialUsd,
+      walletBalanceZig: initialZig,
+      stockBalances: [initialZig, 0, initialUsd, 0],
       createdAt: now,
       lastLogin: now,
       failedAttempts: 0
@@ -216,10 +230,45 @@ export class DatabaseService implements ILedgerRepository {
   consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now = Date.now()) {
     return this.store.consumeRateLimit(bucketKey, limit, windowMs, now);
   }
+
+  upsertPaymentOrder(order: DbPaymentOrder) {
+    return this.store.upsertPaymentOrder(order);
+  }
+
+  getPaymentOrder(idOrRef: string) {
+    return this.store.getPaymentOrder(idOrRef);
+  }
+
+  listPendingOrders(limit = 100) {
+    return this.store.listPendingOrders(limit);
+  }
+
+  recordProviderEvent(event: DbProviderEvent) {
+    return this.store.recordProviderEvent(event);
+  }
+
+  recordRecoveryException(entry: DbRecoveryException) {
+    return this.store.recordRecoveryException(entry);
+  }
+
+  listRecoveryExceptions(limit = 100) {
+    return this.store.listRecoveryExceptions(limit);
+  }
+
+  expireStaleReservations(nowIso = new Date().toISOString()) {
+    return this.store.expireStaleReservations(nowIso);
+  }
+
+  refundOrderToWallet(orderId: string, reason: string, exceptionId?: string) {
+    return this.store.refundOrderToWallet(orderId, reason, exceptionId);
+  }
 }
 
 export function createDatabaseService(config: Config) {
-  return new DatabaseService(configuredLedgerStore(config, () => ledgerSeed(!config.production)));
+  const seedDemoRegistrationFloat = !config.production && !(config.hot.apiToken || config.hot.accessCode);
+  return new DatabaseService(configuredLedgerStore(config, () => ledgerSeed(!config.production)), {
+    seedDemoRegistrationFloat
+  });
 }
 
 export const createDatabase = createDatabaseService;

@@ -2,7 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import type { FiscalInvoiceResult } from '../../domain/entities/fiscal';
-import type { DbAuditLog, DbReservation, DbTransaction, DbUser } from '../../domain/entities/ledger';
+import type {
+  DbAuditLog,
+  DbPaymentOrder,
+  DbProviderEvent,
+  DbRecoveryException,
+  DbReservation,
+  DbTransaction,
+  DbUser
+} from '../../domain/entities/ledger';
 import { Money } from '../../domain/value-objects/Money';
 import {
   CANDIDATE_IDENTIFIERS,
@@ -68,6 +76,9 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         attempts: parsed.attempts ?? {},
         idempotency: parsed.idempotency ?? {},
         fiscalInvoices: parsed.fiscalInvoices ?? {},
+        paymentOrders: parsed.paymentOrders ?? {},
+        providerEvents: parsed.providerEvents ?? {},
+        recoveryExceptions: parsed.recoveryExceptions ?? [],
         meta: parsed.meta ?? fallback.meta
       };
     } catch {
@@ -473,6 +484,27 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         const entry = state.reservations.find(item => item.reference === sideEffects.reservationStatus!.reference);
         if (entry) entry.status = sideEffects.reservationStatus.status;
       }
+      if (sideEffects?.paymentOrder) {
+        state.paymentOrders ??= {};
+        state.paymentOrders[sideEffects.paymentOrder.orderId] = sideEffects.paymentOrder;
+      }
+      if (sideEffects?.orderStatusUpdate) {
+        state.paymentOrders ??= {};
+        const order = state.paymentOrders[sideEffects.orderStatusUpdate.orderId];
+        if (order) {
+          order.status = sideEffects.orderStatusUpdate.status;
+          order.updatedAt = new Date().toISOString();
+          if (sideEffects.orderStatusUpdate.statusReason !== undefined) {
+            order.statusReason = sideEffects.orderStatusUpdate.statusReason;
+          }
+          if (sideEffects.orderStatusUpdate.walletDebited !== undefined) {
+            order.walletDebited = sideEffects.orderStatusUpdate.walletDebited;
+          }
+          if (sideEffects.orderStatusUpdate.walletRefunded !== undefined) {
+            order.walletRefunded = sideEffects.orderStatusUpdate.walletRefunded;
+          }
+        }
+      }
       state.idempotency[key] = { owner, hash, expiresAt, response };
       return response;
     });
@@ -570,6 +602,122 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     }
     existing.count += 1;
     return { allowed: true, count: existing.count, retryAfterSeconds: Math.max(1, Math.ceil((existing.windowEnd - now) / 1000)) };
+  }
+
+  upsertPaymentOrder(order: DbPaymentOrder): Promise<DbPaymentOrder> {
+    return this.mutate(state => {
+      state.paymentOrders ??= {};
+      state.paymentOrders[order.orderId] = order;
+      return structuredClone(order);
+    });
+  }
+
+  getPaymentOrder(idOrRef: string): Promise<DbPaymentOrder | undefined> {
+    return this.read(state => {
+      const orders = Object.values(state.paymentOrders ?? {});
+      const match = orders.find(
+        item => item.orderId === idOrRef || item.agentReference === idOrRef || item.rechargeReference === idOrRef || item.providerReference === idOrRef
+      );
+      return match ? structuredClone(match) : undefined;
+    });
+  }
+
+  listPendingOrders(limit = 100): Promise<DbPaymentOrder[]> {
+    const pendingStatuses = new Set(['INITIATED', 'COLLECTION_PENDING', 'COLLECTION_CONFIRMED', 'WALLET_DEBITED', 'FULFILLMENT_PENDING']);
+    return this.read(state =>
+      structuredClone(
+        Object.values(state.paymentOrders ?? {})
+          .filter(item => pendingStatuses.has(item.status))
+          .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+          .slice(0, limit)
+      )
+    );
+  }
+
+  recordProviderEvent(event: DbProviderEvent): Promise<{ duplicate: boolean }> {
+    return this.mutate(state => {
+      state.providerEvents ??= {};
+      if (state.providerEvents[event.eventKey]) return { duplicate: true };
+      state.providerEvents[event.eventKey] = event;
+      return { duplicate: false };
+    });
+  }
+
+  recordRecoveryException(entry: DbRecoveryException): Promise<void> {
+    return this.mutate(state => {
+      state.recoveryExceptions ??= [];
+      if (!state.recoveryExceptions.some(item => item.id === entry.id)) {
+        state.recoveryExceptions.unshift(entry);
+        if (state.recoveryExceptions.length > 2_000) state.recoveryExceptions.length = 2_000;
+      }
+    });
+  }
+
+  listRecoveryExceptions(limit = 100): Promise<DbRecoveryException[]> {
+    return this.read(state => structuredClone((state.recoveryExceptions ?? []).slice(0, limit)));
+  }
+
+  expireStaleReservations(nowIso: string): Promise<number> {
+    const nowMs = Date.parse(nowIso);
+    return this.mutate(state => {
+      let expired = 0;
+      const expiredRefs = new Set<string>();
+      for (const item of state.reservations) {
+        if (item.status === 'RESERVED' && Date.parse(item.expiresAt) <= nowMs) {
+          item.status = 'EXPIRED';
+          expired++;
+          expiredRefs.add(item.reference);
+        }
+      }
+      if (expiredRefs.size > 0 && state.paymentOrders) {
+        for (const order of Object.values(state.paymentOrders)) {
+          if (order.rechargeReference && expiredRefs.has(order.rechargeReference) && ['INITIATED', 'COLLECTION_PENDING'].includes(order.status)) {
+            order.status = 'EXPIRED';
+            order.updatedAt = nowIso;
+            order.statusReason = 'Reservation window elapsed before settlement.';
+          }
+        }
+      }
+      return expired;
+    });
+  }
+
+  refundOrderToWallet(
+    orderId: string,
+    reason: string,
+    exceptionId = `EXC-REF-${orderId}`
+  ): Promise<{ refunded: boolean; alreadyRefunded: boolean }> {
+    return this.mutate(state => {
+      state.paymentOrders ??= {};
+      const order = state.paymentOrders[orderId];
+      if (!order) return { refunded: false, alreadyRefunded: false };
+      if (order.walletRefunded) return { refunded: false, alreadyRefunded: true };
+      if (!order.walletDebited || !order.userId) return { refunded: false, alreadyRefunded: false };
+      const user = state.users.find(item => item.id === order.userId);
+      if (!user) return { refunded: false, alreadyRefunded: false };
+      const adjusted = this.applyBalanceDelta(user, order.currency, order.amount, order.accountTypeId);
+      if (!adjusted.ok) return { refunded: false, alreadyRefunded: false };
+      order.walletRefunded = true;
+      order.status = 'REFUNDED';
+      order.statusReason = reason;
+      order.updatedAt = new Date().toISOString();
+      state.recoveryExceptions ??= [];
+      if (!state.recoveryExceptions.some(item => item.id === exceptionId)) {
+        state.recoveryExceptions.unshift({
+          id: exceptionId,
+          orderId: order.orderId,
+          agentReference: order.agentReference,
+          userId: order.userId,
+          category: 'REFUND_ISSUED',
+          amount: order.amount,
+          currency: order.currency,
+          resolved: true,
+          createdAt: order.updatedAt,
+          detail: reason
+        });
+      }
+      return { refunded: true, alreadyRefunded: false };
+    });
   }
 
   async close(): Promise<void> {

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { Money } from '../../domain/value-objects/Money';
+import { getPaymentProviderAdapter, listPaymentProviderAvailability } from '../../infrastructure/payments/paymentProviderRegistry';
 import { validate } from '../../middleware/validate';
 import { asyncHandler, HttpError } from '../../middleware/errorHandler';
 import { AppServices, requestGateway, requestDatabase } from '../serviceContext';
@@ -97,31 +98,109 @@ export function rechargeRoutes(services: AppServices) {
     };
     res.json(req.path === '/analytics' ? { success: true, analytics: metrics } : { success: true, metrics });
   }));
+  router.get('/payments/methods', (_req, res) => {
+    const preview = !services.config.production && services.liveGateway.getAuthStatus().mode === 'SANDBOX_FALLBACK';
+    res.json({
+      success: true,
+      mode: preview ? 'SANDBOX_FALLBACK' : 'LIVE_HOT_V3',
+      methods: listPaymentProviderAvailability(services.config, preview)
+    });
+  });
+
   router.post('/payments/initiate', asyncHandler(async (req, res) => {
-    const { amount, currency, phoneNumber, paymentMethod, rechargeReference, purpose } = req.body ?? {};
+    const { amount, currency, phoneNumber, paymentMethod, rechargeReference, purpose, idempotencyKey } = req.body ?? {};
     try { Money.recharge(amount, currency); }
     catch (error) { throw new HttpError(400, (error as Error).message); }
     if (typeof phoneNumber !== 'string' || !phoneNumber.trim()
-        || !['EcoCash', 'OneMoney', 'InnBucks', 'Card', 'Wallet'].includes(paymentMethod)) throw new HttpError(400, 'Invalid payment details.');
-    const preview = requestGateway(req, services).getAuthStatus().mode === 'SANDBOX_FALLBACK';
+        || !['EcoCash', 'OneMoney', 'InnBucks', 'Card', 'Wallet'].includes(paymentMethod)) {
+      throw new HttpError(400, 'Invalid payment details.');
+    }
+
+    const preview = !services.config.production && services.liveGateway.getAuthStatus().mode === 'SANDBOX_FALLBACK';
+    const adapter = getPaymentProviderAdapter(paymentMethod);
+    const availability = adapter?.getAvailability(services.config, preview);
+    if (!adapter || !availability?.available) {
+      throw new HttpError(503, availability?.reason || `${paymentMethod} is unavailable in this environment.`);
+    }
+
     const database = requestDatabase(req, services);
+    await database.expireStaleReservations(new Date().toISOString());
+
+    const resolvedPurpose: 'deposit' | 'recharge_settlement' = rechargeReference !== undefined ? 'recharge_settlement' : 'deposit';
     if (rechargeReference !== undefined) {
       if (typeof rechargeReference !== 'string') throw new HttpError(400, 'Invalid recharge reference.');
-      const transaction = await database.getTransactionByReference(rechargeReference);
+      const [transaction, reservation] = await Promise.all([
+        database.getTransactionByReference(rechargeReference),
+        database.getReservation(rechargeReference)
+      ]);
       if (!transaction || transaction.userId !== req.user?.id || transaction.status !== 'RESERVED'
+          || reservation?.status !== 'RESERVED' || Date.parse(reservation.expiresAt) <= Date.now()
           || transaction.amount !== amount || transaction.currency !== currency) {
-        throw new HttpError(409, 'Payment must match an active reservation.');
+        throw new HttpError(409, 'Payment must match an active, unexpired reservation.');
       }
     }
-    if (purpose === 'deposit' && preview && !services.config.production && req.user && database === services.database) {
-      await database.depositUserBalance(req.user.id, amount, currency);
+
+    const cleanKey = typeof idempotencyKey === 'string' && idempotencyKey.trim() ? idempotencyKey.trim().slice(0, 96) : undefined;
+    const paymentReference = cleanKey ? 'PAY-' + cleanKey : 'PAY-' + randomUUID();
+    const existingOrder = await database.getPaymentOrder(paymentReference);
+    if (existingOrder) {
+      res.json({
+        success: existingOrder.status !== 'FAILED' && existingOrder.status !== 'EXPIRED',
+        idempotent: true,
+        paymentReference: existingOrder.orderId,
+        status: existingOrder.status === 'DELIVERED' || existingOrder.status === 'COLLECTION_CONFIRMED' ? 'SUCCESS' : existingOrder.status === 'FAILED' ? 'FAILED' : 'PENDING',
+        promptSentTo: phoneNumber,
+        message: existingOrder.statusReason || 'Replayed existing payment initiation.'
+      });
+      return;
     }
+
+    const nowIso = new Date().toISOString();
+    const canSettleSandboxDeposit = purpose === 'deposit' && preview && !services.config.production && req.user && database === services.database;
+    const collection = await adapter.initiateCollection(
+      { orderId: paymentReference, amount, currency, phoneNumber: phoneNumber.trim(), purpose: resolvedPurpose },
+      services.config,
+      preview
+    );
+
+    const orderStatus = collection.status === 'FAILED'
+      ? 'FAILED'
+      : collection.status === 'SUCCESS'
+        ? (resolvedPurpose === 'deposit' ? (canSettleSandboxDeposit ? 'DELIVERED' : 'COLLECTION_PENDING') : 'COLLECTION_CONFIRMED')
+        : 'COLLECTION_PENDING';
+
+    await database.upsertPaymentOrder({
+      orderId: paymentReference,
+      agentReference: rechargeReference ? `PAY-${rechargeReference}-${paymentReference}` : paymentReference,
+      userId: req.user?.id,
+      purpose: resolvedPurpose,
+      paymentMethod,
+      amount,
+      currency,
+      accountTypeId: currency === 'USD' ? 3 : 1,
+      status: orderStatus,
+      providerReference: collection.providerReference,
+      rechargeReference: typeof rechargeReference === 'string' ? rechargeReference : undefined,
+      walletDebited: false,
+      walletRefunded: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      statusReason: collection.message
+    });
+
+    if (canSettleSandboxDeposit) {
+      await database.depositUserBalance(req.user!.id, amount, currency);
+    }
+
+    const immediateSuccess = preview && (resolvedPurpose !== 'deposit' || canSettleSandboxDeposit) && collection.status === 'SUCCESS';
     res.json({
-      success: true, paymentReference: 'PAY-' + randomUUID(), status: preview && (purpose !== 'deposit' || (!services.config.production && req.user && database === services.database)) ? 'SUCCESS' : 'PENDING',
+      success: true,
+      paymentReference,
+      status: immediateSuccess ? 'SUCCESS' : 'PENDING',
       promptSentTo: phoneNumber,
-      message: preview && (purpose !== 'deposit' || (!services.config.production && req.user && database === services.database))
+      message: immediateSuccess
         ? `Preview payment of ${currency} ${amount.toFixed(2)} recorded.`
-        : 'Awaiting payment provider confirmation.'
+        : collection.message || 'Awaiting payment provider confirmation.'
     });
   }));
   return router;

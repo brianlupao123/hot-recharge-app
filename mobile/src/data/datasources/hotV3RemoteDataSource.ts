@@ -21,7 +21,15 @@ export const hotV3 = {
   async transactions() { return (await api.get('/transactions')).data.transactions; },
   async agentMetrics() { return (await api.get('/agent/metrics')).data.metrics; },
   async invoice(payload: unknown) { return (await api.post('/fiscal/invoice', payload)).data.fiscal; },
-  async payment(payload: { paymentMethod: PaymentMethod; phoneNumber: string; amount: number; currency: string; rechargeReference?: string; purpose?: 'deposit' }) {
+  async payment(payload: {
+    paymentMethod: PaymentMethod;
+    phoneNumber: string;
+    amount: number;
+    currency: string;
+    rechargeReference?: string;
+    purpose?: 'deposit';
+    idempotencyKey?: string;
+  }) {
     return (await api.post('/payments/initiate', payload)).data;
   }
 };

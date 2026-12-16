@@ -3,12 +3,16 @@ import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createApp } from './app';
 import { readConfig } from './config';
+import { HotRechargeV3Adapter } from './infrastructure/hot-v3/hotRechargeV3Adapter';
+import { RechargeRecoveryWorker } from './modules/recharges/recoveryWorker';
 import type { DatabaseService } from './services/database';
 
 const config = readConfig();
-const app = createApp({ config });
+const liveGateway = new HotRechargeV3Adapter(config.hot);
+const app = createApp({ config, gateway: liveGateway });
 const database: DatabaseService = app.locals.database;
 const previewDatabase: DatabaseService = app.locals.previewDatabase;
+const recoveryWorker = new RechargeRecoveryWorker(database, liveGateway);
 const server = createServer(app);
 export const wss = new WebSocketServer({ server });
 
@@ -37,6 +41,7 @@ async function shutdown() {
     new Promise<void>(resolve => wss.close(() => resolve()))
   ]);
   clearTimeout(cutoff);
+  await recoveryWorker.stop();
   await Promise.all([...new Set([database, previewDatabase])].map(item => item.store.close()));
 }
 
@@ -47,7 +52,10 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => 
 async function start() {
   const readiness = await database.checkReadiness();
   if (!readiness.ok) throw new Error('Database readiness check failed.');
-  if (!shuttingDown) server.listen(config.port, () => console.log('HOT Recharge gateway listening on port ' + config.port));
+  if (!shuttingDown) {
+    recoveryWorker.start();
+    server.listen(config.port, () => console.log('HOT Recharge gateway listening on port ' + config.port));
+  }
 }
 
 void start().catch(async () => {

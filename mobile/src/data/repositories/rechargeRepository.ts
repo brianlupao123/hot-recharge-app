@@ -72,6 +72,7 @@ const railNames: Record<string, PaymentMethod> = {
   ONEMONEY: 'OneMoney',
   INNBUCKS: 'InnBucks',
   CARD: 'Card',
+  ZIMSWITCH: 'Card',
   WALLET: 'Wallet'
 };
 
@@ -173,13 +174,33 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
 
     async recharge(input: RechargeInput) {
       const scope = await identity();
-      const agentReference = input.agentReference || 'APP-' + uuid();
+      const pendingKey = draftKey(scope, 'pending_order');
+      const existingDraft = await readLocal<{ agentReference: string; productId: number; target: string; amount: number; currency: Currency } | null>(pendingKey, null).catch(() => null);
+      const matchesDraft =
+        existingDraft
+        && existingDraft.productId === input.productId
+        && existingDraft.target === input.target
+        && existingDraft.amount === input.amount
+        && existingDraft.currency === input.currency;
+      const agentReference = input.agentReference || (matchesDraft ? existingDraft.agentReference : 'APP-' + uuid());
       const payload = { ...input, agentReference };
+      await updateLocal(pendingKey, null, () => ({
+        agentReference,
+        productId: input.productId,
+        target: input.target,
+        amount: input.amount,
+        currency: input.currency
+      })).catch(() => undefined);
+
       let result: RechargeResult;
       try {
         result = await hotV3.recharge(payload);
+        await updateLocal(pendingKey, null, () => null).catch(() => undefined);
       } catch (error) {
-        if (!(error instanceof TransportError)) throw error;
+        if (!(error instanceof TransportError)) {
+          await updateLocal(pendingKey, null, () => null).catch(() => undefined);
+          throw error;
+        }
         let queuedSaved = true;
         try {
           await updateLocal<QueuedTransaction[]>(outboxKey(scope), [], (queue) =>
@@ -193,6 +214,7 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
         if (!queuedSaved) {
           throw new Error('No network connection and device storage is full — order could not be queued.');
         }
+        await updateLocal(pendingKey, null, () => null).catch(() => undefined);
         result = {
           ...payload,
           reference: agentReference,
@@ -488,16 +510,19 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
       currency: Currency;
       rechargeReference?: string;
       purpose?: 'deposit';
+      idempotencyKey?: string;
     }) {
       const method = railNames[payload.method.trim().split(/\s+/)[0].toUpperCase()];
       if (!method) throw new Error('Choose an available payment method.');
+      const idempotencyKey = payload.idempotencyKey || (payload.rechargeReference ? `SET-${payload.rechargeReference}` : uuid());
       return hotV3.payment({
         phoneNumber: payload.phone,
         amount: payload.amount,
         currency: payload.currency,
         paymentMethod: method,
         rechargeReference: payload.rechargeReference,
-        purpose: payload.purpose
+        purpose: payload.purpose,
+        idempotencyKey
       });
     }
   };

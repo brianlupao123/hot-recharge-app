@@ -1,5 +1,14 @@
 import type { FiscalInvoiceResult } from '../../domain/entities/fiscal';
-import type { DbAuditLog, DbReservation, DbTransaction, DbUser } from '../../domain/entities/ledger';
+import type {
+  DbAuditLog,
+  DbPaymentOrder,
+  DbProviderEvent,
+  DbRecoveryException,
+  DbReservation,
+  DbTransaction,
+  DbUser,
+  PaymentOrderStatus
+} from '../../domain/entities/ledger';
 import { statutoryTaxPolicy } from '../../domain/tariffs/statutoryTaxPolicy';
 import { Money } from '../../domain/value-objects/Money';
 
@@ -30,6 +39,9 @@ export interface LedgerState {
   attempts: Record<string, LoginAttempt>;
   idempotency: Record<string, IdempotencyRecord>;
   fiscalInvoices: Record<string, { owner: string; invoice: FiscalInvoiceResult }>;
+  paymentOrders?: Record<string, DbPaymentOrder>;
+  providerEvents?: Record<string, DbProviderEvent>;
+  recoveryExceptions?: DbRecoveryException[];
   meta: LedgerMeta;
 }
 
@@ -37,6 +49,14 @@ export interface IdempotentSideEffects {
   transaction?: DbTransaction;
   reservation?: DbReservation;
   reservationStatus?: { reference: string; status: DbReservation['status'] };
+  paymentOrder?: DbPaymentOrder;
+  orderStatusUpdate?: {
+    orderId: string;
+    status: PaymentOrderStatus;
+    statusReason?: string;
+    walletDebited?: boolean;
+    walletRefunded?: boolean;
+  };
   balanceAdjustment?: { userId: string; currency: 'USD' | 'ZiG'; delta: number; accountTypeId?: 1 | 2 | 3 | 4 };
 }
 
@@ -212,5 +232,13 @@ export interface LedgerStore {
   }): Promise<IssueFiscalResult>;
   getFiscalInvoice(receiptNumber: string): Promise<{ owner: string; invoice: FiscalInvoiceResult } | undefined>;
   consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now: number): Promise<RateLimitCheckResult>;
+  upsertPaymentOrder(order: DbPaymentOrder): Promise<DbPaymentOrder>;
+  getPaymentOrder(idOrRef: string): Promise<DbPaymentOrder | undefined>;
+  listPendingOrders(limit?: number): Promise<DbPaymentOrder[]>;
+  recordProviderEvent(event: DbProviderEvent): Promise<{ duplicate: boolean }>;
+  recordRecoveryException(entry: DbRecoveryException): Promise<void>;
+  listRecoveryExceptions(limit?: number): Promise<DbRecoveryException[]>;
+  expireStaleReservations(nowIso: string): Promise<number>;
+  refundOrderToWallet(orderId: string, reason: string, exceptionId?: string): Promise<{ refunded: boolean; alreadyRefunded: boolean }>;
   close(): Promise<void>;
 }

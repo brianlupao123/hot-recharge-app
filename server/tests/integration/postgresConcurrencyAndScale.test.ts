@@ -114,12 +114,12 @@ test('PostgreSQL 16 scoped queries, rollback, multi-instance idempotency, balanc
       Array.from({ length: 10 }, () => dbA.deductUserBalance(userIdA, 15, 'USD'))
     );
     const succeededWithdrawals = withdrawAttempts.filter(Boolean).length;
-    assert.equal(succeededWithdrawals, 3, 'Initial $50 balance allows exactly three $15 debits');
+    assert.equal(succeededWithdrawals, 3, 'Initial $50 minus $1 recharge ($49) allows exactly three $15 debits');
     const balRow = await inspector.query(
       'SELECT balance_cents FROM hot_ledger.stock_accounts WHERE user_id = $1 AND account_type_id = 3',
       [userIdA]
     );
-    assert.equal(Number(balRow.rows[0].balance_cents), 500);
+    assert.equal(Number(balRow.rows[0].balance_cents), 400);
 
     // 6. Seed 105 historical settled transactions & verify pagination + SQL aggregation beyond 100 rows
     const now = Date.now();

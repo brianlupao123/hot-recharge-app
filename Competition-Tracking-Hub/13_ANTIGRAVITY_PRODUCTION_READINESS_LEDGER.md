@@ -38,6 +38,7 @@
 ---
 
 ### `BATCH-9` — PostgreSQL & National Scalability (`DONE`)
+- **Commit SHA:** `7b83404820060745bd6245b7c36f502c72195011`
 - **Commit Subject:** `feat(batch-9): add scoped PostgreSQL persistence, bounded caches, and adaptive polling`
 - **Migration Added (Additive & Reversible):**
   - `server/migrations/002_scoped_concurrency_and_orders.sql` & `.down.sql`: creates `hot_ledger.fiscal_invoice_seq`, `idempotency.expires_at` + index, functional case-insensitive `users` indexes (`lower(email)`, `lower(phone)`), composite transaction indexes (`(user_id, status, timestamp DESC, id DESC)`, `(account_type_id, status, currency)`, `(user_id, product_id, timestamp DESC)`), `reservations_status_expires_idx`, `audit_logs_ts_idx`, and `hot_ledger.rate_limit_buckets`.
@@ -50,4 +51,23 @@
   - **Server Tests (`npm test`):** **`71/71` passed** (`0` failures, `0` skipped; includes `tempPostgres.ts` bootstrapping real disposable PostgreSQL 16.15 multi-instance idempotency, balance row locking, `EXPLAIN` index scan verification, 108-row SQL analytics/pagination, `002.down.sql` rollback/re-apply, and `fullLoadCount === 0`)
   - **Mobile TypeScript (`npx tsc --noEmit`):** `0` errors
   - **Mobile Tests (`npm test`):** **`19/19` passed** (`0` failures, `0` skipped; includes `batch9Connectivity.test.ts` + MVVM + WCAG guards)
+  - **QR Hub Assets:** Intact
+
+
+---
+
+### `BATCH-10` — Durable Payment Orders, Wallet/Float Separation & Recovery (`DONE`)
+- **Commit Subject:** `feat(batch-10): implement durable payment orders, wallet-float separation, and recovery worker`
+- **Migration Added (Additive & Reversible):**
+  - `server/migrations/003_payment_orders_and_recovery.sql` & `.down.sql`: creates `hot_ledger.payment_orders`, `hot_ledger.provider_events`, and `hot_ledger.recovery_exceptions` with foreign keys, status check constraints, and indexed lookups (`user_id`, `status`, `provider_reference`, `recharge_reference`, `resolved`).
+- **Key Engineering Changes:**
+  - **Wallet vs. Operator Float Separation & Zero Live Free Credit (`services/database.ts`, `modules/accounts/routes.ts`, `modules/serviceContext.ts`):** New live/production registrations initialize `$0.00 / 0.00 ZiG` spendable balances (`seedDemoRegistrationFloat` active only in uncredentialed non-production sandbox). Authenticated non-operator customers calling `/api/v3/account/balance` receive `balanceSource: 'CUSTOMER_WALLET'` from their own 4 wallet balances rather than operator HOT V3 float or sandbox utility balances.
+  - **Payment Order Lifecycle & Auto-Refund Accounting (`modules/recharges/service.ts`, `schema.ts`, `postgresLedgerStore.ts`, `atomicJsonLedgerStore.ts`):** Authenticated `/recharge` atomically debits exact currency wallet (`USD` vs `ZiG` strictly independent) and persists `WALLET_DEBITED` `DbPaymentOrder` prior to upstream submission; upstream `FAILED` triggers immediate single-use `refundOrderToWallet` (`wallet_refunded = true`, `REFUND_ISSUED` audit), while `PENDING` holds funds until confirmed.
+  - **Payment Provider Registry, Callback Deduplication & Late-Expiry Protection (`paymentProviderRegistry.ts`, `recharges/routes.ts`, `fiscal/webhooks.ts`):** Added `/api/v3/payments/methods`; unconfigured live providers (`InnBucks`, `Card`, uncredentialed `EcoCash`/`OneMoney`) honestly return `503` instead of simulating live settlement. Webhook handlers deduplicate callbacks (`provider_events`), fulfill active reservations without leaving duplicate spendable deposits, audit `CONFLICTING_PROVIDER_CALLBACK`, and convert `LATE_PAYMENT_AFTER_EXPIRY` callbacks into audited customer wallet refunds instead of fulfilling expired recharges.
+  - **Background Recovery & Mobile Pre-Send Stability (`recoveryWorker.ts`, `server.ts`, `rechargeRepository.ts`, `hotV3RemoteDataSource.ts`):** Added `RechargeRecoveryWorker` expiring stale 15-minute reservations, resolving `PENDING`/`WALLET_DEBITED` crash-interrupted orders, and refunding confirmed upstream failures. Mapped `'ZimSwitch Card'` $\rightarrow$ `'Card'`, persisted pre-send `agentReference` prior to submit, and ensured HTTP `409` outbox entries reconcile cleanly without blocking later items.
+- **Verification Evidence (`.\scripts\verify-codex-gate.ps1`):** `PASS`
+  - **Server TypeScript (`npx tsc --noEmit`):** `0` errors
+  - **Server Tests (`npm test`):** **`72/72` passed** (`0` failures, `0` skipped; includes `batch10PaymentLifecycleAndRecovery.test.ts` and `postgresConcurrencyAndScale.test.ts` against real PostgreSQL 16.15 + `003.down.sql` rollback)
+  - **Mobile TypeScript (`npx tsc --noEmit`):** `0` errors
+  - **Mobile Tests (`npm test`):** **`21/21` passed** (`0` failures, `0` skipped; includes `batch10OrderRecovery.test.ts`)
   - **QR Hub Assets:** Intact
