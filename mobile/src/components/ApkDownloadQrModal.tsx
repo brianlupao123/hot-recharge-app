@@ -18,8 +18,7 @@ import { Button, Badge } from './ui';
 import { Tokens } from '../theme/tokens';
 
 export const PERMANENT_DOWNLOAD_HUB_URL = 'https://hot-recharge-zimbabwe.vercel.app/download.html';
-export const CURRENT_EAS_BUILD_URL =
-  'https://expo.dev/accounts/lupao/projects/hot-recharge-app/builds/b3854aa0-ea6a-4136-a02c-8e808a7dc2fe';
+export const CURRENT_EAS_BUILD_URL = PERMANENT_DOWNLOAD_HUB_URL;
 
 export interface ApkDownloadQrModalProps {
   visible: boolean;
