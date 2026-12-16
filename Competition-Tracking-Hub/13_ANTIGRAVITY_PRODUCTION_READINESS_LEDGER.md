@@ -76,6 +76,7 @@
 ---
 
 ### `BATCH-11` — Offline Privacy, Encrypted Vault Storage, Shared-Device Safety & Full-History Analytics (`DONE`)
+- **Commit SHA:** `39b1774aea411f49e7cc37dca45d78cfb951c273`
 - **Commit Subject:** `feat(batch-11): enforce per-account encrypted vault isolation and server-backed historical analytics`
 - **Key Engineering Changes:**
   - **Session & Shared-Device Identity Isolation (`session.ts`, `secureSessionStore.ts`, `authRepository.ts`, `WalletContext.tsx`, `meterFleetStorage.ts`, `rechargeRepository.ts`):** Added explicit `SessionMode` (`authenticated` | `preview` | `offline_local`) and `tokenExpired` state; fixed `401` `expireSession` so expired JWTs keep `acct:<user.id>` scope (never falling back to `'preview'`) while halting outbox replay until re-authenticated; fixed `PREVIEW_USER.id` collision (`mode: 'preview'`); enforced `'signed_out'` empty reads/blocked writes; cleared wallet balances and StockAccounts immediately on logout; linked offline PIN login to the synced server account scope and re-verified session ownership before each queued outbox item.
@@ -87,3 +88,69 @@
   - **Mobile TypeScript (`npx tsc --noEmit`):** `0` errors
   - **Mobile Tests (`npm test`):** **`26/26` passed** (`0` failures, `0` skipped; includes `batch11PrivacyAndIsolation.test.ts` verifying SHA-256/HMAC vectors, native ciphertext/cross-account MAC rejection, Web non-plaintext omission, shared-device User A/logout/User B/Preview/`401` isolation, `:bak` recovery, `QuotaExceededError` preservation, and `115`-tx server analytics)
   - **QR Hub Assets:** Intact
+
+---
+
+### `BATCH-12` — Production Operations, DR Rehearsal, Kill-Switch & 10M-Row Scale Benchmarks (`DONE`)
+- **Commit SHA:** `d73f8daad3f8e9e0bce1afa4bdf17dda6c73cebd`
+- **Commit Subject:** `feat(batch-12): add operational kill-switch, DR backup rehearsal, CI Postgres, and 10M-row scale benchmarks`
+- **Migration Added (Additive & Reversible):**
+  - `server/migrations/004_operational_controls_and_metrics.sql` & `.down.sql`: creates singleton `hot_ledger.system_controls` (`purchases_paused`, `pause_reason`, `updated_at`, `updated_by`) seeded to `purchases_paused = false`.
+- **Key Engineering Changes:**
+  - **Emergency Purchase Pause Kill-Switch & Operational Metrics (`ledgerStore.ts`, `postgresLedgerStore.ts`, `atomicJsonLedgerStore.ts`, `database.ts`, `recharges/service.ts`, `recharges/routes.ts`, `admin/routes.ts`):** Reconcilers can toggle `POST /api/v3/admin/controls/purchases` (guarded by `requireSession` + `isReconciler`, emitting an immutable audit log entry) to pause new purchases (`503` across `/recharge`, `/recharge/reserve`, `/recharge/batch`, and `/payments/initiate`) while keeping `/transactions/*`, `/webhooks/*`, `RechargeRecoveryWorker` auto-refunds/reconciliation, and `/admin/reconciliation` operational. `GET /api/v3/admin/metrics` exposes `pendingTransactions`, `stalePendingOver5m`, `activeReservations`, `unresolvedRecoveryExceptions`, database readiness, and actionable alerts (`DATABASE_DEGRADED`, `PURCHASES_PAUSED`, `UNRESOLVED_RECOVERY_EXCEPTIONS`, `STALE_PENDING_TRANSACTIONS`).
+  - **TLS CA Root Pinning & CI Postgres 16 (`server/src/config/index.ts`, `.github/workflows/server-ci.yml`):** Added validated PEM loading for `PGSSLROOTCERT` / `DATABASE_SSL_CA_FILE` and configured GitHub Actions `server-ci.yml` with a live `postgres:16-alpine` service container (`TEST_POSTGRES_URL`).
+  - **DR Backup/Restore Suite & Operations Runbook (`batch12DisasterRecoveryAndControls.test.ts`, `scaleBenchmark.ts`, `tempPostgres.ts`, `docs/PRODUCTION_OPERATIONS_AND_DR_RUNBOOK.md`):** Verified real `pg_dump` $\rightarrow$ `createdb` $\rightarrow$ `psql -v ON_ERROR_STOP=1` restoration preserving exact USD/ZiG balances, transactions, payment orders, fiscal signatures, and immutable `audit_logs` triggers; verified multi-instance gateway timeout recovery (`PENDING` $\rightarrow$ single wallet refund), migration `004` `.down.sql` rollback/re-apply, and `render.yaml` Free-plan audit.
+- **Final Gate (`powershell -ExecutionPolicy Bypass -File .\scripts\verify-codex-gate.ps1 -WithWebBuild`):** `PASS`
+  - **Secret / Hygiene / Protected Baseline Checks:** `PASS`
+  - **Server TypeScript (`npx tsc --noEmit`):** `0` errors
+  - **Server Tests (`npm test`):** **`76/76` passed** (`0` failures, `0` skipped; includes PG16 `BATCH-9`, `BATCH-10`, `BATCH-11`, `BATCH-12` integration/DR/rollback suites + `suite.test.ts` `17/17` + `routeWiring.test.ts` + `architectureBoundaries.test.ts`)
+  - **Mobile TypeScript (`npx tsc --noEmit`):** `0` errors
+  - **Mobile Tests (`npm test`):** **`26/26` passed** (`0` failures, `0` skipped; includes `batch8`–`batch11` behavioral suites + MVVM & WCAG guards)
+  - **Expo Web Export (`npm run build:web`) & Judge QR Hub (`dist/download.html`, `dist/apk-qr.png`):** `PASS`
+
+---
+
+## 3. Exact Commit History (`feat/antigravity-production-readiness`)
+
+| Stage | Commit SHA | Subject |
+| :--- | :--- | :--- |
+| Baseline (`main`) | `a645cd9f4f92801a2154da66533e0f769a1568d7` | `chore(release): point download hub to versionCode 4 Render-backed APK build` |
+| `BATCH-8` | `e8aac2ea2b74c5fe1a5d9be880cb0263202d2e0d` | `feat(batch-8): enforce payment truth, customer verification binding, and resumable batch safety` |
+| `BATCH-9` | `7b83404820060745bd6245b7c36f502c72195011` | `feat(batch-9): add scoped PostgreSQL persistence, bounded caches, and adaptive polling` |
+| `BATCH-10` | `764cbd91dfb5e5d68f8ba8ddf1f58c74ced76164` | `feat(batch-10): implement durable payment orders, wallet-float separation, and recovery worker` |
+| `BATCH-11` | `39b1774aea411f49e7cc37dca45d78cfb951c273` | `feat(batch-11): enforce per-account encrypted vault isolation and server-backed historical analytics` |
+| `BATCH-12` | `d73f8daad3f8e9e0bce1afa4bdf17dda6c73cebd` | `feat(batch-12): add operational kill-switch, DR backup rehearsal, CI Postgres, and 10M-row scale benchmarks` |
+
+---
+
+## 4. Empirical PostgreSQL 16.15 Progressive Scale Benchmark Results
+
+Measured directly via `server/tests/perf/scaleBenchmark.ts` against isolated disposable PostgreSQL `16.15` on Windows local storage (all temporary PG data cleaned up cleanly afterward; `56.36 GB` free on `D:`):
+
+| Metric | Tier 1 (`10k` / `100k`) | Tier 2 (`100k` / `1M`) | Tier 3 (`1M` / `10M`) |
+| :--- | :---: | :---: | :---: |
+| Accounts (`users`) | `10,000` (+1 seed) | `100,000` (+1 seed) | **`1,000,001`** |
+| Transactions | `100,000` (+2 seed) | `1,000,000` (+2 seed) | **`10,000,002`** |
+| Database Size | `97.92 MB` | `870.19 MB` | **`7,925.08 MB` (`7.74 GB`)** |
+| Login by `lower(phone)` (`EXPLAIN ANALYZE`) | `0.04 ms` | `0.97 ms` | **`2.24 ms`** (`Index Scan`) |
+| Transaction by `agent_reference` (`EXPLAIN ANALYZE`) | `0.04 ms` | `1.35 ms` | **`1.83 ms`** (`Index Scan`) |
+| Paginated user history `LIMIT 50` (`EXPLAIN ANALYZE`) | `0.14 ms` | `1.54 ms` | **`14.08 ms`** (`Limit`) |
+| Scoped balance lookup (`EXPLAIN ANALYZE`) | `0.04 ms` | `2.57 ms` | **`1.70 ms`** (`Index Scan`) |
+| `getUserAgentMetrics` full-history aggregation | `187.54 ms` | `726.04 ms` | **`410.03 ms`** |
+
+**Tier 3 (`1,000,001` users / `10,000,002` tx) Concurrent Load, Fault Isolation & Idempotency Measurements:**
+- **24-Worker Month-End ZESA + Paginated Read Surge (`240` ops):** **`52.06 TPS`**, `p50 = 239.94 ms`, `p95 = 1,760.59 ms`, `p99 = 1,926.77 ms`, **`0%` errors**, `115.51 MB` Node RSS, `1,953 ms` user / `578 ms` sys CPU, `balanceInvariantsVerified = true`.
+- **Degraded Upstream Fault Isolation (`350 ms` latency + `25%` 503s):** `/api/ready` read probe `p95 = 78.93 ms` (isolated from degraded writes `p95 = 850.15 ms`).
+- **Reconnection Storm Idempotency (`40` concurrent burst calls across `10` unique keys):** `$20.00` expected debit = **`$20.00` actual debit** (`0` double charges).
+
+---
+
+## 5. Readiness Assessment Across Deployment Stages
+
+| Stage | Verdict | Rationale |
+| :--- | :--- | :--- |
+| **1. Competition Demonstration** | **READY** | Passes `76/76` server tests, `26/26` mobile tests, Expo web build, Judge QR Hub, and Android API 24 compatibility cleanly. |
+| **2. Controlled Sandbox Testing** | **READY** | Verified multi-instance PG16 concurrency, wallet/float isolation, `RechargeRecoveryWorker` auto-refunds, encrypted mobile Vault storage, and real `pg_dump`/`psql` DR recovery. |
+| **3. Limited Real-Money Pilot** | **CONDITIONAL (Upgrade Hosting & Credentials)** | Requires upgrading `render.yaml` from `plan: free` to always-on paid tiers + PITR DB backups + `DATABASE_SSL_REJECT_UNAUTHORIZED=true` with CA cert (`PGSSLROOTCERT`), supplying live `HOT_RECHARGE_*` + webhook secrets (`ECOCASH_*`, `ONEMONEY_*`), and keeping unconfigured `InnBucks`/`Card` disabled (`503`). |
+| **4. Public Production Launch** | **BLOCKED ON EXTERNAL INTEGRATIONS & DEVICE QA** | Requires approved live merchant contracts/webhooks for `InnBucks` and `ZimSwitch / Card`, live ZIMRA FDMS device key/endpoint (`ZIMRA_FDMS_ENDPOINT`), physical <2GB Android API 24 APK v5 rebuild & biometric/network QA, and external worker/alerting infrastructure. |
+| **5. National-Scale Deployment** | **NOT READY ON SINGLE INSTANCE** | Single PostgreSQL/gateway node achieved `52 TPS` (`p95 = 1.76s`) on `10M` rows; national Zimbabwe carrier/month-end scale requires multi-region HA managed PostgreSQL (read replicas + PgBouncer + monthly table partitioning), stateless Redis/PgBouncer shared rate limiting/cache, horizontal autoscaled stateless gateway cluster, and independent queue workers. |
