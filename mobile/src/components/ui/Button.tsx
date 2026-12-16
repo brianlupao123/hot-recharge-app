@@ -116,7 +116,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   outline: {
     backgroundColor: 'transparent',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.25)'
+    borderColor: palette.surfaceBorderStrong
   },
   ghost: {
     backgroundColor: 'transparent',

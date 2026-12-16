@@ -180,7 +180,7 @@ export default function DynamicCatalogScreen() {
                         style={[styles.pkgRow, active && styles.pkgRowActive]}
                       >
                         <View style={{ flex: 1, paddingRight: 8 }}>
-                          <Text style={{ color: '#FFF', fontSize: 13, fontWeight: '700' }}>
+                          <Text style={{ color: palette.textPrimary, fontSize: 13, fontWeight: '700' }}>
                             {pkg.name} ({pkg.productCode})
                           </Text>
                           {pkg.description ? (
@@ -270,12 +270,12 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
-    backgroundColor: '#0E131D',
+    backgroundColor: palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)'
+    borderColor: palette.surfaceBorderStrong
   },
   filterChipActive: {
-    backgroundColor: 'rgba(229, 25, 55, 0.18)',
+    backgroundColor: palette.primary,
     borderColor: palette.primary
   },
   filterChipText: {
@@ -284,7 +284,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     fontWeight: '600'
   },
   filterChipTextActive: {
-    color: '#FFF',
+    color: palette.textInverse,
     fontWeight: '800'
   },
   sectionTitle: {
@@ -301,14 +301,14 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     width: '48%',
     minWidth: 145,
     flexGrow: 1,
-    backgroundColor: '#0C1018',
+    backgroundColor: palette.surfaceElevated,
     borderRadius: 10,
     padding: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)'
+    borderColor: palette.surfaceBorder
   },
   productPillActive: {
-    backgroundColor: 'rgba(229, 25, 55, 0.14)',
+    backgroundColor: palette.primarySubtle,
     borderColor: palette.primary
   },
   productIdBadge: {
@@ -355,21 +355,21 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     padding: 10,
     borderRadius: 8,
     marginBottom: 6,
-    backgroundColor: '#0C1018',
+    backgroundColor: palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)'
+    borderColor: palette.surfaceBorder
   },
   pkgRowActive: {
-    backgroundColor: 'rgba(245, 166, 35, 0.14)',
+    backgroundColor: palette.secondarySubtle,
     borderColor: palette.hotGold
   },
   verifiedBox: {
     marginTop: 8,
     padding: 10,
     borderRadius: 8,
-    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+    backgroundColor: palette.zesaGreenSubtle,
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.35)'
+    borderColor: palette.zesaGreen
   },
   verifiedTitle: {
     color: palette.zesaGreen,
@@ -385,7 +385,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     marginTop: 12,
     padding: 12,
     borderRadius: 10,
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    backgroundColor: palette.zesaGreenSubtle,
     borderWidth: 1,
     borderColor: palette.zesaGreen
   },
@@ -395,7 +395,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     fontSize: 13
   },
   resultCode: {
-    color: '#FFF',
+    color: palette.textPrimary,
     fontFamily: 'monospace',
     fontSize: 16,
     fontWeight: '900',

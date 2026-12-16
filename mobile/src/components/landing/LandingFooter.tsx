@@ -41,7 +41,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     paddingVertical: Tokens.spacing.xxl,
     borderTopWidth: 1,
     borderTopColor: palette.surfaceBorder,
-    backgroundColor: '#060A12'
+    backgroundColor: palette.surface
   },
   footerContainer: {
     justifyContent: 'space-between',

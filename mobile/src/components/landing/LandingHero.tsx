@@ -103,7 +103,7 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
                 <Text style={styles.stepNumber}>4</Text>
               </View>
               <View style={styles.stepContent}>
-                <Text style={[styles.stepTitle, { color: '#FCD34D' }]}>20-Digit Token Delivered</Text>
+                <Text style={[styles.stepTitle, { color: palette.hotGold }]}>20-Digit Token Delivered</Text>
                 <Text style={styles.tokenCode}>4920 · 8371 · 9024 · 1823 · 4901</Text>
                 <Text style={styles.stepSub}>Stored in Offline Vault</Text>
               </View>
@@ -117,7 +117,7 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
 
 const createStyles = (palette: HotPalette) => StyleSheet.create({
   heroWrapper: {
-    backgroundColor: '#07101E',
+    backgroundColor: palette.surface,
     borderBottomWidth: 1,
     borderBottomColor: palette.surfaceBorder,
     paddingVertical: Tokens.spacing.xxl
@@ -248,7 +248,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     fontSize: 14
   },
   tokenCode: {
-    color: '#FCD34D',
+    color: palette.hotGold,
     fontSize: 12,
     fontWeight: '800',
     letterSpacing: 1,

@@ -31,7 +31,7 @@ function TabIconBadge({ symbol, focused }: { symbol: string; focused: boolean })
   );
 }
 
-function BottomTabs() {
+function BottomTabs({ navigation }: any) {
   const { colors: palette } = useHotTheme();
   const { logout } = useAuth();
   const insets = useSafeAreaInsets();
@@ -52,6 +52,7 @@ function BottomTabs() {
           <TouchableOpacity
             onPress={async () => {
               await logout();
+              navigation.reset({ index: 0, routes: [{ name: 'Landing' }] });
             }}
             accessibilityRole="button"
             accessibilityLabel="Sign out"

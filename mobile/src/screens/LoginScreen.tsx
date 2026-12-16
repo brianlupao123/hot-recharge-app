@@ -397,7 +397,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     flexDirection: 'column'
   },
   brandPanel: {
-    backgroundColor: '#091322',
+    backgroundColor: palette.surface,
     borderRadius: Tokens.radii.lg,
     borderWidth: 1,
     borderColor: palette.surfaceBorderStrong,
@@ -450,7 +450,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Tokens.spacing.sm,
-    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    backgroundColor: palette.surfaceElevated,
     borderRadius: Tokens.radii.md,
     padding: Tokens.spacing.sm,
     borderWidth: 1,
@@ -538,7 +538,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     borderColor: palette.surfaceBorder
   },
   chipActive: {
-    backgroundColor: 'rgba(229, 25, 55, 0.16)',
+    backgroundColor: palette.primary,
     borderColor: palette.primary
   },
   chipText: {
@@ -547,7 +547,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     fontWeight: '600'
   },
   chipTextActive: {
-    color: '#FFF',
+    color: palette.textInverse,
     fontWeight: '800'
   },
   termsRow: {

@@ -140,12 +140,12 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
-    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+    backgroundColor: palette.zesaGreenSubtle,
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.4)'
+    borderColor: palette.zesaGreen
   },
   apkNavText: {
-    color: '#34D399',
+    color: palette.zesaGreen,
     fontSize: 12,
     fontWeight: '800'
   },
