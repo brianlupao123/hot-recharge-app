@@ -6,16 +6,43 @@ import { MD3LightTheme, PaperProvider } from 'react-native-paper';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { CustomDarkTheme } from './src/theme/theme';
 import { ThemeProvider, useHotTheme } from './src/context/ThemeContext';
-import { AuthProvider } from './src/context/AuthContext';
+import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { WalletProvider } from './src/context/WalletContext';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import AppNavigator from './src/navigation/AppNavigator';
+
+function NavShell() {
+  const { mode, colors } = useHotTheme();
+  const { sessionReset } = useAuth();
+  const sunlight = mode === 'sunlight';
+  const navigation = sunlight ? DefaultTheme : DarkTheme;
+
+  return (
+    <View style={{ flex: 1, width: '100%', backgroundColor: colors.background }}>
+      <NavigationContainer
+        key={sessionReset}
+        documentTitle={{
+          formatter: (options, route) => {
+            const title = options?.title ?? route?.name;
+            if (!title || title === 'Landing' || title === 'HOT Recharge Zimbabwe') {
+              return 'HOT Recharge Zimbabwe';
+            }
+            return `${title} — HOT Recharge Zimbabwe`;
+          }
+        }}
+        theme={{ ...navigation, colors: { ...navigation.colors, primary: colors.primary,
+          background: colors.background, card: colors.surface, text: colors.textPrimary, border: colors.surfaceBorder } }}>
+        <StatusBar style={sunlight ? 'dark' : 'light'} />
+        <AppNavigator />
+      </NavigationContainer>
+    </View>
+  );
+}
 
 function ThemedApp() {
   const { mode, colors } = useHotTheme();
   const sunlight = mode === 'sunlight';
   const paper = sunlight ? MD3LightTheme : CustomDarkTheme;
-  const navigation = sunlight ? DefaultTheme : DarkTheme;
 
   return (
     <PaperProvider theme={{ ...paper, colors: { ...paper.colors, primary: colors.primary, background: colors.background,
@@ -23,23 +50,7 @@ function ThemedApp() {
       <ErrorBoundary>
         <AuthProvider>
           <WalletProvider>
-            <View style={{ flex: 1, width: '100%', backgroundColor: colors.background }}>
-              <NavigationContainer
-                documentTitle={{
-                  formatter: (options, route) => {
-                    const title = options?.title ?? route?.name;
-                    if (!title || title === 'Landing' || title === 'HOT Recharge Zimbabwe') {
-                      return 'HOT Recharge Zimbabwe';
-                    }
-                    return `${title} — HOT Recharge Zimbabwe`;
-                  }
-                }}
-                theme={{ ...navigation, colors: { ...navigation.colors, primary: colors.primary,
-                background: colors.background, card: colors.surface, text: colors.textPrimary, border: colors.surfaceBorder } }}>
-                <StatusBar style={sunlight ? 'dark' : 'light'} />
-                <AppNavigator />
-              </NavigationContainer>
-            </View>
+            <NavShell />
           </WalletProvider>
         </AuthProvider>
       </ErrorBoundary>

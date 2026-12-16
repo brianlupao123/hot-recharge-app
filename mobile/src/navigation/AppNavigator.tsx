@@ -31,7 +31,7 @@ function TabIconBadge({ symbol, focused }: { symbol: string; focused: boolean })
   );
 }
 
-function BottomTabs({ navigation }: any) {
+function BottomTabs() {
   const { colors: palette } = useHotTheme();
   const { logout } = useAuth();
   const insets = useSafeAreaInsets();
@@ -52,7 +52,6 @@ function BottomTabs({ navigation }: any) {
           <TouchableOpacity
             onPress={async () => {
               await logout();
-              navigation.reset({ index: 0, routes: [{ name: 'Landing' }] });
             }}
             accessibilityRole="button"
             accessibilityLabel="Sign out"
@@ -129,11 +128,10 @@ function BottomTabs({ navigation }: any) {
 
 export default function AppNavigator() {
   const { colors: palette } = useHotTheme();
-  const { user, isLoading, sessionReset } = useAuth();
+  const { user, isLoading } = useAuth();
   if (isLoading) return null;
   return (
     <Stack.Navigator
-      key={sessionReset}
       initialRouteName={user ? "MainTabs" : "Landing"}
       screenOptions={({ navigation }) => ({
         headerStyle: {

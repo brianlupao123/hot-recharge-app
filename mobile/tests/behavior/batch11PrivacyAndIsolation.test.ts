@@ -53,9 +53,16 @@ test('Vault encrypts ZESA tokens and voucher PINs per account using SecureStore 
   const rawStored = storeMap.get('@hot_recharge_offline_vault:acct:USR-ALICE') ?? '';
   const rawBackup = storeMap.get('@hot_recharge_offline_vault:acct:USR-ALICE:bak') ?? '';
   assert.ok(rawStored.includes('enc:v1:'), 'persisted Vault fields must use authenticated cipher envelope');
-  for (const secretFragment of ['4921', '8832', '9988', '7766', 'SER-77441']) {
+  for (const secretFragment of ['4921-8832', '1104-7729', '9988-7766', '5544-1122', 'SER-77441']) {
     assert.ok(!rawStored.includes(secretFragment), `plaintext secret fragment ${secretFragment} must not exist in primary AsyncStorage`);
     assert.ok(!rawBackup.includes(secretFragment), `plaintext secret fragment ${secretFragment} must not exist in shadow backup`);
+  }
+  for (const rawEnvelope of [rawStored, rawBackup]) {
+    const parsedEntries = JSON.parse(rawEnvelope) as Array<Record<string, string>>;
+    assert.equal(parsedEntries.length, 1);
+    assert.ok(parsedEntries[0].token?.startsWith('enc:v1:'), 'vault token field must be wrapped in enc:v1: envelope');
+    assert.ok(parsedEntries[0].pin?.startsWith('enc:v1:'), 'vault pin field must be wrapped in enc:v1: envelope');
+    assert.ok(parsedEntries[0].pinSerial?.startsWith('enc:v1:'), 'vault pinSerial field must be wrapped in enc:v1: envelope');
   }
 
   // Own account decrypts seamlessly
