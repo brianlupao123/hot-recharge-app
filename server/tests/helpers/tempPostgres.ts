@@ -96,17 +96,55 @@ function runPgBinaryStatusOk(cmd: string, args: string[], timeoutMs: number): Pr
 }
 
 export async function startTempPostgres(dbName = 'hot_test', options?: TempPostgresOptions): Promise<TempPostgresHandle | null> {
-  if (process.env.TEST_POSTGRES_URL) {
+  const externalUrl = process.env.TEST_POSTGRES_URL;
+  if (externalUrl) {
+    const parsedBase = new URL(externalUrl);
+    const rawPrefix = dbName.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, '').slice(0, 32) || 'hot_ci';
+    const safePrefix = /^[a-z]/.test(rawPrefix) ? rawPrefix : `t_${rawPrefix.slice(0, 30)}`;
+    const isolatedDb = `${safePrefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const { Pool } = require('pg');
+    const adminPool = new Pool({ connectionString: externalUrl, max: 1 });
+    try {
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          await adminPool.query(`CREATE DATABASE "${isolatedDb}"`);
+          break;
+        } catch (error) {
+          // Concurrent CREATE DATABASE calls contend on template1; retry briefly on SQLSTATE 55006.
+          const code = (error as { code?: string })?.code;
+          if (code === '55006' && attempt < 10) {
+            await new Promise((resolve) => setTimeout(resolve, 40 + Math.floor(Math.random() * 80)));
+            continue;
+          }
+          throw error;
+        }
+      }
+    } finally {
+      await adminPool.end();
+    }
+
+    const isolatedUrl = new URL(externalUrl);
+    isolatedUrl.pathname = `/${isolatedDb}`;
+
     return {
-      url: process.env.TEST_POSTGRES_URL,
+      url: isolatedUrl.toString(),
       isExternal: true,
       binDir: findPgBinDir(),
-      host: '127.0.0.1',
-      port: 5432,
-      user: 'hot_ci_user',
-      dbName,
+      host: parsedBase.hostname || '127.0.0.1',
+      port: Number(parsedBase.port || 5432),
+      user: decodeURIComponent(parsedBase.username || 'hot_ci_user'),
+      dbName: isolatedDb,
       rootDir: null,
-      async close() {}
+      async close() {
+        const dropPool = new Pool({ connectionString: externalUrl, max: 1 });
+        try {
+          await dropPool.query(`DROP DATABASE IF EXISTS "${isolatedDb}" WITH (FORCE)`);
+        } catch {
+          // Ignore cleanup errors on external CI PostgreSQL instances.
+        } finally {
+          await dropPool.end().catch(() => {});
+        }
+      }
     };
   }
 
