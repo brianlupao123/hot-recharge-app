@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Config } from '../../config';
@@ -23,10 +24,13 @@ import {
   LedgerStore,
   LoginAttempt,
   normalizeLedgerTransaction,
+  OperationalAlert,
+  OperationalMetrics,
   RateLimitCheckResult,
   ScopedAccountAggregate,
   ScopedAgentMetrics,
   ScopedReconciliationSummary,
+  SystemControls,
   transactionStockAccount
 } from './ledgerStore';
 
@@ -1422,6 +1426,125 @@ export class PostgresLedgerStore implements LedgerStore {
     for (const log of next.auditLogs) {
       if (!seenAudit.has(log.id)) await this.insertAuditSql(client, log);
     }
+  }
+
+  async getSystemControls(): Promise<SystemControls> {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const { rows } = await client.query(
+        'SELECT purchases_paused, pause_reason, updated_at, updated_by FROM hot_ledger.system_controls WHERE singleton_id = 1'
+      );
+      if (rows.length === 0) {
+        return { purchasesPaused: false, pauseReason: null, updatedAt: new Date().toISOString(), updatedBy: 'system' };
+      }
+      const row = rows[0];
+      return {
+        purchasesPaused: Boolean(row.purchases_paused),
+        pauseReason: row.pause_reason ? String(row.pause_reason) : null,
+        updatedAt: new Date(row.updated_at).toISOString(),
+        updatedBy: row.updated_by ? String(row.updated_by) : null
+      };
+    });
+  }
+
+  async setSystemControls(input: {
+    purchasesPaused: boolean;
+    pauseReason?: string | null;
+    updatedBy?: string | null;
+  }): Promise<SystemControls> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', async client => {
+      const now = new Date().toISOString();
+      const { rows } = await client.query(
+        `INSERT INTO hot_ledger.system_controls (singleton_id, purchases_paused, pause_reason, updated_at, updated_by)
+         VALUES (1, $1, $2, $3::timestamptz, $4)
+         ON CONFLICT (singleton_id) DO UPDATE SET
+           purchases_paused = EXCLUDED.purchases_paused,
+           pause_reason = EXCLUDED.pause_reason,
+           updated_at = EXCLUDED.updated_at,
+           updated_by = EXCLUDED.updated_by
+         RETURNING purchases_paused, pause_reason, updated_at, updated_by`,
+        [input.purchasesPaused, input.pauseReason ?? null, now, input.updatedBy ?? null]
+      );
+      await this.insertAuditSql(client, {
+        id: 'AUD-CTRL-' + randomUUID(),
+        timestamp: now,
+        endpoint: '/api/v3/admin/controls/purchases',
+        method: input.purchasesPaused ? 'PAUSE' : 'RESUME',
+        statusCode: 200,
+        durationMs: 0
+      });
+      const row = rows[0];
+      return {
+        purchasesPaused: Boolean(row.purchases_paused),
+        pauseReason: row.pause_reason ? String(row.pause_reason) : null,
+        updatedAt: new Date(row.updated_at).toISOString(),
+        updatedBy: row.updated_by ? String(row.updated_by) : null
+      };
+    });
+  }
+
+  async getOperationalMetrics(nowIso = new Date().toISOString()): Promise<OperationalMetrics> {
+    await this.ensureReady();
+    const staleCutoff = new Date(Date.parse(nowIso) - 5 * 60_000).toISOString();
+    return this.withClient(async client => {
+      const ctrlRes = await client.query(
+        'SELECT purchases_paused, pause_reason FROM hot_ledger.system_controls WHERE singleton_id = 1'
+      );
+      const txRes = await client.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE status = 'PENDING')::int AS pending_cnt,
+           COUNT(*) FILTER (WHERE status = 'PENDING' AND timestamp <= $1::timestamptz)::int AS stale_cnt
+         FROM hot_ledger.transactions`,
+        [staleCutoff]
+      );
+      const resRes = await client.query(
+        `SELECT COUNT(*) FILTER (WHERE status = 'RESERVED')::int AS active_res_cnt FROM hot_ledger.reservations`
+      );
+      const excRes = await client.query(
+        `SELECT COUNT(*) FILTER (WHERE resolved = false)::int AS unresolved_exc_cnt FROM hot_ledger.recovery_exceptions`
+      );
+
+      const purchasesPaused = Boolean(ctrlRes.rows[0]?.purchases_paused ?? false);
+      const pauseReason = ctrlRes.rows[0]?.pause_reason ? String(ctrlRes.rows[0].pause_reason) : null;
+      const pendingTransactions = Number(txRes.rows[0]?.pending_cnt ?? 0);
+      const stalePendingOver5m = Number(txRes.rows[0]?.stale_cnt ?? 0);
+      const activeReservations = Number(resRes.rows[0]?.active_res_cnt ?? 0);
+      const unresolvedRecoveryExceptions = Number(excRes.rows[0]?.unresolved_exc_cnt ?? 0);
+
+      const alerts: OperationalAlert[] = [];
+      if (purchasesPaused) {
+        alerts.push({
+          code: 'PURCHASES_PAUSED',
+          severity: 'WARN',
+          message: pauseReason || 'New purchases are paused while reconciliation continues.'
+        });
+      }
+      if (unresolvedRecoveryExceptions > 0) {
+        alerts.push({
+          code: 'UNRESOLVED_RECOVERY_EXCEPTIONS',
+          severity: 'CRITICAL',
+          message: `${unresolvedRecoveryExceptions} unresolved payment recovery exception(s) require inspection.`
+        });
+      }
+      if (stalePendingOver5m > 0) {
+        alerts.push({
+          code: 'STALE_PENDING_TRANSACTIONS',
+          severity: 'WARN',
+          message: `${stalePendingOver5m} transaction(s) have remained PENDING for over 5 minutes.`
+        });
+      }
+
+      return {
+        purchasesPaused,
+        pauseReason,
+        pendingTransactions,
+        stalePendingOver5m,
+        activeReservations,
+        unresolvedRecoveryExceptions,
+        alerts
+      };
+    });
   }
 
   async close(): Promise<void> {

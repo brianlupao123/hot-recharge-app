@@ -42,7 +42,31 @@ export interface LedgerState {
   paymentOrders?: Record<string, DbPaymentOrder>;
   providerEvents?: Record<string, DbProviderEvent>;
   recoveryExceptions?: DbRecoveryException[];
+  systemControls?: SystemControls;
   meta: LedgerMeta;
+}
+
+export interface SystemControls {
+  purchasesPaused: boolean;
+  pauseReason: string | null;
+  updatedAt: string;
+  updatedBy: string | null;
+}
+
+export interface OperationalAlert {
+  code: string;
+  severity: 'WARN' | 'CRITICAL';
+  message: string;
+}
+
+export interface OperationalMetrics {
+  purchasesPaused: boolean;
+  pauseReason: string | null;
+  pendingTransactions: number;
+  stalePendingOver5m: number;
+  activeReservations: number;
+  unresolvedRecoveryExceptions: number;
+  alerts: OperationalAlert[];
 }
 
 export interface IdempotentSideEffects {
@@ -247,5 +271,8 @@ export interface LedgerStore {
   listRecoveryExceptions(limit?: number): Promise<DbRecoveryException[]>;
   expireStaleReservations(nowIso: string): Promise<number>;
   refundOrderToWallet(orderId: string, reason: string, exceptionId?: string): Promise<{ refunded: boolean; alreadyRefunded: boolean }>;
+  getSystemControls(): Promise<SystemControls>;
+  setSystemControls(input: { purchasesPaused: boolean; pauseReason?: string | null; updatedBy?: string | null }): Promise<SystemControls>;
+  getOperationalMetrics(nowIso?: string): Promise<OperationalMetrics>;
   close(): Promise<void>;
 }

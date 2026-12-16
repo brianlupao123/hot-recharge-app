@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync, statfsSync } from 'node:fs';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +8,12 @@ import { join } from 'node:path';
 export interface TempPostgresHandle {
   url: string;
   isExternal: boolean;
+  binDir: string | null;
+  host: string;
+  port: number | null;
+  user: string;
+  dbName: string;
+  rootDir: string | null;
   close(): Promise<void>;
 }
 
@@ -17,7 +23,7 @@ const WINDOWS_PG16_DIRS = [
   'C:\\Program Files\\PostgreSQL\\16\\bin'
 ].filter((dir): dir is string => Boolean(dir));
 
-function findPgBinDir(): string | null {
+export function findPgBinDir(): string | null {
   const exe = process.platform === 'win32' ? '.exe' : '';
   for (const dir of WINDOWS_PG16_DIRS) {
     if (existsSync(join(dir, `initdb${exe}`)) && existsSync(join(dir, `pg_ctl${exe}`))) {
@@ -27,7 +33,7 @@ function findPgBinDir(): string | null {
   return null;
 }
 
-function runCommand(cmd: string, args: string[], timeoutMs: number): Promise<void> {
+export function runPgBinary(cmd: string, args: string[], timeoutMs: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { stdio: 'ignore', windowsHide: true });
     const timer = setTimeout(() => {
@@ -62,11 +68,44 @@ async function getFreePort(): Promise<number> {
   });
 }
 
-export async function startTempPostgres(dbName = 'hot_test'): Promise<TempPostgresHandle | null> {
+async function resolveTempParent(): Promise<string> {
+  const dRoot = 'D:\\ORAC-Test';
+  if (process.platform === 'win32' && existsSync(dRoot)) {
+    try {
+      const stats = statfsSync('D:\\');
+      const freeGb = Number(stats.bavail) * Number(stats.bsize) / (1024 ** 3);
+      if (freeGb >= 2) {
+        const dir = join(dRoot, '.tmp-hot-pg');
+        await mkdir(dir, { recursive: true });
+        return dir;
+      }
+    } catch {
+      // Fall back to system tmpdir
+    }
+  }
+  return tmpdir();
+}
+
+export interface TempPostgresOptions {
+  pgOptions?: string;
+  resumeRootDir?: string;
+}
+
+function runPgBinaryStatusOk(cmd: string, args: string[], timeoutMs: number): Promise<boolean> {
+  return runPgBinary(cmd, args, timeoutMs).then(() => true, () => false);
+}
+
+export async function startTempPostgres(dbName = 'hot_test', options?: TempPostgresOptions): Promise<TempPostgresHandle | null> {
   if (process.env.TEST_POSTGRES_URL) {
     return {
       url: process.env.TEST_POSTGRES_URL,
       isExternal: true,
+      binDir: findPgBinDir(),
+      host: '127.0.0.1',
+      port: 5432,
+      user: 'hot_ci_user',
+      dbName,
+      rootDir: null,
       async close() {}
     };
   }
@@ -79,29 +118,45 @@ export async function startTempPostgres(dbName = 'hot_test'): Promise<TempPostgr
   const pgCtl = join(binDir, `pg_ctl${exe}`);
   const createdb = join(binDir, `createdb${exe}`);
 
-  const rootDir = await mkdtemp(join(tmpdir(), 'hot-pg16-'));
+  const tempParent = await resolveTempParent();
+  const isResuming = Boolean(options?.resumeRootDir && existsSync(join(options.resumeRootDir, 'data', 'PG_VERSION')));
+  const rootDir = isResuming ? options!.resumeRootDir! : await mkdtemp(join(tempParent, 'hot-pg16-'));
   const dataDir = join(rootDir, 'data');
   const logFile = join(rootDir, 'postgres.log');
   const port = await getFreePort();
   const user = 'hot_test_user';
+  const extraOpts = options?.pgOptions ? ` ${options.pgOptions}` : '';
 
   let started = false;
   try {
-    await runCommand(
-      initdb,
-      ['-D', dataDir, '-U', user, '-A', 'trust', '--encoding=UTF8', '--locale=C', '--no-sync'],
-      180_000
-    );
-    await runCommand(
-      pgCtl,
-      ['-D', dataDir, '-l', logFile, '-o', `-h 127.0.0.1 -p ${port} -F -c max_connections=100`, '-w', 'start'],
-      120_000
-    );
-    started = true;
-    await runCommand(createdb, ['-h', '127.0.0.1', '-p', String(port), '-U', user, dbName], 60_000);
+    if (isResuming) {
+      const running = await runPgBinaryStatusOk(pgCtl, ['-D', dataDir, 'status'], 10_000);
+      if (!running) {
+        await rm(join(dataDir, 'postmaster.pid'), { force: true }).catch(() => undefined);
+      }
+      await runPgBinary(
+        pgCtl,
+        ['-D', dataDir, '-l', logFile, '-o', `-h 127.0.0.1 -p ${port} -c max_connections=120${extraOpts}`, '-w', '-t', '600', 'start'],
+        660_000
+      );
+      started = true;
+    } else {
+      await runPgBinary(
+        initdb,
+        ['-D', dataDir, '-U', user, '-A', 'trust', '--encoding=UTF8', '--locale=C', '--no-sync'],
+        180_000
+      );
+      await runPgBinary(
+        pgCtl,
+        ['-D', dataDir, '-l', logFile, '-o', `-h 127.0.0.1 -p ${port} -F -c max_connections=120${extraOpts}`, '-w', 'start'],
+        120_000
+      );
+      started = true;
+      await runPgBinary(createdb, ['-h', '127.0.0.1', '-p', String(port), '-U', user, dbName], 60_000);
+    }
   } catch (error) {
     if (started) {
-      await runCommand(pgCtl, ['-D', dataDir, '-m', 'immediate', 'stop'], 30_000).catch(() => undefined);
+      await runPgBinary(pgCtl, ['-D', dataDir, '-m', 'immediate', 'stop'], 30_000).catch(() => undefined);
     }
     await rm(rootDir, { recursive: true, force: true }).catch(() => undefined);
     throw error;
@@ -111,9 +166,15 @@ export async function startTempPostgres(dbName = 'hot_test'): Promise<TempPostgr
   return {
     url,
     isExternal: false,
+    binDir,
+    host: '127.0.0.1',
+    port,
+    user,
+    dbName,
+    rootDir,
     async close() {
       try {
-        await runCommand(pgCtl, ['-D', dataDir, '-m', 'fast', '-w', 'stop'], 30_000);
+        await runPgBinary(pgCtl, ['-D', dataDir, '-m', 'fast', '-w', 'stop'], 30_000);
       } finally {
         await rm(rootDir, { recursive: true, force: true }).catch(() => undefined);
       }

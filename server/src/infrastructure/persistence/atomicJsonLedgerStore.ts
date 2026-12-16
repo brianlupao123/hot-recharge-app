@@ -24,10 +24,13 @@ import {
   LedgerStore,
   LoginAttempt,
   normalizeLedgerTransaction,
+  OperationalAlert,
+  OperationalMetrics,
   RateLimitCheckResult,
   ScopedAccountAggregate,
   ScopedAgentMetrics,
   ScopedReconciliationSummary,
+  SystemControls,
   transactionStockAccount
 } from './ledgerStore';
 
@@ -765,6 +768,85 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         });
       }
       return { refunded: true, alreadyRefunded: false };
+    });
+  }
+
+  getSystemControls(): Promise<SystemControls> {
+    return this.read(state => ({
+      purchasesPaused: state.systemControls?.purchasesPaused ?? false,
+      pauseReason: state.systemControls?.pauseReason ?? null,
+      updatedAt: state.systemControls?.updatedAt ?? state.meta.initializedAt,
+      updatedBy: state.systemControls?.updatedBy ?? 'system'
+    }));
+  }
+
+  setSystemControls(input: { purchasesPaused: boolean; pauseReason?: string | null; updatedBy?: string | null }): Promise<SystemControls> {
+    return this.mutate(state => {
+      const now = new Date().toISOString();
+      const next: SystemControls = {
+        purchasesPaused: input.purchasesPaused,
+        pauseReason: input.pauseReason ?? null,
+        updatedAt: now,
+        updatedBy: input.updatedBy ?? null
+      };
+      state.systemControls = next;
+      state.auditLogs.unshift({
+        id: 'AUD-CTRL-' + randomUUID(),
+        timestamp: now,
+        endpoint: '/api/v3/admin/controls/purchases',
+        method: input.purchasesPaused ? 'PAUSE' : 'RESUME',
+        statusCode: 200,
+        durationMs: 0
+      });
+      if (state.auditLogs.length > 5_000) state.auditLogs.length = 5_000;
+      return next;
+    });
+  }
+
+  getOperationalMetrics(nowIso = new Date().toISOString()): Promise<OperationalMetrics> {
+    const staleCutoffMs = Date.parse(nowIso) - 5 * 60_000;
+    return this.read(state => {
+      const controls = state.systemControls ?? {
+        purchasesPaused: false,
+        pauseReason: null,
+        updatedAt: state.meta.initializedAt,
+        updatedBy: 'system'
+      };
+      const pending = state.transactions.filter(item => item.status === 'PENDING');
+      const stalePendingOver5m = pending.filter(item => Date.parse(item.timestamp) <= staleCutoffMs).length;
+      const activeReservations = state.reservations.filter(item => item.status === 'RESERVED').length;
+      const unresolvedRecoveryExceptions = (state.recoveryExceptions ?? []).filter(item => !item.resolved).length;
+      const alerts: OperationalAlert[] = [];
+      if (controls.purchasesPaused) {
+        alerts.push({
+          code: 'PURCHASES_PAUSED',
+          severity: 'WARN',
+          message: controls.pauseReason || 'New purchases are paused while reconciliation continues.'
+        });
+      }
+      if (unresolvedRecoveryExceptions > 0) {
+        alerts.push({
+          code: 'UNRESOLVED_RECOVERY_EXCEPTIONS',
+          severity: 'CRITICAL',
+          message: `${unresolvedRecoveryExceptions} unresolved payment recovery exception(s) require inspection.`
+        });
+      }
+      if (stalePendingOver5m > 0) {
+        alerts.push({
+          code: 'STALE_PENDING_TRANSACTIONS',
+          severity: 'WARN',
+          message: `${stalePendingOver5m} transaction(s) have remained PENDING for over 5 minutes.`
+        });
+      }
+      return {
+        purchasesPaused: controls.purchasesPaused,
+        pauseReason: controls.pauseReason,
+        pendingTransactions: pending.length,
+        stalePendingOver5m,
+        activeReservations,
+        unresolvedRecoveryExceptions,
+        alerts
+      };
     });
   }
 

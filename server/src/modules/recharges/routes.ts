@@ -138,6 +138,13 @@ export function rechargeRoutes(services: AppServices) {
     }
 
     const database = requestDatabase(req, services);
+    const controls = await database.getSystemControls();
+    if (controls.purchasesPaused) {
+      throw new HttpError(
+        503,
+        controls.pauseReason || 'New payment initiations are temporarily paused while pending transactions and refunds reconcile.'
+      );
+    }
     await database.expireStaleReservations(new Date().toISOString());
 
     const resolvedPurpose: 'deposit' | 'recharge_settlement' = rechargeReference !== undefined ? 'recharge_settlement' : 'deposit';

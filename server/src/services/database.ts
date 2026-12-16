@@ -262,6 +262,18 @@ export class DatabaseService implements ILedgerRepository {
   refundOrderToWallet(orderId: string, reason: string, exceptionId?: string) {
     return this.store.refundOrderToWallet(orderId, reason, exceptionId);
   }
+
+  getSystemControls() {
+    return this.store.getSystemControls();
+  }
+
+  setSystemControls(input: { purchasesPaused: boolean; pauseReason?: string | null; updatedBy?: string | null }) {
+    return this.store.setSystemControls(input);
+  }
+
+  getOperationalMetrics(nowIso = new Date().toISOString()) {
+    return this.store.getOperationalMetrics(nowIso);
+  }
 }
 
 export function createDatabaseService(config: Config) {

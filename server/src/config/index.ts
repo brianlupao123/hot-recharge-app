@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 export function readConfig(env = process.env) {
   const production = env.NODE_ENV === 'production';
   const port = Number(env.PORT ?? 5000);
@@ -33,6 +35,20 @@ export function readConfig(env = process.env) {
   if (!Number.isSafeInteger(trustProxyHops) || trustProxyHops < 0 || trustProxyHops > 4) throw new Error('Invalid TRUST_PROXY_HOPS.');
   const identifiers = (value?: string) => new Set((value ?? '').split(',').map(id => id.trim()).filter(Boolean));
 
+  let databaseSslCa = env.DATABASE_SSL_CA || undefined;
+  const caFile = env.DATABASE_SSL_CA_FILE || env.PGSSLROOTCERT;
+  if (!databaseSslCa && caFile) {
+    try {
+      const pem = readFileSync(caFile, 'utf8');
+      if (!pem.includes('-----BEGIN CERTIFICATE-----')) {
+        throw new Error('CA file does not contain a valid PEM certificate.');
+      }
+      databaseSslCa = pem;
+    } catch (error) {
+      throw new Error(`Invalid database TLS CA certificate file: ${(error as Error).message}`);
+    }
+  }
+
   return Object.freeze({
     port, production, storeDriver, databaseUrl, trustProxyHops,
     liveOperatorUsers: identifiers(env.HOT_LIVE_OPERATOR_USER_IDS),
@@ -43,7 +59,7 @@ export function readConfig(env = process.env) {
     onemoneySecret: env.ONEMONEY_WEBHOOK_SECRET,
     databaseSsl: env.DATABASE_SSL ? env.DATABASE_SSL === 'true' : production,
     databaseSslRejectUnauthorized: env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
-    databaseSslCa: env.DATABASE_SSL_CA,
+    databaseSslCa,
     ledgerPath: env.LEDGER_PATH,
     jwtSecret: env.JWT_SECRET,
     corsOrigin: env.CORS_ORIGIN,

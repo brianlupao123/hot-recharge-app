@@ -45,12 +45,56 @@ export function healthRoutes(checkReadiness?: () => Promise<DatabaseReadiness>) 
 
 export function adminRoutes(services: AppServices) {
   const router = Router();
-  router.use(['/admin/reconciliation', '/database/stats', '/database/audit'], requireSession, (req, _res, next) => {
-    if (!isReconciler(req, services)) throw new HttpError(403, 'Finance reconciliation access required.');
-    next();
-  });
+  router.use(
+    ['/admin/reconciliation', '/admin/controls', '/admin/controls/purchases', '/admin/metrics', '/database/stats', '/database/audit'],
+    requireSession,
+    (req, _res, next) => {
+      if (!isReconciler(req, services)) throw new HttpError(403, 'Finance reconciliation access required.');
+      next();
+    }
+  );
   router.get('/admin/reconciliation', asyncHandler(async (_req, res) => {
     res.json({ success: true, ...await reconciliationReport(services) });
+  }));
+  router.get('/admin/controls', asyncHandler(async (_req, res) => {
+    const controls = await services.database.getSystemControls();
+    res.json({ success: true, controls });
+  }));
+  router.post('/admin/controls/purchases', asyncHandler(async (req, res) => {
+    const { purchasesPaused, reason } = req.body ?? {};
+    if (typeof purchasesPaused !== 'boolean') {
+      throw new HttpError(400, 'purchasesPaused (boolean) is required.');
+    }
+    if (reason !== undefined && reason !== null && typeof reason !== 'string') {
+      throw new HttpError(400, 'reason must be a string when supplied.');
+    }
+    const cleanReason = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 240) : null;
+    const controls = await services.database.setSystemControls({
+      purchasesPaused,
+      pauseReason: purchasesPaused ? cleanReason : null,
+      updatedBy: req.user?.id ?? 'reconciler'
+    });
+    res.json({ success: true, controls });
+  }));
+  router.get('/admin/metrics', asyncHandler(async (_req, res) => {
+    const [readiness, metrics] = await Promise.all([
+      services.database.checkReadiness(),
+      services.database.getOperationalMetrics()
+    ]);
+    const alerts = [...metrics.alerts];
+    if (!readiness.ok) {
+      alerts.unshift({
+        code: 'DATABASE_DEGRADED',
+        severity: 'CRITICAL',
+        message: 'Primary PostgreSQL/ledger readiness check failed.'
+      });
+    }
+    res.json({
+      success: true,
+      database: readiness,
+      metrics: { ...metrics, alerts },
+      timestamp: new Date().toISOString()
+    });
   }));
   router.get('/database/stats', asyncHandler(async (_req, res) => {
     res.json({ success: true, database: await services.database.getStats() });

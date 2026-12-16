@@ -24,6 +24,13 @@ export class RechargeService {
     const paymentMethod: PaymentMethodType = requestedMethod ?? 'Wallet';
 
     return idempotency(this.database, 'recharge:' + reference, this.userId ?? '', { body, forceReservation, paymentMethod }, async () => {
+      const controls = await this.database.getSystemControls();
+      if (controls.purchasesPaused) {
+        throw new HttpError(
+          503,
+          controls.pauseReason || 'New purchases are temporarily paused while pending transactions and refunds reconcile.'
+        );
+      }
       const previous = await this.database.getTransactionByReference(reference);
       if (previous) throw new HttpError(409, 'Agent reference is already in use.');
       const [product] = await this.gateway.getProducts(body.productId);
