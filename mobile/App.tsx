@@ -24,7 +24,17 @@ function ThemedApp() {
         <AuthProvider>
           <WalletProvider>
             <View style={{ flex: 1, width: '100%', backgroundColor: colors.background }}>
-              <NavigationContainer theme={{ ...navigation, colors: { ...navigation.colors, primary: colors.primary,
+              <NavigationContainer
+                documentTitle={{
+                  formatter: (options, route) => {
+                    const title = options?.title ?? route?.name;
+                    if (!title || title === 'Landing' || title === 'HOT Recharge Zimbabwe') {
+                      return 'HOT Recharge Zimbabwe';
+                    }
+                    return `${title} — HOT Recharge Zimbabwe`;
+                  }
+                }}
+                theme={{ ...navigation, colors: { ...navigation.colors, primary: colors.primary,
                 background: colors.background, card: colors.surface, text: colors.textPrimary, border: colors.surfaceBorder } }}>
                 <StatusBar style={sunlight ? 'dark' : 'light'} />
                 <AppNavigator />

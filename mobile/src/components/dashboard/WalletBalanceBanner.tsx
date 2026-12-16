@@ -46,15 +46,15 @@ export function WalletBalanceBanner({
               <View
                 key={acc.accountTypeId}
                 style={{
-                  backgroundColor: '#0E1117',
+                  backgroundColor: palette.surfaceElevated,
                   borderRadius: 8,
                   paddingHorizontal: 8,
                   paddingVertical: 4,
                   borderWidth: 1,
-                  borderColor: acc.isUtility ? 'rgba(59, 130, 246, 0.35)' : 'rgba(255, 255, 255, 0.08)'
+                  borderColor: acc.isUtility ? palette.primary : palette.surfaceBorderStrong
                 }}
               >
-                <Text style={{ fontSize: 10, color: palette.textMuted }}>
+                <Text style={{ fontSize: 10, color: palette.textSecondary, fontWeight: '600' }}>
                   {acc.name}
                 </Text>
                 <Text style={{ fontSize: 11, fontWeight: '800', color: acc.currency === 'USD' ? palette.hotGold : palette.zesaGreen }}>

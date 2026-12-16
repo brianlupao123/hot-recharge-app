@@ -80,7 +80,7 @@ export function Input({
             accessibilityLabel={secure ? 'Show password' : 'Hide password'}
             hitSlop={8}
           >
-            <Text style={styles.eyeToggleText}>{secure ? '👁' : '🙈'}</Text>
+            <Text style={styles.eyeToggleText}>{secure ? 'Show' : 'Hide'}</Text>
           </TouchableOpacity>
         ) : rightIcon ? (
           <View style={styles.rightIconSlot}>{rightIcon}</View>
@@ -136,8 +136,9 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     justifyContent: 'center'
   },
   eyeToggleText: {
-    fontSize: 14,
-    opacity: 0.8
+    fontSize: 13,
+    fontWeight: '700',
+    color: palette.textSecondary
   },
   input: {
     flex: 1,

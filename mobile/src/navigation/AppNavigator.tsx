@@ -53,14 +53,16 @@ function BottomTabs() {
             onPress={async () => {
               await logout();
             }}
-            style={styles.signOutBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Sign out"
+            style={[styles.signOutBtn, { backgroundColor: palette.surfaceElevated, borderColor: palette.surfaceBorderStrong }]}
           >
-            <Text style={styles.signOutText}>Sign Out</Text>
+            <Text style={[styles.signOutText, { color: palette.alertRed }]}>Sign Out</Text>
           </TouchableOpacity>
         ),
         tabBarStyle: {
           backgroundColor: palette.surfaceElevated,
-          borderTopColor: 'rgba(255, 255, 255, 0.12)',
+          borderTopColor: palette.surfaceBorder,
           borderTopWidth: 1,
           height: 62 + bottomInset,
           paddingBottom: bottomInset,
@@ -132,7 +134,7 @@ export default function AppNavigator() {
     <Stack.Navigator
       key={sessionReset}
       initialRouteName={user ? "MainTabs" : "Landing"}
-      screenOptions={{
+      screenOptions={({ navigation }) => ({
         headerStyle: {
           backgroundColor: palette.background
         },
@@ -140,21 +142,33 @@ export default function AppNavigator() {
         headerTitleStyle: {
           fontWeight: '800',
           color: palette.textPrimary
-        }
-      }}
+        },
+        headerBackVisible: false,
+        headerLeft: ({ canGoBack }) =>
+          canGoBack ? (
+            <TouchableOpacity
+              onPress={() => navigation.goBack()}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+              style={styles.backBtn}
+            >
+              <Text style={[styles.backBtnText, { color: palette.hotRed }]}>← Back</Text>
+            </TouchableOpacity>
+          ) : null
+      })}
     >
       {/* 1. Onboarding & Landing */}
       <Stack.Screen
         name="Landing"
         component={LandingScreen}
-        options={{ headerShown: false }}
+        options={{ headerShown: false, title: 'HOT Recharge Zimbabwe' }}
       />
 
       {/* 2. Authentication & Quick Profiles */}
       <Stack.Screen
         name="Login"
         component={LoginScreen}
-        options={{ headerShown: false }}
+        options={{ headerShown: false, title: 'Sign In' }}
       />
 
       {/* 3. Main Dashboard & Core Services */}
@@ -210,14 +224,21 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 8,
-    backgroundColor: '#1E2330',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)'
+    borderWidth: 1
   },
   signOutText: {
-    color: '#EF4444',
     fontSize: 11,
     fontWeight: '700'
+  },
+  backBtn: {
+    paddingVertical: 8,
+    paddingRight: 16,
+    minHeight: 44,
+    justifyContent: 'center'
+  },
+  backBtnText: {
+    fontSize: 15,
+    fontWeight: '800'
   },
   iconPill: {
     width: 46,
