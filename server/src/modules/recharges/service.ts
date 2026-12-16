@@ -35,15 +35,21 @@ export class RechargeService {
       const response = { success: recharge.status !== 'FAILED', [forceReservation ? 'reservation' : 'recharge']: recharge };
       return {
         response,
-        apply: state => {
-          saveLedgerTransaction(state, transaction);
-          if (reserve && (recharge.status === 'RESERVED' || recharge.status === 'PENDING')) {
-            const reservation: DbReservation = {
-              reference, productId: body.productId, target: body.target, amount: body.amount, currency: body.currency,
-              status: 'RESERVED', reservedAt: recharge.timestamp, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString()
-            };
-            state.reservations.push(reservation);
-          }
+        sideEffects: {
+          transaction,
+          reservation:
+            reserve && (recharge.status === 'RESERVED' || recharge.status === 'PENDING')
+              ? {
+                  reference,
+                  productId: body.productId,
+                  target: body.target,
+                  amount: body.amount,
+                  currency: body.currency,
+                  status: 'RESERVED',
+                  reservedAt: recharge.timestamp,
+                  expiresAt: new Date(Date.now() + 15 * 60_000).toISOString()
+                }
+              : undefined
         }
       };
     });
@@ -72,13 +78,17 @@ export class RechargeService {
       recharge = { ...recharge, agentReference: reference, currency: stored.currency, amount: stored.amount, target: stored.target };
       if (!body.confirmed && recharge.status === 'SUCCESS') recharge = { ...recharge, status: 'FAILED' };
       const transaction = { ...stored, ...this.reconciledFields(stored, recharge) };
+      const nextReservationStatus =
+        recharge.status === 'SUCCESS'
+          ? (body.confirmed ? 'COMPLETED' : 'CANCELLED')
+          : recharge.status === 'FAILED' && !body.confirmed
+            ? 'CANCELLED'
+            : undefined;
       return {
         response: { success: !body.confirmed || recharge.status !== 'FAILED', recharge },
-        apply: state => {
-          saveLedgerTransaction(state, transaction);
-          const entry = state.reservations.find(item => item.reference === reference)!;
-          if (recharge.status === 'SUCCESS') entry.status = body.confirmed ? 'COMPLETED' : 'CANCELLED';
-          if (recharge.status === 'FAILED' && !body.confirmed) entry.status = 'CANCELLED';
+        sideEffects: {
+          transaction,
+          reservationStatus: nextReservationStatus ? { reference, status: nextReservationStatus } : undefined
         }
       };
     });
@@ -89,22 +99,17 @@ export class RechargeService {
     if (!transaction) throw new HttpError(404, 'Transaction reference not found');
     if (transaction.status !== 'PENDING') return transaction;
     const key = transaction.agentReference;
-    const completion = await this.database.store.read(state => state.idempotency['complete:' + key]);
+    const completion = await this.database.hasIdempotencyKey('complete:' + key);
     const recovered = await this.gateway.checkTransaction(completion ? completionReference(key) : key);
     if (!recovered || recovered.status === 'PENDING') return transaction;
-    return this.database.store.mutate(state => {
-      const current = state.transactions.find(item => item.agentReference === key)!;
-      if (current.status !== 'PENDING') return current;
-      const resolved = saveLedgerTransaction(state, { ...current, ...this.reconciledFields(current, recovered) });
-      const reservation = state.reservations.find(item => item.reference === key);
-      if (reservation && completion && resolved.status === 'SUCCESS') reservation.status = 'COMPLETED';
-      const record = state.idempotency[completion ? 'complete:' + key : 'recharge:' + key];
-      if (record?.response) {
-        const envelope = 'reservation' in record.response ? 'reservation' : 'recharge';
-        record.response = { ...record.response, success: resolved.status !== 'FAILED', [envelope]: resolved };
+    return (await this.database.reconcilePendingTransaction(
+      key,
+      current => ({ ...current, ...this.reconciledFields(current, recovered) }),
+      {
+        completionKey: completion ? 'complete:' + key : undefined,
+        fallbackKey: 'recharge:' + key
       }
-      return resolved;
-    });
+    )) ?? transaction;
   }
 
   private async findOwned(reference: string) {

@@ -1,190 +1,1156 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Config } from '../../config';
-import { TIMEZONE } from '../../config/constants';
+import type { FiscalInvoiceResult } from '../../domain/entities/fiscal';
+import type { DbAuditLog, DbReservation, DbTransaction, DbUser } from '../../domain/entities/ledger';
 import { Money } from '../../domain/value-objects/Money';
-import type { LedgerState, LedgerStore } from './ledgerStore';
+import {
+  CANDIDATE_IDENTIFIERS,
+  ClaimIdempotencyResult,
+  DatabaseReadiness,
+  FleetMeterSummary,
+  IdempotentSideEffects,
+  IssueFiscalResult,
+  LedgerState,
+  LedgerStore,
+  LoginAttempt,
+  normalizeLedgerTransaction,
+  RateLimitCheckResult,
+  ScopedAccountAggregate,
+  ScopedAgentMetrics,
+  ScopedReconciliationSummary,
+  transactionStockAccount
+} from './ledgerStore';
 
-interface SqlClient {
+export interface SqlClient {
   query(sql: string, params?: unknown[]): Promise<{ rows: any[] }>;
-  release(): void;
 }
 
-interface SqlPool {
+export interface SqlPool {
   connect(): Promise<SqlClient>;
-  on(event: 'error', handler: () => void): void;
   end(): Promise<void>;
 }
 
-export class PostgresLedgerStore implements LedgerStore {
-  readonly location = 'postgres';
-  private readonly pool: SqlPool;
-  private ready?: Promise<void>;
+const DEFAULT_META = (now = new Date().toISOString()) => ({
+  initializedAt: now,
+  lastUpdated: now,
+  version: '3'
+});
 
-  constructor(config: Config, private readonly seed: () => LedgerState) {
-    const { Pool } = require('pg');
-    const url = new URL(config.databaseUrl!);
-    // Let the explicit pool TLS settings govern verification; pg otherwise lets URL flags override them.
-    for (const param of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'ssl']) {
-      if (url.searchParams.has(param) && config.databaseSsl) url.searchParams.delete(param);
-    }
-    this.pool = new Pool({
-      connectionString: url.href,
-      ssl: config.databaseSsl
-        ? {
-            rejectUnauthorized: config.databaseSslRejectUnauthorized,
-            ...(config.databaseSslCa ? { ca: config.databaseSslCa } : {})
-          }
-        : undefined,
-      options: '-c timezone=' + TIMEZONE + ' -c search_path=hot_ledger,public',
-      connectionTimeoutMillis: 5000,
-      max: 20
-    });
-    this.pool.on('error', () => console.error('[Postgres] Idle connection closed.'));
+function createDefaultPgPool(config: Config): SqlPool {
+  const { Pool } = require('pg');
+  const ssl = config.databaseSsl
+    ? {
+        rejectUnauthorized: config.databaseSslRejectUnauthorized,
+        ...(config.databaseSslCa ? { ca: config.databaseSslCa } : {})
+      }
+    : undefined;
+  return new Pool({
+    connectionString: config.databaseUrl,
+    max: Number(process.env.PG_POOL_MAX ?? 20),
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: Number(process.env.PG_CONNECT_TIMEOUT_MS ?? 5_000),
+    ssl
+  });
+}
+
+function hydrateUserRow(row: { data: DbUser; balances?: Record<string, string | number> | null }): DbUser {
+  const user: DbUser = { ...row.data };
+  const balances = row.balances ?? {};
+  const b1 = balances['1'] !== undefined ? Number(balances['1']) / 100 : user.walletBalanceZig;
+  const b2 = balances['2'] !== undefined ? Number(balances['2']) / 100 : user.stockBalances?.[1] ?? 0;
+  const b3 = balances['3'] !== undefined ? Number(balances['3']) / 100 : user.walletBalanceUsd;
+  const b4 = balances['4'] !== undefined ? Number(balances['4']) / 100 : user.stockBalances?.[3] ?? 0;
+  return {
+    ...user,
+    walletBalanceZig: b1,
+    walletBalanceUsd: b3,
+    stockBalances: [b1, b2, b3, b4]
+  };
+}
+
+export class PostgresLedgerStore implements LedgerStore {
+  public readonly location: string;
+  public readonly driver = 'postgres' as const;
+  private readonly pool: SqlPool;
+  private ready: Promise<void> | null = null;
+  private fullLoadCount = 0;
+
+  constructor(config: Config, private readonly seed: () => LedgerState, pool?: SqlPool) {
+    this.location = 'postgres://configured';
+    this.pool = pool ?? createDefaultPgPool(config);
   }
 
-  initialize(): Promise<void> {
-    this.ready ??= this.transaction('BEGIN', async (client) => {
-      await client.query('SELECT pg_advisory_xact_lock(774122894)');
-      const migration = await readFile(resolve(__dirname, '../../../migrations/001_initial_fintech_ledger.sql'), 'utf8');
-      await client.query(migration);
-      const seed = this.seed();
-      const inserted = await client.query(
-        'INSERT INTO ledger_control (meta) VALUES ($1) ON CONFLICT DO NOTHING RETURNING singleton', [seed.meta]
-      );
-      if (inserted.rows.length) await this.writeChanges(client, { ...seed, users: [], transactions: [], reservations: [], auditLogs: [], attempts: {}, idempotency: {}, fiscalInvoices: {} }, seed);
-    }).catch((error) => {
-      this.ready = undefined;
-      throw error;
-    });
+  public getFullLoadCount(): number {
+    return this.fullLoadCount;
+  }
+
+  private ensureReady(): Promise<void> {
+    if (!this.ready) {
+      this.ready = this.initialize().catch(err => {
+        this.ready = null;
+        throw err;
+      });
+    }
     return this.ready;
   }
 
-  async read<T>(project: (state: LedgerState) => T): Promise<T> {
-    await this.initialize();
-    return this.transaction('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY', async (client) =>
-      project(await this.load(client, false)));
+  private async withClient<T>(work: (client: SqlClient) => Promise<T>): Promise<T> {
+    const client: any = await this.pool.connect();
+    try {
+      return await work(client);
+    } finally {
+      client.release?.();
+    }
   }
 
-  async mutate<T>(apply: (state: LedgerState) => T): Promise<T> {
-    await this.initialize();
-    return this.transaction('BEGIN', async (client) => {
-      const before = await this.load(client, true);
-      const next = structuredClone(before);
-      const result = apply(next);
-      next.meta.lastUpdated = new Date().toISOString();
-      await this.writeChanges(client, before, next);
-      await client.query('UPDATE ledger_control SET meta = $1 WHERE singleton', [next.meta]);
-      return result;
+  private async initialize(): Promise<void> {
+    await this.transaction('BEGIN', async client => {
+      await client.query('SELECT pg_advisory_xact_lock(948201)');
+      await client.query('CREATE SCHEMA IF NOT EXISTS hot_ledger');
+      await client.query('SET LOCAL search_path = hot_ledger, public');
+      await client.query(
+        'CREATE TABLE IF NOT EXISTS hot_ledger.schema_migrations (id text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())'
+      );
+
+      const migrationsDir = resolve(__dirname, '../../../migrations');
+      const files = (await readdir(migrationsDir))
+        .filter(name => /^\d+_.*\.sql$/.test(name) && !name.endsWith('.down.sql'))
+        .sort((a, b) => a.localeCompare(b));
+      const applied = new Set(
+        (await client.query('SELECT id FROM hot_ledger.schema_migrations')).rows.map(row => String(row.id))
+      );
+
+      for (const file of files) {
+        if (applied.has(file)) continue;
+        const sql = await readFile(resolve(migrationsDir, file), 'utf8');
+        await client.query('SET LOCAL search_path = hot_ledger, public');
+        await client.query(sql);
+        await client.query('INSERT INTO hot_ledger.schema_migrations (id) VALUES ($1) ON CONFLICT (id) DO NOTHING', [file]);
+      }
+
+      const control = await client.query('SELECT 1 FROM hot_ledger.ledger_control LIMIT 1');
+      if (control.rows.length > 0) return;
+
+      const initial = this.seed();
+      await client.query(
+        'INSERT INTO hot_ledger.ledger_control (singleton, meta) VALUES (true, $1::jsonb) ON CONFLICT (singleton) DO NOTHING',
+        [JSON.stringify(initial.meta)]
+      );
+
+      for (const user of initial.users) {
+        await this.insertUserSql(client, user);
+      }
+      for (const tx of initial.transactions) {
+        await this.upsertTxSql(client, tx);
+      }
+      for (const res of initial.reservations) {
+        await this.upsertReservationSql(client, res);
+      }
+      for (const log of initial.auditLogs) {
+        await this.insertAuditSql(client, log);
+      }
+      for (const [key, attempt] of Object.entries(initial.attempts)) {
+        await client.query(
+          `INSERT INTO hot_ledger.login_attempts (attempt_key, failed_attempts, expires_at)
+           VALUES ($1, $2, $3) ON CONFLICT (attempt_key) DO NOTHING`,
+          [key, attempt.count, attempt.expiresAt]
+        );
+      }
+      for (const [key, item] of Object.entries(initial.idempotency)) {
+        await client.query(
+          `INSERT INTO hot_ledger.idempotency (key, expires_at, data)
+           VALUES ($1, $2, $3::jsonb) ON CONFLICT (key) DO NOTHING`,
+          [key, item.expiresAt, JSON.stringify(item)]
+        );
+      }
+      for (const [receipt, item] of Object.entries(initial.fiscalInvoices)) {
+        await client.query(
+          `INSERT INTO hot_ledger.fiscal_invoices (receipt_number, data)
+           VALUES ($1, $2::jsonb) ON CONFLICT (receipt_number) DO NOTHING`,
+          [receipt, JSON.stringify(item)]
+        );
+      }
     });
   }
 
   private async transaction<T>(begin: string, action: (client: SqlClient) => Promise<T>): Promise<T> {
-    const client = await this.pool.connect();
-    try {
+    return this.withClient(async client => {
       await client.query(begin);
-      await client.query("SET LOCAL lock_timeout = '5s'");
-      await client.query("SET LOCAL statement_timeout = '10s'");
-      const result = await action(client);
-      await client.query('COMMIT');
-      return result;
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
+      try {
+        const result = await action(client);
+        await client.query('COMMIT');
+        return result;
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      }
+    });
+  }
+
+  private async insertUserSql(client: SqlClient, user: DbUser): Promise<void> {
+    const zigCents = Money.minorUnits(user.stockBalances?.[0] ?? user.walletBalanceZig ?? 0);
+    const zigUtilCents = Money.minorUnits(user.stockBalances?.[1] ?? 0);
+    const usdCents = Money.minorUnits(user.stockBalances?.[2] ?? user.walletBalanceUsd ?? 0);
+    const usdUtilCents = Money.minorUnits(user.stockBalances?.[3] ?? 0);
+    const normalized: DbUser = {
+      ...user,
+      walletBalanceZig: zigCents / 100,
+      walletBalanceUsd: usdCents / 100,
+      stockBalances: [zigCents / 100, zigUtilCents / 100, usdCents / 100, usdUtilCents / 100]
+    };
+
+    await client.query(
+      `INSERT INTO hot_ledger.users
+       (id, name, phone, email, pin_hash, pin_salt, pin_iterations, account_type, national_id, failed_attempts, locked_until, can_reconcile, data)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb)`,
+      [
+        normalized.id,
+        normalized.name,
+        normalized.phone,
+        normalized.email,
+        normalized.pinHash,
+        normalized.salt,
+        normalized.pinIterations ?? 100_000,
+        normalized.accountType ?? 'Individuals',
+        normalized.nationalId ?? null,
+        normalized.failedAttempts ?? 0,
+        normalized.lockedUntil ? new Date(normalized.lockedUntil).toISOString() : null,
+        normalized.canReconcile === true,
+        JSON.stringify(normalized)
+      ]
+    );
+
+    const accounts: Array<[number, 'ZiG' | 'USD', number]> = [
+      [1, 'ZiG', zigCents],
+      [2, 'ZiG', zigUtilCents],
+      [3, 'USD', usdCents],
+      [4, 'USD', usdUtilCents]
+    ];
+    for (const [accountTypeId, currency, cents] of accounts) {
+      await client.query(
+        `INSERT INTO hot_ledger.stock_accounts (user_id, account_type_id, currency, balance_cents)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (user_id, account_type_id) DO NOTHING`,
+        [normalized.id, accountTypeId, currency, cents]
+      );
     }
   }
 
-  private async load(client: SqlClient, lock: boolean): Promise<LedgerState> {
-    const { rows: [control] } = await client.query('SELECT meta FROM ledger_control WHERE singleton' + (lock ? ' FOR UPDATE' : ''));
-    const { rows: users } = await client.query('SELECT data FROM users');
-    const { rows: transactions } = await client.query('SELECT data FROM transactions ORDER BY timestamp DESC, id DESC');
-    const { rows: reservations } = await client.query('SELECT data FROM reservations');
-    const { rows: audit } = await client.query('SELECT data FROM audit_logs ORDER BY timestamp DESC LIMIT 200');
-    const { rows: attempts } = await client.query('SELECT * FROM login_attempts');
-    const { rows: idempotency } = await client.query('SELECT key, data FROM idempotency');
-    const { rows: invoices } = await client.query('SELECT receipt_number, data FROM fiscal_invoices');
+  private async adjustStockAccountSql(
+    client: SqlClient,
+    userId: string,
+    currency: 'USD' | 'ZiG',
+    delta: number,
+    accountTypeId?: 1 | 2 | 3 | 4
+  ): Promise<{ ok: true; balance: number } | { ok: false; reason: 'not_found' | 'insufficient_funds' }> {
+    const targetAccountType = accountTypeId ?? (currency === 'USD' ? 3 : 1);
+    const deltaCents = Money.minorUnits(delta);
+    let rows = (
+      await client.query(
+        `SELECT balance_cents FROM hot_ledger.stock_accounts
+         WHERE user_id = $1 AND account_type_id = $2
+         FOR UPDATE`,
+        [userId, targetAccountType]
+      )
+    ).rows;
+
+    if (rows.length === 0) {
+      const userRows = (
+        await client.query('SELECT data FROM hot_ledger.users WHERE id = $1 FOR UPDATE', [userId])
+      ).rows;
+      if (userRows.length === 0) return { ok: false, reason: 'not_found' };
+      const u = userRows[0].data as DbUser;
+      const seedRows: Array<[number, 'ZiG' | 'USD', number]> = [
+        [1, 'ZiG', Money.minorUnits(u.stockBalances?.[0] ?? u.walletBalanceZig ?? 0)],
+        [2, 'ZiG', Money.minorUnits(u.stockBalances?.[1] ?? 0)],
+        [3, 'USD', Money.minorUnits(u.stockBalances?.[2] ?? u.walletBalanceUsd ?? 0)],
+        [4, 'USD', Money.minorUnits(u.stockBalances?.[3] ?? 0)]
+      ];
+      for (const [id, cur, cents] of seedRows) {
+        await client.query(
+          `INSERT INTO hot_ledger.stock_accounts (user_id, account_type_id, currency, balance_cents)
+           VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, account_type_id) DO NOTHING`,
+          [userId, id, cur, cents]
+        );
+      }
+      rows = (
+        await client.query(
+          `SELECT balance_cents FROM hot_ledger.stock_accounts
+           WHERE user_id = $1 AND account_type_id = $2
+           FOR UPDATE`,
+          [userId, targetAccountType]
+        )
+      ).rows;
+    }
+
+    const currentCents = Number(rows[0].balance_cents);
+    const nextCents = currentCents + deltaCents;
+    if (nextCents < 0) return { ok: false, reason: 'insufficient_funds' };
+
+    await client.query(
+      'UPDATE hot_ledger.stock_accounts SET balance_cents = $3 WHERE user_id = $1 AND account_type_id = $2',
+      [userId, targetAccountType, nextCents]
+    );
+
+    const allBalances = (
+      await client.query(
+        'SELECT account_type_id, balance_cents FROM hot_ledger.stock_accounts WHERE user_id = $1 ORDER BY account_type_id',
+        [userId]
+      )
+    ).rows;
+    const stockBalances: [number, number, number, number] = [0, 0, 0, 0];
+    for (const r of allBalances) {
+      const idx = Number(r.account_type_id) - 1;
+      if (idx >= 0 && idx < 4) stockBalances[idx] = Number(r.balance_cents) / 100;
+    }
+
+    await client.query(
+      `UPDATE hot_ledger.users
+       SET data = jsonb_set(
+         jsonb_set(
+           jsonb_set(data, '{stockBalances}', $2::jsonb),
+           '{walletBalanceUsd}', to_jsonb($3::numeric)
+         ),
+         '{walletBalanceZig}', to_jsonb($4::numeric)
+       )
+       WHERE id = $1`,
+      [userId, JSON.stringify(stockBalances), stockBalances[2], stockBalances[0]]
+    );
+
+    return { ok: true, balance: nextCents / 100 };
+  }
+
+  private async upsertTxSql(client: SqlClient, tx: DbTransaction): Promise<DbTransaction> {
+    const existing = (
+      await client.query('SELECT id FROM hot_ledger.transactions WHERE agent_reference = $1 FOR UPDATE', [tx.agentReference])
+    ).rows[0];
+    const record = normalizeLedgerTransaction(tx, existing?.id);
+    const amountCents = Money.minorUnits(record.amount);
+    const vatCents = Money.minorUnits(record.vatAmount);
+
+    await client.query(
+      `INSERT INTO hot_ledger.transactions
+       (id, user_id, reference, agent_reference, product_id, timestamp, amount_cents, currency, account_type_id, status, vat_rate, vat_cents, pin, pin_serial, data)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb)
+       ON CONFLICT (agent_reference) DO UPDATE SET
+         reference = EXCLUDED.reference,
+         product_id = EXCLUDED.product_id,
+         amount_cents = EXCLUDED.amount_cents,
+         currency = EXCLUDED.currency,
+         account_type_id = EXCLUDED.account_type_id,
+         status = EXCLUDED.status,
+         vat_rate = EXCLUDED.vat_rate,
+         vat_cents = EXCLUDED.vat_cents,
+         pin = EXCLUDED.pin,
+         pin_serial = EXCLUDED.pin_serial,
+         data = EXCLUDED.data`,
+      [
+        record.id,
+        record.userId ?? null,
+        record.reference,
+        record.agentReference,
+        record.productId,
+        record.timestamp,
+        amountCents,
+        record.currency,
+        record.accountTypeId ?? transactionStockAccount(record),
+        record.status,
+        record.vatRate,
+        vatCents,
+        record.pin ?? null,
+        record.pinSerial ?? null,
+        JSON.stringify(record)
+      ]
+    );
+    return record;
+  }
+
+  private async upsertReservationSql(client: SqlClient, reservation: DbReservation): Promise<void> {
+    await client.query(
+      `INSERT INTO hot_ledger.reservations (reference, reserved_at, expires_at, status, data)
+       VALUES ($1, $2, $3, $4, $5::jsonb)
+       ON CONFLICT (reference) DO UPDATE SET
+         reserved_at = EXCLUDED.reserved_at,
+         expires_at = EXCLUDED.expires_at,
+         status = EXCLUDED.status,
+         data = EXCLUDED.data`,
+      [reservation.reference, reservation.reservedAt, reservation.expiresAt, reservation.status, JSON.stringify(reservation)]
+    );
+  }
+
+  private async insertAuditSql(client: SqlClient, log: DbAuditLog): Promise<void> {
+    await client.query(
+      `INSERT INTO hot_ledger.audit_logs (id, timestamp, endpoint, method, status_code, correlation_id, data)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+       ON CONFLICT (id) DO NOTHING`,
+      [log.id, log.timestamp, log.endpoint, log.method, log.statusCode, log.correlationId ?? null, JSON.stringify(log)]
+    );
+  }
+
+  async ping(): Promise<DatabaseReadiness> {
+    const started = performance.now();
+    try {
+      await this.ensureReady();
+      await this.withClient(client => client.query('SELECT 1'));
+      return { ok: true, driver: 'postgres', latencyMs: Math.round((performance.now() - started) * 100) / 100 };
+    } catch {
+      return { ok: false, driver: 'postgres', latencyMs: Math.round((performance.now() - started) * 100) / 100 };
+    }
+  }
+
+  async findUserByIdentifier(identifier: string): Promise<DbUser | undefined> {
+    await this.ensureReady();
+    const clean = identifier.trim().toLowerCase();
+    const isCandidateAlias = CANDIDATE_IDENTIFIERS.has(clean);
+    const sql = isCandidateAlias
+      ? `SELECT u.data,
+           COALESCE((SELECT json_object_agg(sa.account_type_id, sa.balance_cents) FROM hot_ledger.stock_accounts sa WHERE sa.user_id = u.id), '{}'::json) AS balances
+         FROM hot_ledger.users u
+         WHERE lower(u.phone) = $1 OR lower(u.email) = $1 OR lower(u.id) = $1 OR u.id = 'USR-AU-001'
+         ORDER BY CASE WHEN lower(u.phone) = $1 OR lower(u.email) = $1 OR lower(u.id) = $1 THEN 0 ELSE 1 END
+         LIMIT 1`
+      : `SELECT u.data,
+           COALESCE((SELECT json_object_agg(sa.account_type_id, sa.balance_cents) FROM hot_ledger.stock_accounts sa WHERE sa.user_id = u.id), '{}'::json) AS balances
+         FROM hot_ledger.users u
+         WHERE lower(u.phone) = $1 OR lower(u.email) = $1 OR lower(u.id) = $1
+         LIMIT 1`;
+    return this.withClient(async client => {
+      const { rows } = await client.query(sql, [clean]);
+      return rows[0] ? hydrateUserRow(rows[0]) : undefined;
+    });
+  }
+
+  async getUserById(id: string): Promise<DbUser | undefined> {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const { rows } = await client.query(
+        `SELECT u.data,
+           COALESCE((SELECT json_object_agg(sa.account_type_id, sa.balance_cents) FROM hot_ledger.stock_accounts sa WHERE sa.user_id = u.id), '{}'::json) AS balances
+         FROM hot_ledger.users u
+         WHERE u.id = $1
+         LIMIT 1`,
+        [id]
+      );
+      return rows[0] ? hydrateUserRow(rows[0]) : undefined;
+    });
+  }
+
+  async createUser(user: DbUser): Promise<DbUser> {
+    await this.ensureReady();
+    try {
+      return await this.transaction('BEGIN', async client => {
+        const dup = await client.query(
+          'SELECT id FROM hot_ledger.users WHERE lower(phone) = lower($1) OR lower(email) = lower($2) LIMIT 1',
+          [user.phone, user.email]
+        );
+        if (dup.rows.length > 0) {
+          throw new Error('An account with this phone number or email already exists.');
+        }
+        await this.insertUserSql(client, user);
+        return user;
+      });
+    } catch (error: any) {
+      if (error?.code === '23505') {
+        throw new Error('An account with this phone number or email already exists.');
+      }
+      throw error;
+    }
+  }
+
+  async getLoginAttempt(attemptKey: string, now: number): Promise<LoginAttempt | undefined> {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const { rows } = await client.query(
+        'SELECT failed_attempts, expires_at FROM hot_ledger.login_attempts WHERE attempt_key = $1',
+        [attemptKey]
+      );
+      if (rows.length === 0) return undefined;
+      const expiresAt = Number(rows[0].expires_at);
+      if (expiresAt <= now) return undefined;
+      return { count: Number(rows[0].failed_attempts), expiresAt };
+    });
+  }
+
+  async recordLoginFailure(attemptKey: string, count: number, expiresAt: number, userId?: string, lockUntil?: number): Promise<void> {
+    await this.ensureReady();
+    await this.transaction('BEGIN', async client => {
+      await client.query(
+        `INSERT INTO hot_ledger.login_attempts (attempt_key, failed_attempts, expires_at)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (attempt_key) DO UPDATE SET failed_attempts = EXCLUDED.failed_attempts, expires_at = EXCLUDED.expires_at`,
+        [attemptKey, count, expiresAt]
+      );
+      if (userId) {
+        const lockIso = lockUntil ? new Date(lockUntil).toISOString() : null;
+        await client.query(
+          `UPDATE hot_ledger.users
+           SET failed_attempts = $2,
+               locked_until = $3,
+               data = jsonb_set(jsonb_set(data, '{failedAttempts}', to_jsonb($2::int)), '{lockedUntil}', COALESCE(to_jsonb($4::bigint), 'null'::jsonb))
+           WHERE id = $1`,
+          [userId, count, lockIso, lockUntil ?? null]
+        );
+      }
+    });
+  }
+
+  async clearLoginAttempts(attemptKey: string, userId: string, lastLoginIso: string): Promise<void> {
+    await this.ensureReady();
+    await this.transaction('BEGIN', async client => {
+      await client.query('DELETE FROM hot_ledger.login_attempts WHERE attempt_key = $1', [attemptKey]);
+      await client.query(
+        `UPDATE hot_ledger.users
+         SET failed_attempts = 0,
+             locked_until = NULL,
+             data = jsonb_set(jsonb_set(data - 'lockedUntil', '{failedAttempts}', '0'::jsonb), '{lastLogin}', to_jsonb($2::text))
+         WHERE id = $1`,
+        [userId, lastLoginIso]
+      );
+    });
+  }
+
+  async adjustUserBalance(
+    userId: string,
+    currency: 'USD' | 'ZiG',
+    delta: number,
+    accountTypeId?: 1 | 2 | 3 | 4
+  ): Promise<{ ok: true; balance: number } | { ok: false; reason: 'not_found' | 'insufficient_funds' }> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', client => this.adjustStockAccountSql(client, userId, currency, delta, accountTypeId));
+  }
+
+  async upsertTransaction(tx: DbTransaction): Promise<DbTransaction> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', client => this.upsertTxSql(client, tx));
+  }
+
+  async getTransactions(options: Parameters<LedgerStore['getTransactions']>[0]): Promise<DbTransaction[]> {
+    await this.ensureReady();
+    const safeOffset = Math.max(0, Math.trunc(options.offset ?? 0));
+    const safeLimit = Number.isFinite(options.limit) ? Math.max(0, Math.min(Math.trunc(options.limit!), 10_000)) : 50;
+    if (safeLimit === 0) return [];
+    const conditions: string[] = [];
+    const params: unknown[] = [];
+
+    if (options.nullUserOnly) {
+      conditions.push('user_id IS NULL');
+    } else if (options.userId) {
+      params.push(options.userId);
+      conditions.push(`user_id = $${params.length}`);
+    }
+    if (options.status) {
+      params.push(options.status);
+      conditions.push(`status = $${params.length}`);
+    }
+    if (options.fromIso) {
+      params.push(options.fromIso);
+      conditions.push(`timestamp >= $${params.length}::timestamptz`);
+    }
+    if (options.toIso) {
+      params.push(options.toIso);
+      conditions.push(`timestamp <= $${params.length}::timestamptz`);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    params.push(safeLimit, safeOffset);
+    const sql = `SELECT data FROM hot_ledger.transactions ${whereClause} ORDER BY timestamp DESC, id DESC LIMIT $${params.length - 1} OFFSET $${params.length}`;
+
+    return this.withClient(async client => {
+      const { rows } = await client.query(sql, params);
+      return rows.map(row => row.data as DbTransaction);
+    });
+  }
+
+  async getTransactionByReference(reference: string): Promise<DbTransaction | undefined> {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const { rows } = await client.query(
+        `SELECT data FROM (
+           (SELECT data, timestamp FROM hot_ledger.transactions WHERE agent_reference = $1 LIMIT 1)
+           UNION ALL
+           (SELECT data, timestamp FROM hot_ledger.transactions WHERE reference = $1 ORDER BY timestamp DESC LIMIT 1)
+         ) matched
+         ORDER BY timestamp DESC
+         LIMIT 1`,
+        [reference]
+      );
+      return rows[0]?.data as DbTransaction | undefined;
+    });
+  }
+
+  async getLatestUserTransaction(userId: string): Promise<DbTransaction | undefined> {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const { rows } = await client.query(
+        'SELECT data FROM hot_ledger.transactions WHERE user_id = $1 ORDER BY timestamp DESC, id DESC LIMIT 1',
+        [userId]
+      );
+      return rows[0]?.data as DbTransaction | undefined;
+    });
+  }
+
+  async getUserAgentMetrics(userId: string, harareDay: string, fromIso?: string, toIso?: string): Promise<ScopedAgentMetrics> {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const params: unknown[] = [userId, harareDay];
+      let rangeSql = '';
+      if (fromIso) {
+        params.push(fromIso);
+        rangeSql += ` AND timestamp >= $${params.length}::timestamptz`;
+      }
+      if (toIso) {
+        params.push(toIso);
+        rangeSql += ` AND timestamp <= $${params.length}::timestamptz`;
+      }
+
+      const agg = (
+        await client.query(
+          `SELECT
+             COUNT(*)::int AS total_count,
+             COUNT(*) FILTER (WHERE status = 'SUCCESS')::int AS success_count,
+             COUNT(*) FILTER (WHERE status IN ('PENDING', 'RESERVED'))::int AS pending_count,
+             COUNT(*) FILTER (WHERE status = 'FAILED')::int AS failed_count,
+             COUNT(*) FILTER (WHERE status = 'SUCCESS' AND (timestamp AT TIME ZONE 'Africa/Harare')::date = $2::date)::int AS today_sales_count,
+             COALESCE(SUM(amount_cents) FILTER (WHERE status = 'SUCCESS' AND currency = 'USD'), 0)::bigint AS usd_cents,
+             COALESCE(SUM(amount_cents) FILTER (WHERE status = 'SUCCESS' AND currency = 'ZiG'), 0)::bigint AS zig_cents,
+             COALESCE(SUM(CASE WHEN status = 'SUCCESS' AND currency = 'USD'
+               THEN ROUND(amount_cents::numeric * (CASE WHEN product_id IN (24, 41) THEN 150 WHEN product_id IN (30, 31, 32, 33, 40) THEN 200 WHEN product_id IN (15, 42) THEN 0 ELSE 250 END) / 10000.0)
+               ELSE 0 END), 0)::bigint AS comm_usd_cents,
+             COALESCE(SUM(CASE WHEN status = 'SUCCESS' AND currency = 'ZiG'
+               THEN ROUND(amount_cents::numeric * (CASE WHEN product_id IN (24, 41) THEN 150 WHEN product_id IN (30, 31, 32, 33, 40) THEN 200 WHEN product_id IN (15, 42) THEN 0 ELSE 250 END) / 10000.0)
+               ELSE 0 END), 0)::bigint AS comm_zig_cents
+           FROM hot_ledger.transactions
+           WHERE user_id = $1${rangeSql}`,
+          params
+        )
+      ).rows[0];
+
+      const catParams: unknown[] = [userId];
+      let catRange = '';
+      if (fromIso) {
+        catParams.push(fromIso);
+        catRange += ` AND timestamp >= $${catParams.length}::timestamptz`;
+      }
+      if (toIso) {
+        catParams.push(toIso);
+        catRange += ` AND timestamp <= $${catParams.length}::timestamptz`;
+      }
+
+      const catRows = (
+        await client.query(
+          `SELECT
+             product_id,
+             COALESCE(MAX(data->>'productName'), 'Product ' || product_id) AS product_name,
+             currency,
+             COUNT(*)::int AS cnt,
+             COALESCE(SUM(amount_cents), 0)::bigint AS total_cents
+           FROM hot_ledger.transactions
+           WHERE user_id = $1 AND status = 'SUCCESS'${catRange}
+           GROUP BY product_id, currency
+           ORDER BY total_cents DESC
+           LIMIT 20`,
+          catParams
+        )
+      ).rows;
+
+      return {
+        transactionCount: Number(agg?.total_count ?? 0),
+        totalSettledCount: Number(agg?.success_count ?? 0),
+        todaySalesCount: Number(agg?.today_sales_count ?? 0),
+        pendingCount: Number(agg?.pending_count ?? 0),
+        failedCount: Number(agg?.failed_count ?? 0),
+        settledUsd: Number(agg?.usd_cents ?? 0) / 100,
+        settledZig: Number(agg?.zig_cents ?? 0) / 100,
+        commissionsEarnedUsd: Number(agg?.comm_usd_cents ?? 0) / 100,
+        commissionsEarnedZig: Number(agg?.comm_zig_cents ?? 0) / 100,
+        byCategory: catRows.map(row => ({
+          productId: Number(row.product_id),
+          productName: String(row.product_name),
+          currency: row.currency as 'USD' | 'ZiG',
+          amount: Number(row.total_cents) / 100,
+          count: Number(row.cnt)
+        }))
+      };
+    });
+  }
+
+  async getReconciliationSummary(): Promise<ScopedReconciliationSummary> {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const { rows } = await client.query(
+        `SELECT
+           account_type_id,
+           status,
+           COUNT(*)::int AS cnt,
+           COALESCE(SUM(amount_cents), 0)::bigint AS amount_cents,
+           COALESCE(SUM(CASE WHEN account_type_id IN (2, 4) THEN 0 ELSE ROUND(amount_cents::numeric * 15.0 / 115.0) END), 0)::bigint AS expected_vat_cents,
+           COALESCE(SUM(vat_cents), 0)::bigint AS recorded_vat_cents
+         FROM hot_ledger.transactions
+         GROUP BY account_type_id, status`
+      );
+
+      const accountMap = new Map<1 | 2 | 3 | 4, ScopedAccountAggregate>();
+      for (const id of [1, 2, 3, 4] as const) {
+        accountMap.set(id, {
+          accountTypeId: id,
+          counts: { SUCCESS: 0, FAILED: 0, RESERVED: 0, PENDING: 0 },
+          debitCents: 0,
+          expectedVatCents: 0,
+          recordedVatCents: 0
+        });
+      }
+      const counts = { SUCCESS: 0, FAILED: 0, RESERVED: 0, PENDING: 0 };
+      for (const row of rows) {
+        const accountTypeId = Number(row.account_type_id) as 1 | 2 | 3 | 4;
+        const status = row.status as keyof typeof counts;
+        const cnt = Number(row.cnt);
+        const agg = accountMap.get(accountTypeId);
+        if (!agg || !(status in counts)) continue;
+        agg.counts[status] += cnt;
+        counts[status] += cnt;
+        if (status === 'SUCCESS') {
+          agg.debitCents += Number(row.amount_cents);
+          agg.expectedVatCents += Number(row.expected_vat_cents);
+          agg.recordedVatCents += Number(row.recorded_vat_cents);
+        }
+      }
+      return { byAccount: ([1, 2, 3, 4] as const).map(id => accountMap.get(id)!), counts };
+    });
+  }
+
+  async getUserFleetMeters(userId: string, limit = 50): Promise<FleetMeterSummary[]> {
+    await this.ensureReady();
+    const safeLimit = Math.max(1, Math.min(Math.trunc(limit), 200));
+    return this.withClient(async client => {
+      const { rows } = await client.query(
+        `SELECT meter_number, customer_name, currency, amount_cents, timestamp
+         FROM (
+           SELECT DISTINCT ON (data->>'target')
+             data->>'target' AS meter_number,
+             COALESCE(data->>'customerName', 'Registered Meter') AS customer_name,
+             currency,
+             amount_cents,
+             timestamp
+           FROM hot_ledger.transactions
+           WHERE user_id = $1 AND status = 'SUCCESS' AND product_id IN (24, 41) AND (data->>'target') IS NOT NULL
+           ORDER BY data->>'target', timestamp DESC
+         ) latest_meters
+         ORDER BY timestamp DESC
+         LIMIT $2`,
+        [userId, safeLimit]
+      );
+      return rows.map(row => ({
+        meterNumber: String(row.meter_number),
+        customerName: String(row.customer_name),
+        currency: row.currency as 'USD' | 'ZiG',
+        lastAmount: Number(row.amount_cents) / 100,
+        lastPurchaseAt: new Date(row.timestamp).toISOString()
+      }));
+    });
+  }
+
+  async upsertReservation(reservation: DbReservation): Promise<void> {
+    await this.ensureReady();
+    await this.transaction('BEGIN', client => this.upsertReservationSql(client, reservation));
+  }
+
+  async getReservation(reference: string): Promise<DbReservation | undefined> {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const { rows } = await client.query('SELECT data FROM hot_ledger.reservations WHERE reference = $1', [reference]);
+      return rows[0]?.data as DbReservation | undefined;
+    });
+  }
+
+  async completeReservation(reference: string, status: DbReservation['status']): Promise<void> {
+    await this.ensureReady();
+    await this.transaction('BEGIN', async client => {
+      await client.query(
+        `UPDATE hot_ledger.reservations
+         SET status = $2,
+             data = jsonb_set(data, '{status}', to_jsonb($2::text))
+         WHERE reference = $1`,
+        [reference, status]
+      );
+    });
+  }
+
+  async appendAuditLog(log: DbAuditLog): Promise<void> {
+    await this.ensureReady();
+    await this.withClient(client => this.insertAuditSql(client, log));
+  }
+
+  async getAuditLogs(limit = 50): Promise<DbAuditLog[]> {
+    await this.ensureReady();
+    const safeLimit = Math.max(1, Math.min(Math.trunc(limit), 1_000));
+    return this.withClient(async client => {
+      const { rows } = await client.query(
+        'SELECT data FROM hot_ledger.audit_logs ORDER BY timestamp DESC LIMIT $1',
+        [safeLimit]
+      );
+      return rows.map(row => row.data as DbAuditLog);
+    });
+  }
+
+  async getStats() {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const usersRes = await client.query('SELECT COUNT(*)::int AS cnt FROM hot_ledger.users');
+      const txRes = await client.query(
+        `SELECT COUNT(*)::int AS cnt,
+                COALESCE(SUM(amount_cents) FILTER (WHERE currency = 'USD'), 0)::bigint AS usd_cents,
+                COALESCE(SUM(amount_cents) FILTER (WHERE currency = 'ZiG'), 0)::bigint AS zig_cents
+         FROM hot_ledger.transactions`
+      );
+      const resRes = await client.query(`SELECT COUNT(*)::int AS cnt FROM hot_ledger.reservations WHERE status = 'RESERVED'`);
+      const auditRes = await client.query('SELECT COUNT(*)::int AS cnt FROM hot_ledger.audit_logs');
+      const ctrlRes = await client.query('SELECT meta FROM hot_ledger.ledger_control LIMIT 1');
+
+      return {
+        totalUsers: Number(usersRes.rows[0]?.cnt ?? 0),
+        totalTransactions: Number(txRes.rows[0]?.cnt ?? 0),
+        totalVolumeUsd: Number(txRes.rows[0]?.usd_cents ?? 0) / 100,
+        totalVolumeZig: Number(txRes.rows[0]?.zig_cents ?? 0) / 100,
+        activeReservations: Number(resRes.rows[0]?.cnt ?? 0),
+        auditLogCount: Number(auditRes.rows[0]?.cnt ?? 0),
+        databasePath: this.location,
+        meta: ctrlRes.rows[0]?.meta ?? DEFAULT_META()
+      };
+    });
+  }
+
+  async claimIdempotency(key: string, owner: string, hash: string, now: number, ttlMs: number): Promise<ClaimIdempotencyResult> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', async client => {
+      const initial = { owner, hash, expiresAt: now + ttlMs };
+      const inserted = await client.query(
+        `INSERT INTO hot_ledger.idempotency (key, expires_at, data)
+         VALUES ($1, $2, $3::jsonb)
+         ON CONFLICT (key) DO NOTHING
+         RETURNING key`,
+        [key, initial.expiresAt, JSON.stringify(initial)]
+      );
+      if (inserted.rows.length > 0) return { kind: 'claimed' as const };
+
+      const existing = await client.query(
+        'SELECT data, expires_at FROM hot_ledger.idempotency WHERE key = $1 FOR UPDATE',
+        [key]
+      );
+      if (existing.rows.length === 0) {
+        await client.query(
+          `INSERT INTO hot_ledger.idempotency (key, expires_at, data)
+           VALUES ($1, $2, $3::jsonb)
+           ON CONFLICT (key) DO UPDATE SET expires_at = EXCLUDED.expires_at, data = EXCLUDED.data`,
+          [key, initial.expiresAt, JSON.stringify(initial)]
+        );
+        return { kind: 'claimed' as const };
+      }
+      const record = existing.rows[0].data;
+      const expiresAt = Number(existing.rows[0].expires_at ?? record.expiresAt ?? 0);
+      if (record.owner !== owner || record.hash !== hash) {
+        return { kind: 'conflict' as const, reason: 'mismatch' as const };
+      }
+      if (record.response && expiresAt >= now) {
+        return { kind: 'replay' as const, response: { ...record.response, idempotent: true } };
+      }
+      return { kind: 'conflict' as const, reason: record.response ? ('expired' as const) : ('pending' as const) };
+    });
+  }
+
+  async hasIdempotencyKey(key: string): Promise<boolean> {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const { rows } = await client.query('SELECT 1 FROM hot_ledger.idempotency WHERE key = $1 LIMIT 1', [key]);
+      return rows.length > 0;
+    });
+  }
+
+  async releaseIdempotency(key: string): Promise<void> {
+    await this.ensureReady();
+    await this.transaction('BEGIN', async client => {
+      await client.query(
+        `DELETE FROM hot_ledger.idempotency
+         WHERE key = $1 AND (data->>'response') IS NULL`,
+        [key]
+      );
+    });
+  }
+
+  async commitIdempotency(
+    key: string,
+    owner: string,
+    hash: string,
+    expiresAt: number,
+    response: Record<string, any>,
+    sideEffects?: IdempotentSideEffects
+  ): Promise<Record<string, any>> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', async client => {
+      if (sideEffects?.balanceAdjustment) {
+        const { userId, currency, delta, accountTypeId } = sideEffects.balanceAdjustment;
+        const adjusted = await this.adjustStockAccountSql(client, userId, currency, delta, accountTypeId);
+        if (!adjusted.ok) {
+          throw new Error(adjusted.reason === 'not_found' ? 'Account not found.' : 'Insufficient account balance.');
+        }
+      }
+      if (sideEffects?.transaction) {
+        await this.upsertTxSql(client, sideEffects.transaction);
+      }
+      if (sideEffects?.reservation) {
+        await this.upsertReservationSql(client, sideEffects.reservation);
+      }
+      if (sideEffects?.reservationStatus) {
+        await client.query(
+          `UPDATE hot_ledger.reservations
+           SET status = $2,
+               data = jsonb_set(data, '{status}', to_jsonb($2::text))
+           WHERE reference = $1`,
+          [sideEffects.reservationStatus.reference, sideEffects.reservationStatus.status]
+        );
+      }
+      await client.query(
+        `INSERT INTO hot_ledger.idempotency (key, expires_at, data)
+         VALUES ($1, $2, $3::jsonb)
+         ON CONFLICT (key) DO UPDATE SET expires_at = EXCLUDED.expires_at, data = EXCLUDED.data`,
+        [key, expiresAt, JSON.stringify({ owner, hash, expiresAt, response })]
+      );
+      return response;
+    });
+  }
+
+  async reconcilePendingTransaction(
+    agentReference: string,
+    applyResolution: (current: DbTransaction) => DbTransaction,
+    options?: { completionKey?: string; fallbackKey?: string }
+  ): Promise<DbTransaction | undefined> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', async client => {
+      const { rows } = await client.query(
+        'SELECT data FROM hot_ledger.transactions WHERE agent_reference = $1 FOR UPDATE',
+        [agentReference]
+      );
+      if (rows.length === 0) return undefined;
+      const current = rows[0].data as DbTransaction;
+      if (current.status !== 'PENDING') return current;
+
+      const resolved = await this.upsertTxSql(client, applyResolution(current));
+      if (options?.completionKey && resolved.status === 'SUCCESS') {
+        await client.query(
+          `UPDATE hot_ledger.reservations
+           SET status = 'COMPLETED',
+               data = jsonb_set(data, '{status}', '"COMPLETED"'::jsonb)
+           WHERE reference = $1`,
+          [agentReference]
+        );
+      }
+
+      const idempKey = options?.completionKey || options?.fallbackKey;
+      if (idempKey) {
+        const idempRes = await client.query(
+          'SELECT data, expires_at FROM hot_ledger.idempotency WHERE key = $1 FOR UPDATE',
+          [idempKey]
+        );
+        if (idempRes.rows.length > 0 && idempRes.rows[0].data?.response) {
+          const existing = idempRes.rows[0].data;
+          const envelope = 'reservation' in existing.response ? 'reservation' : 'recharge';
+          existing.response = { ...existing.response, success: resolved.status !== 'FAILED', [envelope]: resolved };
+          await client.query('UPDATE hot_ledger.idempotency SET data = $2::jsonb WHERE key = $1', [
+            idempKey,
+            JSON.stringify(existing)
+          ]);
+        }
+      }
+      return resolved;
+    });
+  }
+
+  async issueOrGetFiscalInvoice(params: {
+    userId: string;
+    canReconcile: boolean;
+    reference: string;
+    receiptNumber?: string;
+    buildInvoice: (tx: DbTransaction, counter: number) => FiscalInvoiceResult;
+    buildDirectInvoice?: (counter: number) => { receiptKey: string; invoice: FiscalInvoiceResult };
+  }): Promise<IssueFiscalResult> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', async client => {
+      const txRes = await client.query(
+        `SELECT data FROM (
+           (SELECT data, timestamp FROM hot_ledger.transactions WHERE agent_reference = $1 LIMIT 1)
+           UNION ALL
+           (SELECT data, timestamp FROM hot_ledger.transactions WHERE reference = $1 ORDER BY timestamp DESC LIMIT 1)
+           UNION ALL
+           (SELECT data, timestamp FROM hot_ledger.transactions WHERE id = $1 LIMIT 1)
+         ) matched
+         ORDER BY timestamp DESC
+         LIMIT 1`,
+        [params.reference]
+      );
+      let tx = txRes.rows[0]?.data as DbTransaction | undefined;
+      if (!tx && params.receiptNumber) {
+        const byRec = await client.query(
+          `SELECT data FROM hot_ledger.transactions WHERE data->>'receiptNumber' = $1 ORDER BY timestamp DESC LIMIT 1`,
+          [params.receiptNumber]
+        );
+        tx = byRec.rows[0]?.data as DbTransaction | undefined;
+      }
+
+      if (tx) {
+        if (!params.canReconcile && tx.userId !== params.userId) return { status: 'forbidden' as const };
+        const key = 'receipt:' + (tx.receiptNumber || tx.agentReference);
+        const existing = await client.query(
+          'SELECT data FROM hot_ledger.fiscal_invoices WHERE receipt_number = $1 FOR UPDATE',
+          [key]
+        );
+        if (existing.rows.length > 0) {
+          if (existing.rows[0].data.owner !== params.userId && !params.canReconcile) return { status: 'conflict' as const };
+          return { status: 'ok' as const, invoice: existing.rows[0].data.invoice as FiscalInvoiceResult };
+        }
+        const seqRes = await client.query(`SELECT nextval('hot_ledger.fiscal_invoice_seq')::bigint AS seq`);
+        const invoice = params.buildInvoice(tx, Number(seqRes.rows[0].seq));
+        await client.query(
+          `INSERT INTO hot_ledger.fiscal_invoices (receipt_number, data)
+           VALUES ($1, $2::jsonb)
+           ON CONFLICT (receipt_number) DO NOTHING`,
+          [key, JSON.stringify({ owner: tx.userId ?? params.userId, invoice })]
+        );
+        return { status: 'ok' as const, invoice };
+      }
+
+      if (!params.buildDirectInvoice) return { status: 'not_found' as const };
+      if (params.receiptNumber) {
+        const directKey = 'receipt:' + params.receiptNumber;
+        const existing = await client.query(
+          'SELECT data FROM hot_ledger.fiscal_invoices WHERE receipt_number = $1 FOR UPDATE',
+          [directKey]
+        );
+        if (existing.rows.length > 0) {
+          if (existing.rows[0].data.owner !== params.userId) return { status: 'conflict' as const };
+          return { status: 'ok' as const, invoice: existing.rows[0].data.invoice as FiscalInvoiceResult };
+        }
+      }
+      const seqRes = await client.query(`SELECT nextval('hot_ledger.fiscal_invoice_seq')::bigint AS seq`);
+      const { receiptKey, invoice } = params.buildDirectInvoice(Number(seqRes.rows[0].seq));
+      await client.query(
+        `INSERT INTO hot_ledger.fiscal_invoices (receipt_number, data)
+         VALUES ($1, $2::jsonb)
+         ON CONFLICT (receipt_number) DO NOTHING`,
+        [receiptKey, JSON.stringify({ owner: params.userId, invoice })]
+      );
+      return { status: 'ok' as const, invoice };
+    });
+  }
+
+  async getFiscalInvoice(receiptNumber: string): Promise<{ owner: string; invoice: FiscalInvoiceResult } | undefined> {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const { rows } = await client.query('SELECT data FROM hot_ledger.fiscal_invoices WHERE receipt_number = $1', [receiptNumber]);
+      return rows[0]?.data;
+    });
+  }
+
+  async consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now: number): Promise<RateLimitCheckResult> {
+    await this.ensureReady();
+    const nextWindowEnd = now + windowMs;
+    const { rows } = await this.withClient(client =>
+      client.query(
+        `INSERT INTO hot_ledger.rate_limit_buckets (bucket_key, count, window_end)
+         VALUES ($1, 1, $2)
+         ON CONFLICT (bucket_key) DO UPDATE SET
+           count = CASE
+             WHEN hot_ledger.rate_limit_buckets.window_end <= $3 THEN 1
+             WHEN hot_ledger.rate_limit_buckets.count < $4 THEN hot_ledger.rate_limit_buckets.count + 1
+             ELSE hot_ledger.rate_limit_buckets.count + 1
+           END,
+           window_end = CASE
+             WHEN hot_ledger.rate_limit_buckets.window_end <= $3 THEN $2
+             ELSE hot_ledger.rate_limit_buckets.window_end
+           END
+         RETURNING count, window_end`,
+        [bucketKey, nextWindowEnd, now, limit]
+      )
+    );
+    const count = Number(rows[0]?.count ?? 1);
+    const windowEnd = Number(rows[0]?.window_end ?? nextWindowEnd);
     return {
-      meta: control.meta,
-      users: users.map(row => row.data),
-      transactions: transactions.map(row => row.data),
-      reservations: reservations.map(row => row.data),
-      auditLogs: audit.map(row => row.data),
-      idempotency: Object.fromEntries(idempotency.map(row => [row.key, row.data])),
-      fiscalInvoices: Object.fromEntries(invoices.map(row => [row.receipt_number, row.data])),
-      attempts: Object.fromEntries(attempts.map(row => [row.attempt_key, { count: row.failed_attempts, expiresAt: Number(row.expires_at) }]))
+      allowed: count <= limit,
+      count,
+      retryAfterSeconds: Math.max(1, Math.ceil((windowEnd - now) / 1000))
     };
   }
 
-  private async writeChanges(client: SqlClient, before: LedgerState, next: LedgerState) {
-    for (const user of changes(before.users, next.users, row => row.id)) {
-      await client.query(
-        'INSERT INTO users (id,name,phone,email,pin_hash,pin_salt,pin_iterations,account_type,national_id,failed_attempts,locked_until,can_reconcile,data) ' +
-        'VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT (id) DO UPDATE SET ' +
-        'name=EXCLUDED.name, phone=EXCLUDED.phone, email=EXCLUDED.email, pin_hash=EXCLUDED.pin_hash, pin_salt=EXCLUDED.pin_salt, pin_iterations=EXCLUDED.pin_iterations, ' +
-        'account_type=EXCLUDED.account_type, national_id=EXCLUDED.national_id, failed_attempts=EXCLUDED.failed_attempts, locked_until=EXCLUDED.locked_until, can_reconcile=EXCLUDED.can_reconcile, data=EXCLUDED.data',
-        [user.id,user.name,user.phone,user.email,user.pinHash,user.salt,user.pinIterations ?? 10000,user.accountType ?? 'Individuals',user.nationalId,user.failedAttempts ?? 0,user.lockedUntil ? new Date(user.lockedUntil) : null,user.canReconcile ?? false,user]
-      );
-      const balances = user.stockBalances ?? [user.walletBalanceZig, 0, user.walletBalanceUsd, 0];
-      for (const [index, balance] of balances.entries()) {
-        await client.query(
-          'INSERT INTO stock_accounts VALUES ($1,$2,$3,$4) ON CONFLICT (user_id,account_type_id) DO UPDATE SET balance_cents=EXCLUDED.balance_cents',
-          [user.id,index + 1,index < 2 ? 'ZiG' : 'USD',Money.minorUnits(balance)]
-        );
-      }
-    }
+  async read<T>(project: (state: LedgerState) => T): Promise<T> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', async client => project(await this.load(client, false)));
+  }
 
-    for (const tx of changes(before.transactions, next.transactions, row => row.agentReference)) {
-      await client.query(
-        'INSERT INTO transactions (id,user_id,reference,agent_reference,product_id,timestamp,amount_cents,currency,account_type_id,status,vat_rate,vat_cents,pin,pin_serial,data) ' +
-        'VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT(agent_reference) DO UPDATE SET ' +
-        'reference=EXCLUDED.reference, status=EXCLUDED.status, timestamp=EXCLUDED.timestamp, pin=EXCLUDED.pin, pin_serial=EXCLUDED.pin_serial, data=EXCLUDED.data',
-        [tx.id,tx.userId,tx.reference,tx.agentReference,tx.productId,tx.timestamp,Money.minorUnits(tx.amount),tx.currency,tx.accountTypeId,tx.status,tx.vatRate,Money.minorUnits(tx.vatAmount),tx.pin,tx.pinSerial,tx]
-      );
-    }
+  async mutate<T>(change: (state: LedgerState) => T): Promise<T> {
+    await this.ensureReady();
+    return this.transaction('BEGIN ISOLATION LEVEL SERIALIZABLE', async client => {
+      const before = await this.load(client, true);
+      const next = structuredClone(before);
+      const result = change(next);
+      await this.writeChanges(client, before, next);
+      return result;
+    });
+  }
 
-    for (const reservation of changes(before.reservations, next.reservations, row => row.reference)) {
-      await client.query(
-        'INSERT INTO reservations VALUES ($1,$2,$3,$4,$5) ON CONFLICT(reference) DO UPDATE SET status=EXCLUDED.status,data=EXCLUDED.data',
-        [reservation.reference,reservation.reservedAt,reservation.expiresAt,reservation.status,reservation]
-      );
-    }
+  private async load(client: SqlClient, lock: boolean): Promise<LedgerState> {
+    this.fullLoadCount++;
+    const suffix = lock ? ' FOR UPDATE' : '';
+    const control = await client.query('SELECT meta FROM hot_ledger.ledger_control LIMIT 1' + suffix);
+    const meta = control.rows[0]?.meta ?? DEFAULT_META();
+    const users = (await client.query('SELECT data FROM hot_ledger.users' + suffix)).rows.map(r => r.data);
+    const transactions = (
+      await client.query('SELECT data FROM hot_ledger.transactions ORDER BY timestamp DESC' + suffix)
+    ).rows.map(r => r.data);
+    const reservations = (await client.query('SELECT data FROM hot_ledger.reservations' + suffix)).rows.map(r => r.data);
+    const auditLogs = (
+      await client.query('SELECT data FROM hot_ledger.audit_logs ORDER BY timestamp DESC' + suffix)
+    ).rows.map(r => r.data);
+    const attempts = Object.fromEntries(
+      (await client.query('SELECT attempt_key, failed_attempts, expires_at FROM hot_ledger.login_attempts' + suffix)).rows.map(r => [
+        r.attempt_key,
+        { count: Number(r.failed_attempts), expiresAt: Number(r.expires_at) }
+      ])
+    );
+    const idempotency = Object.fromEntries(
+      (await client.query('SELECT key, data FROM hot_ledger.idempotency' + suffix)).rows.map(r => [r.key, r.data])
+    );
+    const fiscalInvoices = Object.fromEntries(
+      (await client.query('SELECT receipt_number, data FROM hot_ledger.fiscal_invoices' + suffix)).rows.map(r => [
+        r.receipt_number,
+        r.data
+      ])
+    );
+    return { users, transactions, reservations, auditLogs, attempts, idempotency, fiscalInvoices, meta };
+  }
 
-    for (const log of changes(before.auditLogs, next.auditLogs, row => row.id)) {
-      await client.query('INSERT INTO audit_logs VALUES ($1,$2,$3,$4,$5,$6,$7)',
-        [log.id,log.timestamp,log.endpoint,log.method,log.statusCode,log.correlationId,log]);
+  private async writeChanges(client: SqlClient, before: LedgerState, next: LedgerState): Promise<void> {
+    next.meta.lastUpdated = new Date().toISOString();
+    if (JSON.stringify(before.meta) !== JSON.stringify(next.meta)) {
+      await client.query('UPDATE hot_ledger.ledger_control SET meta = $1::jsonb', [JSON.stringify(next.meta)]);
     }
-
-    for (const key of Object.keys(before.idempotency)) {
-      if (!(key in next.idempotency)) await client.query('DELETE FROM idempotency WHERE key=$1', [key]);
+    const beforeUsers = new Map(before.users.map(u => [u.id, u]));
+    for (const user of next.users) {
+      if (!beforeUsers.has(user.id)) await this.insertUserSql(client, user);
     }
-    for (const [key, row] of Object.entries(next.idempotency)) {
-      if (JSON.stringify(row) === JSON.stringify(before.idempotency[key])) continue;
-      await client.query('INSERT INTO idempotency VALUES ($1,$2) ON CONFLICT(key) DO UPDATE SET data=EXCLUDED.data', [key,row]);
+    const beforeTx = new Map(before.transactions.map(t => [t.agentReference, t]));
+    for (const tx of next.transactions) {
+      if (JSON.stringify(beforeTx.get(tx.agentReference)) !== JSON.stringify(tx)) await this.upsertTxSql(client, tx);
     }
-    for (const [key, row] of Object.entries(next.fiscalInvoices)) {
-      if (!before.fiscalInvoices[key]) await client.query('INSERT INTO fiscal_invoices VALUES ($1,$2)', [key,row]);
+    const beforeRes = new Map(before.reservations.map(r => [r.reference, r]));
+    for (const r of next.reservations) {
+      if (JSON.stringify(beforeRes.get(r.reference)) !== JSON.stringify(r)) await this.upsertReservationSql(client, r);
     }
-    for (const key of Object.keys(before.attempts)) {
-      if (!(key in next.attempts)) await client.query('DELETE FROM login_attempts WHERE attempt_key=$1', [key]);
-    }
-    for (const [key, attempt] of Object.entries(next.attempts)) {
-      const old = before.attempts[key];
-      if (old?.count === attempt.count && old.expiresAt === attempt.expiresAt) continue;
-      await client.query(
-        'INSERT INTO login_attempts VALUES ($1,$2,$3) ON CONFLICT(attempt_key) DO UPDATE SET failed_attempts=EXCLUDED.failed_attempts,expires_at=EXCLUDED.expires_at',
-        [key,attempt.count,attempt.expiresAt]
-      );
+    const seenAudit = new Set(before.auditLogs.map(a => a.id));
+    for (const log of next.auditLogs) {
+      if (!seenAudit.has(log.id)) await this.insertAuditSql(client, log);
     }
   }
 
-  async close(): Promise<void> {
-    await this.pool.end();
+  close(): Promise<void> {
+    return this.pool.end();
   }
-}
-
-function changes<T>(previous: T[], next: T[], key: (row: T) => string): T[] {
-  const snapshots = new Map(previous.map(row => [key(row), JSON.stringify(row)]));
-  return next.filter(row => snapshots.get(key(row)) !== JSON.stringify(row));
 }

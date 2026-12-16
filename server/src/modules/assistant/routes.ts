@@ -14,8 +14,7 @@ export function assistantRoutes(services: AppServices) {
     const database = requestDatabase(req, services);
     const answer = await answerQuestion(question, {
       products: () => gateway.getProducts(),
-      lastTransaction: () => req.user ? database.store.read(state => state.transactions
-        .find(item => item.userId === req.user?.id)) : Promise.resolve(undefined)
+      lastTransaction: () => req.user ? database.getLatestUserTransaction(req.user.id) : Promise.resolve(undefined)
     });
     res.json({ success: true, ...answer });
   }));

@@ -15,7 +15,7 @@ import type { AppServices } from './modules/serviceContext';
 export function apiRouter(services: AppServices) {
   const router = Router();
 
-  router.use(healthRoutes());
+  router.use(healthRoutes(() => services.database.checkReadiness()));
   router.use(piiAuditLogger(services.database));
   router.use('/auth', publicAuthRoutes(services.database, services.sessionSecret));
   router.use('/webhooks', webhookRoutes(services));

@@ -1,35 +1,109 @@
-import React, { useState } from 'react';
-import { Text, View } from 'react-native';
-import { Card, Button } from './ui';
+import React from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useHotTheme } from '../context/ThemeContext';
-import { dialHotUssd, textHotSms } from '../core/network/ussdFallback';
+import { Tokens } from '../theme/tokens';
 import { useConnectivity } from '../viewmodels/useConnectivity';
 
 export function ConnectivityBanner({ onOpenVault }: { onOpenVault: () => void }) {
-  const connectivity = useConnectivity();
   const { colors } = useHotTheme();
-  const [show, setShow] = useState(false);
-  const [launchError, setLaunchError] = useState('');
-  const launch = (action: () => Promise<unknown>, instructions: string) =>
-    void action().catch(() => setLaunchError(instructions));
-  const expanded = connectivity.online === false || connectivity.queued > 0 || show;
+  const connectivity = useConnectivity();
 
-  if (!expanded) return <Button variant="ghost" onPress={() => setShow(true)}>No data? Dial *180#</Button>;
+  if (connectivity.state === 'online' || connectivity.state === 'checking') {
+    return null;
+  }
+
+  const copy =
+    connectivity.state === 'throttled'
+      ? {
+          title: 'Too many requests — pausing checks',
+          body: `The gateway asked us to wait ${connectivity.retryAfterSeconds || 60}s before retrying. Your saved Vault receipts remain available.`,
+          accent: Tokens.colors.zesaAmber
+        }
+      : connectivity.state === 'degraded'
+        ? {
+            title: 'Gateway temporarily degraded',
+            body: 'We are backing off automatically while the ledger recovers. Check Vault for already confirmed receipts.',
+            accent: Tokens.colors.zesaAmber
+          }
+        : {
+            title: 'You appear offline',
+            body: 'Live purchases need a gateway connection. Saved Vault tokens and receipts stay available locally.',
+            accent: Tokens.colors.alertRed
+          };
+
   return (
-    <Card style={{ marginBottom: 16 }}>
-      <Card.Header>
-        <Card.Title>{connectivity.online === false ? 'Gateway unreachable' : 'Offline services'}</Card.Title>
-        <Card.Description>{connectivity.queued} queued. The Vault keeps your receipts available on this device.</Card.Description>
-      </Card.Header>
-      <Card.Content>
-        <View style={{ gap: 8 }}>
-          <Button variant="secondary" onPress={() => launch(dialHotUssd, 'Open your phone dialler and enter *180#.')}>Dial HOT *180#</Button>
-          <Button variant="secondary" onPress={() => launch(textHotSms, 'Open your messaging app and text 180.')}>SMS 180</Button>
-          <Button variant="secondary" onPress={connectivity.sync} loading={connectivity.syncing} disabled={connectivity.syncing}>Sync queued transactions</Button>
-          <Button variant="ghost" onPress={onOpenVault}>Open Offline Vault</Button>
-          {!!(launchError || connectivity.message) && <Text accessibilityLiveRegion="polite" style={{ color: colors.textSecondary }}>{launchError || connectivity.message}</Text>}
-        </View>
-      </Card.Content>
-    </Card>
+    <View
+      accessibilityRole="alert"
+      style={[
+        styles.banner,
+        {
+          backgroundColor: colors.surfaceElevated,
+          borderColor: copy.accent
+        }
+      ]}
+    >
+      <View style={styles.textWrap}>
+        <Text style={[styles.title, { color: colors.textPrimary }]}>{copy.title}</Text>
+        <Text style={[styles.body, { color: colors.textSecondary }]}>{copy.body}</Text>
+      </View>
+      <View style={styles.actions}>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Retry gateway connection"
+          disabled={connectivity.isChecking}
+          onPress={() => void connectivity.checkNow()}
+          style={[styles.button, { borderColor: colors.surfaceBorderStrong }]}
+        >
+          <Text style={[styles.buttonText, { color: colors.textPrimary }]}>
+            {connectivity.isChecking ? 'Checking...' : 'Retry'}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Open offline receipt vault"
+          onPress={onOpenVault}
+          style={[styles.button, { borderColor: copy.accent }]}
+        >
+          <Text style={[styles.buttonText, { color: copy.accent }]}>Vault</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  banner: {
+    borderWidth: 1,
+    borderRadius: Tokens.radii.md,
+    padding: Tokens.spacing.md,
+    marginBottom: Tokens.spacing.md,
+    gap: Tokens.spacing.sm
+  },
+  textWrap: {
+    gap: 2
+  },
+  title: {
+    ...Tokens.typography.caption,
+    fontWeight: '700'
+  },
+  body: {
+    ...Tokens.typography.caption
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: Tokens.spacing.sm
+  },
+  button: {
+    minHeight: 48,
+    minWidth: 88,
+    paddingHorizontal: Tokens.spacing.md,
+    borderWidth: 1,
+    borderRadius: Tokens.radii.sm,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  buttonText: {
+    ...Tokens.typography.caption,
+    fontWeight: '700'
+  }
+});

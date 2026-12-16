@@ -1,67 +1,578 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
-import { dirname } from 'node:path';
-import type { LedgerState, LedgerStore } from './ledgerStore';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import type { FiscalInvoiceResult } from '../../domain/entities/fiscal';
+import type { DbAuditLog, DbReservation, DbTransaction, DbUser } from '../../domain/entities/ledger';
+import { Money } from '../../domain/value-objects/Money';
+import {
+  CANDIDATE_IDENTIFIERS,
+  ClaimIdempotencyResult,
+  computeCommissionAmount,
+  DatabaseReadiness,
+  FleetMeterSummary,
+  IdempotentSideEffects,
+  IssueFiscalResult,
+  LedgerState,
+  LedgerStore,
+  LoginAttempt,
+  normalizeLedgerTransaction,
+  RateLimitCheckResult,
+  ScopedAccountAggregate,
+  ScopedAgentMetrics,
+  ScopedReconciliationSummary,
+  transactionStockAccount
+} from './ledgerStore';
 
-const pendingWrites = new Map<string, Promise<void>>();
+function harareDayOf(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Harare' }).format(new Date(iso));
+  } catch {
+    return '';
+  }
+}
+
+const pathQueues = new Map<string, Promise<unknown>>();
 
 export class AtomicJsonLedgerStore implements LedgerStore {
-  private initial?: LedgerState;
+  public readonly driver = 'json' as const;
+  private state: LedgerState | null = null;
+  private readonly rateBuckets = new Map<string, { count: number; windowEnd: number }>();
+  private readonly maxRateBuckets = 50_000;
+  private readonly resolvedLocation: string;
 
-  constructor(public readonly location: string, private readonly seed: () => LedgerState) {}
+  constructor(public readonly location: string, private readonly seed: () => LedgerState) {
+    this.resolvedLocation = resolve(location);
+  }
+
+  private enqueue<T>(work: () => Promise<T>): Promise<T> {
+    const previous = pathQueues.get(this.resolvedLocation) ?? Promise.resolve();
+    const run = previous.then(work, work);
+    const settled = run.catch(() => undefined);
+    pathQueues.set(this.resolvedLocation, settled);
+    settled.finally(() => {
+      if (pathQueues.get(this.resolvedLocation) === settled) pathQueues.delete(this.resolvedLocation);
+    });
+    return run;
+  }
 
   private async load(): Promise<LedgerState> {
+    if (this.state) return this.state;
     try {
-      const persisted: LedgerState = JSON.parse(await readFile(this.location, 'utf8'));
-      return { ...persisted, attempts: persisted.attempts ?? {}, idempotency: persisted.idempotency ?? {}, fiscalInvoices: persisted.fiscalInvoices ?? {} };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        this.initial ??= this.seed();
-        return structuredClone(this.initial);
+      const parsed = JSON.parse(await readFile(this.location, 'utf8')) as Partial<LedgerState>;
+      const fallback = this.seed();
+      this.state = {
+        users: parsed.users ?? fallback.users,
+        transactions: parsed.transactions ?? fallback.transactions,
+        reservations: parsed.reservations ?? fallback.reservations,
+        auditLogs: parsed.auditLogs ?? fallback.auditLogs,
+        attempts: parsed.attempts ?? {},
+        idempotency: parsed.idempotency ?? {},
+        fiscalInvoices: parsed.fiscalInvoices ?? {},
+        meta: parsed.meta ?? fallback.meta
+      };
+    } catch {
+      this.state = this.seed();
+      await this.persist(this.state);
+    }
+    return this.state;
+  }
+
+  private async persist(state: LedgerState): Promise<void> {
+    state.meta.lastUpdated = new Date().toISOString();
+    await mkdir(dirname(this.location), { recursive: true });
+    const temp = `${this.location}.${process.pid}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temp, JSON.stringify(state, null, 2), 'utf8');
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          await rename(temp, this.location);
+          return;
+        } catch (err: any) {
+          if (attempt < 4 && (err?.code === 'EPERM' || err?.code === 'EBUSY' || err?.code === 'EACCES')) {
+            await new Promise(r => setTimeout(r, 15 * (attempt + 1)));
+            continue;
+          }
+          throw err;
+        }
       }
+    } catch (error) {
+      await unlink(temp).catch(() => undefined);
       throw error;
     }
   }
 
   async read<T>(project: (state: LedgerState) => T): Promise<T> {
-    await pendingWrites.get(this.location);
-    return project(await this.load());
+    return this.enqueue(async () => project(await this.load()));
   }
 
-  mutate<T>(apply: (state: LedgerState) => T): Promise<T> {
-    const pending = (pendingWrites.get(this.location) ?? Promise.resolve()).then(async () => {
-      const next = await this.load();
-      const result = apply(next);
-      next.meta.lastUpdated = new Date().toISOString();
-      await this.persist(next);
+  async mutate<T>(change: (state: LedgerState) => T): Promise<T> {
+    return this.enqueue(async () => {
+      const state = await this.load();
+      const result = change(state);
+      await this.persist(state);
       return result;
     });
-    const barrier = pending.then(() => undefined, () => undefined);
-    pendingWrites.set(this.location, barrier);
-    void barrier.then(() => {
-      if (pendingWrites.get(this.location) === barrier) pendingWrites.delete(this.location);
-    });
-    return pending;
   }
 
-  private async persist(next: LedgerState): Promise<void> {
-    await mkdir(dirname(this.location), { recursive: true });
-    const temporary = this.location + '.' + randomUUID() + '.tmp';
-    try {
-      const file = await open(temporary, 'wx', 0o600);
-      try {
-        await file.writeFile(JSON.stringify(next), 'utf8');
-        await file.sync();
-      } finally {
-        await file.close();
+  async ping(): Promise<DatabaseReadiness> {
+    const started = performance.now();
+    await this.read(() => undefined);
+    return { ok: true, driver: 'json', latencyMs: Math.round((performance.now() - started) * 100) / 100 };
+  }
+
+  private matchUser(state: LedgerState, identifier: string): DbUser | undefined {
+    const clean = identifier.trim().toLowerCase();
+    return state.users.find(
+      user =>
+        user.phone.toLowerCase() === clean
+        || user.email.toLowerCase() === clean
+        || user.id.toLowerCase() === clean
+        || (user.id === 'USR-AU-001' && CANDIDATE_IDENTIFIERS.has(clean))
+    );
+  }
+
+  private applyBalanceDelta(
+    user: DbUser,
+    currency: 'USD' | 'ZiG',
+    delta: number,
+    accountTypeId?: 1 | 2 | 3 | 4
+  ): { ok: true; balance: number } | { ok: false; reason: 'insufficient_funds' } {
+    const targetAccount = accountTypeId ?? (currency === 'USD' ? 3 : 1);
+    const deltaCents = Money.minorUnits(delta);
+    user.stockBalances ??= [user.walletBalanceZig, 0, user.walletBalanceUsd, 0];
+    const index = targetAccount - 1;
+    const currentCents = Money.minorUnits(user.stockBalances[index] ?? 0);
+    const nextCents = currentCents + deltaCents;
+    if (nextCents < 0) return { ok: false, reason: 'insufficient_funds' };
+    const nextBalance = nextCents / 100;
+    user.stockBalances[index] = nextBalance;
+    if (targetAccount === 3) user.walletBalanceUsd = nextBalance;
+    if (targetAccount === 1) user.walletBalanceZig = nextBalance;
+    return { ok: true, balance: nextBalance };
+  }
+
+  private saveTxInState(state: LedgerState, tx: DbTransaction): DbTransaction {
+    const previous = state.transactions.find(item => item.agentReference === tx.agentReference);
+    const record = normalizeLedgerTransaction(tx, previous?.id);
+    state.transactions = [record, ...state.transactions.filter(item => item.agentReference !== tx.agentReference)];
+    return record;
+  }
+
+  findUserByIdentifier(identifier: string): Promise<DbUser | undefined> {
+    return this.read(state => {
+      const user = this.matchUser(state, identifier);
+      return user ? structuredClone(user) : undefined;
+    });
+  }
+
+  getUserById(id: string): Promise<DbUser | undefined> {
+    return this.read(state => {
+      const user = state.users.find(item => item.id === id);
+      return user ? structuredClone(user) : undefined;
+    });
+  }
+
+  createUser(user: DbUser): Promise<DbUser> {
+    return this.mutate(state => {
+      if (state.users.some(item => item.phone.toLowerCase() === user.phone.toLowerCase() || item.email.toLowerCase() === user.email.toLowerCase())) {
+        throw new Error('An account with this phone number or email already exists.');
       }
-      await rename(temporary, this.location);
-    } finally {
-      await unlink(temporary).catch(() => undefined);
+      state.users.push(user);
+      return user;
+    });
+  }
+
+  getLoginAttempt(attemptKey: string, now: number): Promise<LoginAttempt | undefined> {
+    return this.read(state => {
+      const attempt = state.attempts[attemptKey];
+      return attempt && attempt.expiresAt > now ? attempt : undefined;
+    });
+  }
+
+  recordLoginFailure(attemptKey: string, count: number, expiresAt: number, userId?: string, lockUntil?: number): Promise<void> {
+    return this.mutate(state => {
+      const now = Date.now();
+      for (const [key, entry] of Object.entries(state.attempts)) {
+        if (entry.expiresAt <= now) delete state.attempts[key];
+      }
+      state.attempts[attemptKey] = { count, expiresAt };
+      if (userId) {
+        const user = state.users.find(item => item.id === userId);
+        if (user) {
+          user.failedAttempts = count;
+          user.lockedUntil = lockUntil;
+        }
+      }
+    });
+  }
+
+  clearLoginAttempts(attemptKey: string, userId: string, lastLoginIso: string): Promise<void> {
+    return this.mutate(state => {
+      delete state.attempts[attemptKey];
+      const user = state.users.find(item => item.id === userId);
+      if (user) {
+        user.failedAttempts = 0;
+        user.lockedUntil = undefined;
+        user.lastLogin = lastLoginIso;
+      }
+    });
+  }
+
+  adjustUserBalance(
+    userId: string,
+    currency: 'USD' | 'ZiG',
+    delta: number,
+    accountTypeId?: 1 | 2 | 3 | 4
+  ): Promise<{ ok: true; balance: number } | { ok: false; reason: 'not_found' | 'insufficient_funds' }> {
+    return this.mutate(state => {
+      const user = state.users.find(item => item.id === userId);
+      if (!user) return { ok: false as const, reason: 'not_found' as const };
+      return this.applyBalanceDelta(user, currency, delta, accountTypeId);
+    });
+  }
+
+  upsertTransaction(tx: DbTransaction): Promise<DbTransaction> {
+    return this.mutate(state => this.saveTxInState(state, tx));
+  }
+
+  getTransactions({ userId, nullUserOnly, limit = 50, offset = 0, fromIso, toIso, status }: Parameters<LedgerStore['getTransactions']>[0]): Promise<DbTransaction[]> {
+    const safeOffset = Math.max(0, Math.trunc(offset));
+    const safeLimit = Number.isFinite(limit) ? Math.max(0, Math.trunc(limit)) : undefined;
+    const fromMs = fromIso ? Date.parse(fromIso) : undefined;
+    const toMs = toIso ? Date.parse(toIso) : undefined;
+    return this.read(state => {
+      const filtered = state.transactions
+        .filter(item => (nullUserOnly ? !item.userId : (!userId || item.userId === userId)))
+        .filter(item => (!status || item.status === status))
+        .filter(item => {
+          const ts = Date.parse(item.timestamp);
+          if (fromMs !== undefined && Number.isFinite(fromMs) && ts < fromMs) return false;
+          if (toMs !== undefined && Number.isFinite(toMs) && ts > toMs) return false;
+          return true;
+        })
+        .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp) || b.id.localeCompare(a.id));
+      const slice = safeLimit === undefined ? filtered.slice(safeOffset) : filtered.slice(safeOffset, safeOffset + safeLimit);
+      return structuredClone(slice);
+    });
+  }
+
+  getTransactionByReference(reference: string): Promise<DbTransaction | undefined> {
+    return this.read(state => {
+      const tx = state.transactions.find(item => item.reference === reference || item.agentReference === reference);
+      return tx ? structuredClone(tx) : undefined;
+    });
+  }
+
+  getLatestUserTransaction(userId: string): Promise<DbTransaction | undefined> {
+    return this.read(state => {
+      const tx = state.transactions.find(item => item.userId === userId);
+      return tx ? structuredClone(tx) : undefined;
+    });
+  }
+
+  getUserAgentMetrics(userId: string, harareDay: string, fromIso?: string, toIso?: string): Promise<ScopedAgentMetrics> {
+    const fromMs = fromIso ? Date.parse(fromIso) : undefined;
+    const toMs = toIso ? Date.parse(toIso) : undefined;
+    return this.read(state => {
+      const rows = state.transactions
+        .filter(item => item.userId === userId)
+        .filter(item => {
+          const ts = Date.parse(item.timestamp);
+          if (fromMs !== undefined && Number.isFinite(fromMs) && ts < fromMs) return false;
+          if (toMs !== undefined && Number.isFinite(toMs) && ts > toMs) return false;
+          return true;
+        });
+      const settled = rows.filter(item => item.status === 'SUCCESS');
+      const pendingCount = rows.filter(item => item.status === 'PENDING' || item.status === 'RESERVED').length;
+      const failedCount = rows.filter(item => item.status === 'FAILED').length;
+      const sumCents = (currency: 'USD' | 'ZiG') =>
+        settled.filter(item => item.currency === currency).reduce((sum, item) => sum + Money.minorUnits(item.amount), 0) / 100;
+      const commTotal = (currency: 'USD' | 'ZiG') =>
+        Math.round(
+          settled
+            .filter(item => item.currency === currency)
+            .reduce((sum, item) => sum + Money.minorUnits(computeCommissionAmount(item.amount, item.productId)), 0)
+        ) / 100;
+
+      const byCatMap = new Map<string, { productId: number; productName: string; currency: 'USD' | 'ZiG'; amountCents: number; count: number }>();
+      for (const item of settled) {
+        const key = `${item.productId}:${item.currency}`;
+        const entry = byCatMap.get(key) ?? {
+          productId: item.productId,
+          productName: item.productName,
+          currency: item.currency,
+          amountCents: 0,
+          count: 0
+        };
+        entry.amountCents += Money.minorUnits(item.amount);
+        entry.count += 1;
+        byCatMap.set(key, entry);
+      }
+
+      return {
+        transactionCount: rows.length,
+        totalSettledCount: settled.length,
+        todaySalesCount: settled.filter(item => harareDayOf(item.timestamp) === harareDay).length,
+        pendingCount,
+        failedCount,
+        settledUsd: sumCents('USD'),
+        settledZig: sumCents('ZiG'),
+        commissionsEarnedUsd: commTotal('USD'),
+        commissionsEarnedZig: commTotal('ZiG'),
+        byCategory: [...byCatMap.values()]
+          .sort((a, b) => b.amountCents - a.amountCents)
+          .slice(0, 20)
+          .map(entry => ({
+            productId: entry.productId,
+            productName: entry.productName,
+            currency: entry.currency,
+            amount: entry.amountCents / 100,
+            count: entry.count
+          }))
+      };
+    });
+  }
+
+  getReconciliationSummary(): Promise<ScopedReconciliationSummary> {
+    return this.read(state => {
+      const accountMap = new Map<1 | 2 | 3 | 4, ScopedAccountAggregate>();
+      for (const id of [1, 2, 3, 4] as const) {
+        accountMap.set(id, {
+          accountTypeId: id,
+          counts: { SUCCESS: 0, FAILED: 0, RESERVED: 0, PENDING: 0 },
+          debitCents: 0,
+          expectedVatCents: 0,
+          recordedVatCents: 0
+        });
+      }
+      const counts = { SUCCESS: 0, FAILED: 0, RESERVED: 0, PENDING: 0 };
+      for (const tx of state.transactions) {
+        const accountTypeId = transactionStockAccount(tx);
+        const agg = accountMap.get(accountTypeId)!;
+        agg.counts[tx.status]++;
+        counts[tx.status]++;
+        if (tx.status === 'SUCCESS') {
+          const gross = Money.minorUnits(tx.amount);
+          const normalized = normalizeLedgerTransaction(tx, tx.id);
+          agg.debitCents += gross;
+          agg.expectedVatCents += Money.minorUnits(normalized.vatAmount);
+          agg.recordedVatCents += Money.minorUnits(tx.vatAmount);
+        }
+      }
+      return { byAccount: ([1, 2, 3, 4] as const).map(id => accountMap.get(id)!), counts };
+    });
+  }
+
+  getUserFleetMeters(userId: string, limit = 50): Promise<FleetMeterSummary[]> {
+    return this.read(state => {
+      const meters = new Map<string, FleetMeterSummary>();
+      for (const tx of state.transactions) {
+        if (tx.userId === userId && tx.status === 'SUCCESS' && (tx.productId === 24 || tx.productId === 41) && tx.target && !meters.has(tx.target)) {
+          meters.set(tx.target, {
+            meterNumber: tx.target,
+            customerName: tx.customerName || 'Registered Meter',
+            currency: tx.currency,
+            lastAmount: tx.amount,
+            lastPurchaseAt: tx.timestamp
+          });
+          if (meters.size >= limit) break;
+        }
+      }
+      return [...meters.values()];
+    });
+  }
+
+  upsertReservation(reservation: DbReservation): Promise<void> {
+    return this.mutate(state => {
+      state.reservations = [...state.reservations.filter(item => item.reference !== reservation.reference), reservation];
+    });
+  }
+
+  getReservation(reference: string): Promise<DbReservation | undefined> {
+    return this.read(state => state.reservations.find(item => item.reference === reference));
+  }
+
+  completeReservation(reference: string, status: DbReservation['status']): Promise<void> {
+    return this.mutate(state => {
+      const reservation = state.reservations.find(item => item.reference === reference);
+      if (reservation) reservation.status = status;
+    });
+  }
+
+  appendAuditLog(log: DbAuditLog): Promise<void> {
+    return this.mutate(state => {
+      state.auditLogs.unshift(log);
+      if (state.auditLogs.length > 5_000) state.auditLogs.length = 5_000;
+    });
+  }
+
+  getAuditLogs(limit = 50): Promise<DbAuditLog[]> {
+    return this.read(state => state.auditLogs.slice(0, limit));
+  }
+
+  getStats() {
+    return this.read(state => ({
+      totalUsers: state.users.length,
+      totalTransactions: state.transactions.length,
+      totalVolumeUsd: state.transactions.filter(t => t.currency === 'USD').reduce((sum, t) => sum + Money.minorUnits(t.amount), 0) / 100,
+      totalVolumeZig: state.transactions.filter(t => t.currency === 'ZiG').reduce((sum, t) => sum + Money.minorUnits(t.amount), 0) / 100,
+      activeReservations: state.reservations.filter(t => t.status === 'RESERVED').length,
+      auditLogCount: state.auditLogs.length,
+      databasePath: this.location,
+      meta: state.meta
+    }));
+  }
+
+  claimIdempotency(key: string, owner: string, hash: string, now: number, ttlMs: number): Promise<ClaimIdempotencyResult> {
+    return this.mutate(state => {
+      const existing = state.idempotency[key];
+      if (existing) {
+        if (existing.owner !== owner || existing.hash !== hash) return { kind: 'conflict' as const, reason: 'mismatch' as const };
+        if (existing.response && existing.expiresAt >= now) return { kind: 'replay' as const, response: { ...existing.response, idempotent: true } };
+        return { kind: 'conflict' as const, reason: existing.response ? ('expired' as const) : ('pending' as const) };
+      }
+      state.idempotency[key] = { owner, hash, expiresAt: now + ttlMs };
+      return { kind: 'claimed' as const };
+    });
+  }
+
+  hasIdempotencyKey(key: string): Promise<boolean> {
+    return this.read(state => Boolean(state.idempotency[key]));
+  }
+
+  releaseIdempotency(key: string): Promise<void> {
+    return this.mutate(state => {
+      const existing = state.idempotency[key];
+      if (existing && !existing.response) delete state.idempotency[key];
+    });
+  }
+
+  commitIdempotency(
+    key: string,
+    owner: string,
+    hash: string,
+    expiresAt: number,
+    response: Record<string, any>,
+    sideEffects?: IdempotentSideEffects
+  ): Promise<Record<string, any>> {
+    return this.mutate(state => {
+      if (sideEffects?.balanceAdjustment) {
+        const { userId, currency, delta, accountTypeId } = sideEffects.balanceAdjustment;
+        const user = state.users.find(item => item.id === userId);
+        if (!user) throw new Error('Account not found for balance adjustment.');
+        const res = this.applyBalanceDelta(user, currency, delta, accountTypeId);
+        if (!res.ok) throw new Error('Insufficient account balance.');
+      }
+      if (sideEffects?.transaction) {
+        this.saveTxInState(state, sideEffects.transaction);
+      }
+      if (sideEffects?.reservation) {
+        state.reservations = [...state.reservations.filter(item => item.reference !== sideEffects.reservation!.reference), sideEffects.reservation];
+      }
+      if (sideEffects?.reservationStatus) {
+        const entry = state.reservations.find(item => item.reference === sideEffects.reservationStatus!.reference);
+        if (entry) entry.status = sideEffects.reservationStatus.status;
+      }
+      state.idempotency[key] = { owner, hash, expiresAt, response };
+      return response;
+    });
+  }
+
+  reconcilePendingTransaction(
+    agentReference: string,
+    applyResolution: (current: DbTransaction) => DbTransaction,
+    options?: { completionKey?: string; fallbackKey?: string }
+  ): Promise<DbTransaction | undefined> {
+    return this.mutate(state => {
+      const current = state.transactions.find(item => item.agentReference === agentReference);
+      if (!current) return undefined;
+      if (current.status !== 'PENDING') return current;
+      const resolved = this.saveTxInState(state, applyResolution(current));
+      if (options?.completionKey) {
+        const reservation = state.reservations.find(item => item.reference === agentReference);
+        if (reservation && resolved.status === 'SUCCESS') reservation.status = 'COMPLETED';
+      }
+      const idempKey = options?.completionKey || options?.fallbackKey;
+      if (idempKey && state.idempotency[idempKey]?.response) {
+        const resp = state.idempotency[idempKey].response!;
+        const envelope = 'reservation' in resp ? 'reservation' : 'recharge';
+        state.idempotency[idempKey].response = { ...resp, success: resolved.status !== 'FAILED', [envelope]: resolved };
+      }
+      return resolved;
+    });
+  }
+
+  issueOrGetFiscalInvoice(params: {
+    userId: string;
+    canReconcile: boolean;
+    reference: string;
+    receiptNumber?: string;
+    buildInvoice: (tx: DbTransaction, counter: number) => FiscalInvoiceResult;
+    buildDirectInvoice?: (counter: number) => { receiptKey: string; invoice: FiscalInvoiceResult };
+  }): Promise<IssueFiscalResult> {
+    return this.mutate(state => {
+      const tx = state.transactions.find(
+        row =>
+          (!params.userId ? !row.userId : row.userId === params.userId || params.canReconcile)
+          && (
+            (params.reference && (row.id === params.reference || row.agentReference === params.reference || row.reference === params.reference))
+            || (params.receiptNumber && row.receiptNumber === params.receiptNumber)
+          )
+      );
+      if (tx) {
+        if (!params.canReconcile && tx.userId !== params.userId) return { status: 'forbidden' as const };
+        const key = 'receipt:' + (tx.receiptNumber || tx.agentReference);
+        const existing = state.fiscalInvoices[key];
+        if (existing) {
+          if (existing.owner !== params.userId && !params.canReconcile) return { status: 'conflict' as const };
+          return { status: 'ok' as const, invoice: structuredClone(existing.invoice) };
+        }
+        state.meta.fiscalCounter = (state.meta.fiscalCounter ?? 1042) + 1;
+        const invoice = params.buildInvoice(tx, state.meta.fiscalCounter);
+        state.fiscalInvoices[key] = { owner: tx.userId ?? params.userId, invoice };
+        return { status: 'ok' as const, invoice: structuredClone(invoice) };
+      }
+
+      if (!params.buildDirectInvoice) return { status: 'not_found' as const };
+      if (params.receiptNumber) {
+        const directKey = 'receipt:' + params.receiptNumber;
+        const saved = state.fiscalInvoices[directKey];
+        if (saved) {
+          if (saved.owner !== params.userId) return { status: 'conflict' as const };
+          return { status: 'ok' as const, invoice: structuredClone(saved.invoice) };
+        }
+      }
+      state.meta.fiscalCounter = (state.meta.fiscalCounter ?? 1042) + 1;
+      const { receiptKey, invoice } = params.buildDirectInvoice(state.meta.fiscalCounter);
+      state.fiscalInvoices[receiptKey] = { owner: params.userId, invoice };
+      return { status: 'ok' as const, invoice: structuredClone(invoice) };
+    });
+  }
+
+  getFiscalInvoice(receiptNumber: string): Promise<{ owner: string; invoice: FiscalInvoiceResult } | undefined> {
+    return this.read(state => state.fiscalInvoices[receiptNumber]);
+  }
+
+  async consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now: number): Promise<RateLimitCheckResult> {
+    const existing = this.rateBuckets.get(bucketKey);
+    if (!existing || existing.windowEnd <= now) {
+      if (this.rateBuckets.has(bucketKey)) this.rateBuckets.delete(bucketKey);
+      while (this.rateBuckets.size >= this.maxRateBuckets) {
+        const oldest = this.rateBuckets.keys().next().value;
+        if (oldest !== undefined) this.rateBuckets.delete(oldest);
+        else break;
+      }
+      this.rateBuckets.set(bucketKey, { count: 1, windowEnd: now + windowMs });
+      return { allowed: true, count: 1, retryAfterSeconds: Math.ceil(windowMs / 1000) };
     }
+    if (existing.count >= limit) {
+      return { allowed: false, count: existing.count, retryAfterSeconds: Math.max(1, Math.ceil((existing.windowEnd - now) / 1000)) };
+    }
+    existing.count += 1;
+    return { allowed: true, count: existing.count, retryAfterSeconds: Math.max(1, Math.ceil((existing.windowEnd - now) / 1000)) };
   }
 
   async close(): Promise<void> {
-    await pendingWrites.get(this.location);
+    await (pathQueues.get(this.resolvedLocation) ?? Promise.resolve());
   }
 }

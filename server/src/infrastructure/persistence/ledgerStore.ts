@@ -1,16 +1,25 @@
 import type { FiscalInvoiceResult } from '../../domain/entities/fiscal';
-import type { DbUser, DbTransaction, DbReservation, DbAuditLog } from '../../domain/entities/ledger';
+import type { DbAuditLog, DbReservation, DbTransaction, DbUser } from '../../domain/entities/ledger';
+import { statutoryTaxPolicy } from '../../domain/tariffs/statutoryTaxPolicy';
+import { Money } from '../../domain/value-objects/Money';
 
 export interface LoginAttempt {
   count: number;
   expiresAt: number;
 }
 
+export interface LedgerMeta {
+  initializedAt: string;
+  lastUpdated: string;
+  version: string;
+  fiscalCounter?: number;
+}
+
 export interface IdempotencyRecord {
   owner: string;
   hash: string;
   expiresAt: number;
-  response?: Record<string, unknown>;
+  response?: Record<string, any>;
 }
 
 export interface LedgerState {
@@ -21,12 +30,187 @@ export interface LedgerState {
   attempts: Record<string, LoginAttempt>;
   idempotency: Record<string, IdempotencyRecord>;
   fiscalInvoices: Record<string, { owner: string; invoice: FiscalInvoiceResult }>;
-  meta: { initializedAt: string; lastUpdated: string; version: string; fiscalCounter?: number };
+  meta: LedgerMeta;
+}
+
+export interface IdempotentSideEffects {
+  transaction?: DbTransaction;
+  reservation?: DbReservation;
+  reservationStatus?: { reference: string; status: DbReservation['status'] };
+  balanceAdjustment?: { userId: string; currency: 'USD' | 'ZiG'; delta: number; accountTypeId?: 1 | 2 | 3 | 4 };
+}
+
+export interface TransactionQueryOptions {
+  userId?: string;
+  nullUserOnly?: boolean;
+  limit?: number;
+  offset?: number;
+  fromIso?: string;
+  toIso?: string;
+  status?: DbTransaction['status'];
+}
+
+export interface CategoryBreakdown {
+  productId: number;
+  productName: string;
+  currency: 'USD' | 'ZiG';
+  amount: number;
+  count: number;
+}
+
+export interface ScopedAgentMetrics {
+  transactionCount: number;
+  totalSettledCount: number;
+  todaySalesCount: number;
+  pendingCount: number;
+  failedCount: number;
+  settledUsd: number;
+  settledZig: number;
+  commissionsEarnedUsd: number;
+  commissionsEarnedZig: number;
+  byCategory: CategoryBreakdown[];
+}
+
+export interface ScopedAccountAggregate {
+  accountTypeId: 1 | 2 | 3 | 4;
+  counts: { SUCCESS: number; FAILED: number; RESERVED: number; PENDING: number };
+  debitCents: number;
+  expectedVatCents: number;
+  recordedVatCents: number;
+}
+
+export interface ScopedReconciliationSummary {
+  byAccount: ScopedAccountAggregate[];
+  counts: { SUCCESS: number; FAILED: number; RESERVED: number; PENDING: number };
+}
+
+export interface FleetMeterSummary {
+  meterNumber: string;
+  customerName: string;
+  currency: 'USD' | 'ZiG';
+  lastAmount: number;
+  lastPurchaseAt: string;
+}
+
+export interface DatabaseReadiness {
+  ok: boolean;
+  driver: 'json' | 'postgres';
+  latencyMs: number;
+}
+
+export type ClaimIdempotencyResult =
+  | { kind: 'claimed' }
+  | { kind: 'replay'; response: Record<string, any> }
+  | { kind: 'conflict'; reason: 'mismatch' | 'pending' | 'expired' };
+
+export type IssueFiscalResult =
+  | { status: 'ok'; invoice: FiscalInvoiceResult }
+  | { status: 'not_found' }
+  | { status: 'forbidden' }
+  | { status: 'conflict' };
+
+export interface RateLimitCheckResult {
+  allowed: boolean;
+  count: number;
+  retryAfterSeconds: number;
+}
+
+export const CANDIDATE_IDENTIFIERS = new Set(['brianlupao98@gmail.com', 'lupaobrian98@gmail.com', 'lupaob@africau.edu']);
+
+export function transactionStockAccount(tx: Pick<DbTransaction, 'productId' | 'currency' | 'accountTypeId'>): 1 | 2 | 3 | 4 {
+  if (tx.accountTypeId && [1, 2, 3, 4].includes(tx.accountTypeId)) return tx.accountTypeId as 1 | 2 | 3 | 4;
+  const utility = [15, 24, 41, 42].includes(tx.productId);
+  return ((tx.currency === 'USD' ? 3 : 1) + Number(utility)) as 1 | 2 | 3 | 4;
+}
+
+export function normalizeLedgerTransaction(tx: DbTransaction, existingId?: string): DbTransaction {
+  const accountTypeId = transactionStockAccount(tx);
+  const tax = statutoryTaxPolicy(Money.minorUnits(tx.amount), accountTypeId);
+  return {
+    ...tx,
+    id: existingId ?? tx.id,
+    accountTypeId,
+    vatRate: tax.vatRate,
+    vatAmount: tax.vatAmount
+  };
+}
+
+export function commissionRateBps(productId: number): number {
+  if ([24, 41].includes(productId)) return 150;
+  if ([30, 31, 32, 33, 40].includes(productId)) return 200;
+  if ([15, 42].includes(productId)) return 0;
+  return 250;
+}
+
+export function computeCommissionAmount(amount: number, productId: number): number {
+  return Math.round(Money.minorUnits(amount) * commissionRateBps(productId) / 10_000) / 100;
 }
 
 export interface LedgerStore {
   readonly location: string;
+  readonly driver: 'json' | 'postgres';
   read<T>(project: (state: LedgerState) => T): Promise<T>;
-  mutate<T>(apply: (state: LedgerState) => T): Promise<T>;
+  mutate<T>(change: (state: LedgerState) => T): Promise<T>;
+  ping(): Promise<DatabaseReadiness>;
+  findUserByIdentifier(identifier: string): Promise<DbUser | undefined>;
+  getUserById(id: string): Promise<DbUser | undefined>;
+  createUser(user: DbUser): Promise<DbUser>;
+  getLoginAttempt(attemptKey: string, now: number): Promise<LoginAttempt | undefined>;
+  recordLoginFailure(attemptKey: string, count: number, expiresAt: number, userId?: string, lockUntil?: number): Promise<void>;
+  clearLoginAttempts(attemptKey: string, userId: string, lastLoginIso: string): Promise<void>;
+  adjustUserBalance(
+    userId: string,
+    currency: 'USD' | 'ZiG',
+    delta: number,
+    accountTypeId?: 1 | 2 | 3 | 4
+  ): Promise<{ ok: true; balance: number } | { ok: false; reason: 'not_found' | 'insufficient_funds' }>;
+  upsertTransaction(tx: DbTransaction): Promise<DbTransaction>;
+  getTransactions(options: TransactionQueryOptions): Promise<DbTransaction[]>;
+  getTransactionByReference(reference: string): Promise<DbTransaction | undefined>;
+  getLatestUserTransaction(userId: string): Promise<DbTransaction | undefined>;
+  getUserAgentMetrics(userId: string, harareDay: string, fromIso?: string, toIso?: string): Promise<ScopedAgentMetrics>;
+  getReconciliationSummary(): Promise<ScopedReconciliationSummary>;
+  getUserFleetMeters(userId: string, limit?: number): Promise<FleetMeterSummary[]>;
+  upsertReservation(reservation: DbReservation): Promise<void>;
+  getReservation(reference: string): Promise<DbReservation | undefined>;
+  completeReservation(reference: string, status: DbReservation['status']): Promise<void>;
+  appendAuditLog(log: DbAuditLog): Promise<void>;
+  getAuditLogs(limit?: number): Promise<DbAuditLog[]>;
+  getStats(): Promise<{
+    totalUsers: number;
+    totalTransactions: number;
+    totalVolumeUsd: number;
+    totalVolumeZig: number;
+    activeReservations: number;
+    auditLogCount: number;
+    databasePath: string;
+    meta: LedgerMeta;
+  }>;
+  claimIdempotency(key: string, owner: string, hash: string, now: number, ttlMs: number): Promise<ClaimIdempotencyResult>;
+  hasIdempotencyKey(key: string): Promise<boolean>;
+  releaseIdempotency(key: string): Promise<void>;
+  commitIdempotency(
+    key: string,
+    owner: string,
+    hash: string,
+    expiresAt: number,
+    response: Record<string, any>,
+    sideEffects?: IdempotentSideEffects
+  ): Promise<Record<string, any>>;
+  reconcilePendingTransaction(
+    agentReference: string,
+    applyResolution: (current: DbTransaction) => DbTransaction,
+    options?: { completionKey?: string; fallbackKey?: string }
+  ): Promise<DbTransaction | undefined>;
+  issueOrGetFiscalInvoice(params: {
+    userId: string;
+    canReconcile: boolean;
+    reference: string;
+    receiptNumber?: string;
+    buildInvoice: (tx: DbTransaction, counter: number) => FiscalInvoiceResult;
+    buildDirectInvoice?: (counter: number) => { receiptKey: string; invoice: FiscalInvoiceResult };
+  }): Promise<IssueFiscalResult>;
+  getFiscalInvoice(receiptNumber: string): Promise<{ owner: string; invoice: FiscalInvoiceResult } | undefined>;
+  consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now: number): Promise<RateLimitCheckResult>;
   close(): Promise<void>;
 }

@@ -9,6 +9,21 @@ export class HttpError extends Error {
   }
 }
 
+export type GatewayNetworkEvent = { kind: 'ok' } | { kind: 'http_error'; status: number; retryAfter: string | null } | { kind: 'offline' };
+type NetworkListener = (event: GatewayNetworkEvent) => void;
+const networkListeners = new Set<NetworkListener>();
+
+export function subscribeGatewayNetwork(listener: NetworkListener): () => void {
+  networkListeners.add(listener);
+  return () => {
+    networkListeners.delete(listener);
+  };
+}
+
+function emitNetwork(event: GatewayNetworkEvent) {
+  for (const listener of networkListeners) listener(event);
+}
+
 function errorMessage(data: unknown) {
   if (typeof data === 'string') return data;
   if (!data || typeof data !== 'object') return undefined;
@@ -30,6 +45,7 @@ function createClient(base: string) {
       response = await fetch(base + path, { method, headers, signal: controller.signal, body: body === undefined ? undefined : JSON.stringify(body) });
       raw = await response.text();
     } catch {
+      emitNetwork({ kind: 'offline' });
       throw new TransportError('The HOT gateway could not be reached. Check your connection and try again.');
     } finally {
       clearTimeout(timer);
@@ -41,10 +57,13 @@ function createClient(base: string) {
       catch { if (!/^\s*</.test(raw) && raw.length <= 400) data = raw.trim(); }
     }
     if (!response.ok) {
+      const retryAfter = response.headers.get('Retry-After');
+      emitNetwork({ kind: 'http_error', status: response.status, retryAfter });
       if (response.status === 401 && token) await expireSession(token).catch(() => undefined);
-      throw new HttpError(errorMessage(data) ?? ('The gateway returned HTTP ' + response.status + '.'), response.status, response.headers.get('Retry-After'));
+      throw new HttpError(errorMessage(data) ?? ('The gateway returned HTTP ' + response.status + '.'), response.status, retryAfter);
     }
     if (raw.trim() && (data === undefined || typeof data === 'string')) throw new Error('The gateway returned an unexpected response.');
+    emitNetwork({ kind: 'ok' });
     return { data: data as T };
   }
   return {

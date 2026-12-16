@@ -46,12 +46,8 @@ export function webhookRoutes(services: AppServices) {
 
     await idempotency(database, provider + ':' + paymentRef, userId, { related, amount, currency }, async () => ({
       response: { success: true },
-      apply: state => {
-        const user = state.users.find(item => item.id === userId)!;
-        const key = currency === 'USD' ? 'walletBalanceUsd' : 'walletBalanceZig';
-        user[key] = (Money.minorUnits(user[key]) + Money.minorUnits(amount)) / 100;
-        user.stockBalances ??= [user.walletBalanceZig, 0, user.walletBalanceUsd, 0];
-        user.stockBalances[currency === 'USD' ? 2 : 0] = user[key];
+      sideEffects: {
+        balanceAdjustment: { userId, currency, delta: amount }
       }
     }));
     if (transaction?.status === 'RESERVED') {

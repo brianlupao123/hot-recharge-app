@@ -118,6 +118,28 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
   private refreshCount = 0;
   private lastRefreshAt: string | null = null;
   private cacheHits = 0;
+  private readonly maxTransactionCache = 2_000;
+  private readonly maxBalanceCache = 64;
+
+  private rememberTransaction(key: string, value: RechargeResponse): void {
+    if (this.transactionStore.has(key)) this.transactionStore.delete(key);
+    while (this.transactionStore.size >= this.maxTransactionCache) {
+      const oldest = this.transactionStore.keys().next().value;
+      if (oldest !== undefined) this.transactionStore.delete(oldest);
+      else break;
+    }
+    this.transactionStore.set(key, value);
+  }
+
+  private rememberBalance(key: number, value: StockAccountBalance[]): void {
+    if (this.balanceCache.has(key)) this.balanceCache.delete(key);
+    while (this.balanceCache.size >= this.maxBalanceCache) {
+      const oldest = this.balanceCache.keys().next().value;
+      if (oldest !== undefined) this.balanceCache.delete(oldest);
+      else break;
+    }
+    this.balanceCache.set(key, value);
+  }
 
   constructor(hot: Config['hot'] = readConfig().hot, transport?: AxiosInstance, private readonly now = Date.now) {
     this.baseUrl = hot.baseUrl;
@@ -297,7 +319,7 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
                 : 'Standard 15% VAT / Airtime & Bundles'
             };
           });
-          this.balanceCache.set(accountTypeId || 0, accounts);
+          this.rememberBalance(accountTypeId || 0, accounts);
           return accounts;
         }
       } catch {
@@ -607,7 +629,7 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
             rechargeData: rData
           };
 
-          this.transactionStore.set(req.agentReference, mapped);
+          this.rememberTransaction(req.agentReference, mapped);
           return mapped;
         }
       } catch (error: any) {
@@ -617,7 +639,7 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
             message: 'HOT V3 rejected the recharge request.',
             amount: req.amount, currency: req.currency, target: req.target, timestamp: new Date(this.now()).toISOString()
           };
-          this.transactionStore.set(req.agentReference, failed);
+          this.rememberTransaction(req.agentReference, failed);
           return failed;
         }
       }
@@ -626,12 +648,12 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
         message: 'Awaiting confirmation from HOT V3.',
         amount: req.amount, currency: req.currency, target: req.target, timestamp: new Date(this.now()).toISOString()
       };
-      this.transactionStore.set(req.agentReference, pending);
+      this.rememberTransaction(req.agentReference, pending);
       for (let attempt = 0; attempt < 2; attempt++) {
         if (attempt) await new Promise(resolve => setTimeout(resolve, 150));
         const recovered = await this.checkTransaction(req.agentReference);
         if (recovered && recovered.status !== 'PENDING') {
-          this.transactionStore.set(req.agentReference, recovered);
+          this.rememberTransaction(req.agentReference, recovered);
           return recovered;
         }
       }
@@ -650,7 +672,7 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
         target: req.target,
         timestamp: new Date().toISOString()
       };
-      this.transactionStore.set(req.agentReference, failedResult);
+      this.rememberTransaction(req.agentReference, failedResult);
       return failedResult;
     }
 
@@ -725,7 +747,7 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
         : undefined
     };
 
-    this.transactionStore.set(req.agentReference, result);
+    this.rememberTransaction(req.agentReference, result);
     return result;
   }
 
@@ -789,7 +811,7 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
     if (!confirmed) {
       existing.status = 'FAILED';
       existing.message = 'Reserved transaction cancelled by user/system.';
-      this.transactionStore.set(originalReference, existing);
+      this.rememberTransaction(originalReference, existing);
       return existing;
     }
 
@@ -798,7 +820,7 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
     if (!existing.token && (existing.target.length === 11 || existing.target.length === 12)) {
       existing.token = generateZesaToken();
     }
-    this.transactionStore.set(originalReference, existing);
+    this.rememberTransaction(originalReference, existing);
     return existing;
   }
 

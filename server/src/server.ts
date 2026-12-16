@@ -45,7 +45,8 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => 
 });
 
 async function start() {
-  await database.store.read(() => undefined);
+  const readiness = await database.checkReadiness();
+  if (!readiness.ok) throw new Error('Database readiness check failed.');
   if (!shuttingDown) server.listen(config.port, () => console.log('HOT Recharge gateway listening on port ' + config.port));
 }
 

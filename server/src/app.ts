@@ -13,6 +13,7 @@ import { errorHandler } from './middleware/errorHandler';
 import { rateLimiter } from './middleware/rateLimiter';
 import { securityHeaders } from './middleware/securityHeaders';
 import { apiRouter } from './router';
+import { verifyToken } from './modules/auth/service';
 
 const localSecret = randomUUID();
 
@@ -36,14 +37,32 @@ export function createApp(options: { config?: Config; database?: DatabaseService
     origin: !origins?.length || origins.includes('*') ? '*' : origins,
     exposedHeaders: ['X-Correlation-Id', 'Retry-After']
   }));
-  app.use('/api', rateLimiter(REQUESTS_PER_MINUTE.global, 'global'));
-  app.use('/api/auth/register', rateLimiter(REQUESTS_PER_MINUTE.register, 'register'), botWafGuard);
-  app.use('/api/auth/login', rateLimiter(REQUESTS_PER_MINUTE.login, 'login'));
-  app.use('/api/v3/recharge', rateLimiter(REQUESTS_PER_MINUTE.recharge, 'recharge'));
+  const sessionSecret = config.jwtSecret ?? localSecret;
+  const isProbePath = (path: string) => path === '/health' || path === '/ready';
+  const resolveCustomerKey = (req: express.Request) => {
+    const auth = req.headers.authorization;
+    if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
+      const userId = verifyToken(auth.slice(7).trim(), sessionSecret);
+      if (userId) return `user:${userId}`;
+    }
+    return `ip:${req.ip || 'unknown'}`;
+  };
+
+  app.use('/api', rateLimiter(REQUESTS_PER_MINUTE.global, 'global', 60_000, {
+    database,
+    skip: req => isProbePath(req.path),
+    resolveKey: req => (req.path.startsWith('/v3/') ? resolveCustomerKey(req) : `ip:${req.ip || 'unknown'}`)
+  }));
+  app.use('/api/auth/register', rateLimiter(REQUESTS_PER_MINUTE.register, 'register', 60_000, { database }), botWafGuard);
+  app.use('/api/auth/login', rateLimiter(REQUESTS_PER_MINUTE.login, 'login', 60_000, { database }));
+  app.use('/api/v3/recharge', rateLimiter(REQUESTS_PER_MINUTE.recharge, 'recharge', 60_000, {
+    database,
+    resolveKey: resolveCustomerKey
+  }));
   app.use(express.json({ limit: '1mb', verify(req, _res, bytes) {
     if (req.url?.startsWith('/api/webhooks/')) (req as express.Request).rawBody = bytes;
   } }));
-  app.use('/api', apiRouter({ config, database, previewDatabase, liveGateway, previewGateway, sessionSecret: config.jwtSecret ?? localSecret }));
+  app.use('/api', apiRouter({ config, database, previewDatabase, liveGateway, previewGateway, sessionSecret }));
   app.use(errorHandler);
   return app;
 }

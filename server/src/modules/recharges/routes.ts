@@ -39,49 +39,60 @@ export function rechargeRoutes(services: AppServices) {
     res.json({ success: true, transaction });
   }));
   router.get('/transactions', asyncHandler(async (req, res) => {
-    const transactions = await ownTransactions(services, req, 100);
-    res.json({ success: true, count: transactions.length, transactions });
+    const rawLimit = req.query.limit === undefined ? 50 : Number(req.query.limit);
+    const rawOffset = req.query.offset === undefined ? 0 : Number(req.query.offset);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(Math.trunc(rawLimit), 500)) : 50;
+    const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.trunc(rawOffset)) : 0;
+    const fromIso = typeof req.query.from === 'string' && Number.isFinite(Date.parse(req.query.from)) ? new Date(req.query.from).toISOString() : undefined;
+    const toIso = typeof req.query.to === 'string' && Number.isFinite(Date.parse(req.query.to)) ? new Date(req.query.to).toISOString() : undefined;
+    const transactions = await requestDatabase(req, services).getTransactions(
+      limit,
+      req.user?.id,
+      { offset, fromIso, toIso, nullUserOnly: !req.user }
+    );
+    res.json({ success: true, count: transactions.length, offset, limit, transactions });
   }));
   router.get('/fleet/meters', asyncHandler(async (req, res) => {
-    const transactions = await ownTransactions(services, req);
-    const meters = new Map();
-    for (const row of transactions) {
-      if (row.status === 'SUCCESS' && [24, 41].includes(row.productId) && !meters.has(row.target)) {
-        meters.set(row.target, { meterNumber: row.target, customerName: row.customerName, lastRechargeAt: row.timestamp });
-      }
-    }
-    res.json({ success: true, count: meters.size, meters: [...meters.values()] });
+    const rows = req.user ? await requestDatabase(req, services).getUserFleetMeters(req.user.id, 50) : [];
+    const meters = rows.map(item => ({
+      meterNumber: item.meterNumber,
+      customerName: item.customerName,
+      currency: item.currency,
+      lastAmount: item.lastAmount,
+      lastRechargeAt: item.lastPurchaseAt
+    }));
+    res.json({ success: true, count: meters.length, meters });
   }));
   router.get(['/analytics', '/agent/metrics'], asyncHandler(async (req, res) => {
-    const transactions = await ownTransactions(services, req);
-    const settled = transactions.filter(item => item.status === 'SUCCESS');
-    const pendingCount = transactions.filter(item => item.status === 'PENDING' || item.status === 'RESERVED').length;
-    const total = (currency: 'USD' | 'ZiG') => settled.filter(row => row.currency === currency)
-      .reduce((sum, row) => sum + Money.minorUnits(row.amount), 0) / 100;
-    const harareDay = (iso: string) => {
-      try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Harare' }).format(new Date(iso)); }
-      catch { return ''; }
-    };
-    const today = harareDay(new Date().toISOString());
-    const todaySalesCount = settled.filter(row => harareDay(row.timestamp) === today).length;
-    const commissionBps = (productId: number) => {
-      if ([24, 41].includes(productId)) return 150; // 1.5%
-      if ([30, 31, 32, 33, 40].includes(productId)) return 200; // 2.0%
-      if ([15, 42].includes(productId)) return 0;
-      return 250; // 2.5% airtime/bundles/PINs
-    };
-    const commissionTotal = (currency: 'USD' | 'ZiG') => settled.filter(row => row.currency === currency)
-      .reduce((sum, row) => sum + Math.round(Money.minorUnits(row.amount) * commissionBps(row.productId) / 10_000), 0) / 100;
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Harare' }).format(new Date());
+    const fromIso = typeof req.query.from === 'string' && Number.isFinite(Date.parse(req.query.from)) ? new Date(req.query.from).toISOString() : undefined;
+    const toIso = typeof req.query.to === 'string' && Number.isFinite(Date.parse(req.query.to)) ? new Date(req.query.to).toISOString() : undefined;
+    const agg = req.user
+      ? await requestDatabase(req, services).getUserAgentMetrics(req.user.id, today, fromIso, toIso)
+      : {
+          transactionCount: 0,
+          totalSettledCount: 0,
+          todaySalesCount: 0,
+          pendingCount: 0,
+          failedCount: 0,
+          settledUsd: 0,
+          settledZig: 0,
+          commissionsEarnedUsd: 0,
+          commissionsEarnedZig: 0,
+          byCategory: []
+        };
     const metrics = {
-      transactionCount: transactions.length,
-      successCount: settled.length,
-      pendingCount,
-      failedCount: transactions.filter(row => row.status === 'FAILED').length,
-      totalSpentUsd: total('USD'),
-      totalSpentZig: total('ZiG'),
-      todaySalesCount,
-      commissionsEarnedUsd: commissionTotal('USD'),
-      commissionsEarnedZig: commissionTotal('ZiG'),
+      transactionCount: agg.transactionCount,
+      successCount: agg.totalSettledCount,
+      pendingCount: agg.pendingCount,
+      failedCount: agg.failedCount,
+      totalSpentUsd: agg.settledUsd,
+      totalSpentZig: agg.settledZig,
+      todaySalesCount: agg.todaySalesCount,
+      commissionsEarnedUsd: agg.commissionsEarnedUsd,
+      commissionsEarnedZig: agg.commissionsEarnedZig,
+      byCategory: agg.byCategory,
+      dateRange: fromIso || toIso ? { from: fromIso ?? null, to: toIso ?? null } : null,
       tillNumber: req.user ? 'TILL-' + req.user.id.slice(-6).toUpperCase() : null
     };
     res.json(req.path === '/analytics' ? { success: true, analytics: metrics } : { success: true, metrics });
@@ -114,8 +125,4 @@ export function rechargeRoutes(services: AppServices) {
     });
   }));
   return router;
-}
-
-function ownTransactions(services: AppServices, req: Parameters<typeof requestGateway>[0], limit = Infinity) {
-  return requestDatabase(req, services).store.read(state => state.transactions.filter(item => item.userId === req.user?.id).slice(0, limit));
 }
