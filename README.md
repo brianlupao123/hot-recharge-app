@@ -12,8 +12,10 @@
 *An enterprise-grade, MVVM-architected, offline-resilient utility & airtime platform built for the Computer Society of Zimbabwe (CSZ) × HOT Recharge App Hackathon (Round 1: 08 Dec 2026 – 18 Jan 2027).*  
 
 **🌐 Live Public Deployment (Vercel Production):** [https://hot-recharge-zimbabwe.vercel.app](https://hot-recharge-zimbabwe.vercel.app)  
+**⚙️ Live HTTPS HOT V3 Gateway (Render):** [https://hot-recharge-v3-gateway.onrender.com/api/ready](https://hot-recharge-v3-gateway.onrender.com/api/ready) ([Health](https://hot-recharge-v3-gateway.onrender.com/api/health) · [Payment Methods](https://hot-recharge-v3-gateway.onrender.com/api/v3/payments/methods))  
 **📲 Permanent Native Android APK Download Hub:** [https://hot-recharge-zimbabwe.vercel.app/download.html](https://hot-recharge-zimbabwe.vercel.app/download.html)  
-**🧭 Competition & Audit Command Hub (`00`–`12`):** [`Competition-Tracking-Hub/00_MASTER_INDEX_AND_TRACKING_DASHBOARD.md`](./Competition-Tracking-Hub/00_MASTER_INDEX_AND_TRACKING_DASHBOARD.md)  
+**🧭 Competition & Audit Command Hub (`00`–`16`):** [`Competition-Tracking-Hub/00_MASTER_INDEX_AND_TRACKING_DASHBOARD.md`](./Competition-Tracking-Hub/00_MASTER_INDEX_AND_TRACKING_DASHBOARD.md)  
+  - [Production Readiness Ledger (`13`)](./Competition-Tracking-Hub/13_ANTIGRAVITY_PRODUCTION_READINESS_LEDGER.md) · [Round 1 Pilot Pack (`14`)](./Competition-Tracking-Hub/14_ROUND_1_SUBMISSION_AND_PILOT_PACK.md) · [CSZ Submission & Pitch (`15`)](./Competition-Tracking-Hub/15_CSZ_ROUND_1_SUBMISSION_EMAIL_AND_PITCH_PACK.md) · [Env Vars & Cloud Config (`16`)](./Competition-Tracking-Hub/16_ENVIRONMENT_VARIABLES_SECRETS_AND_CLOUD_CONFIG_GUIDE.md)  
 **📋 Round 1 Done vs. Pending Register:** [`docs/ROUND_1_EXECUTION_REGISTER.md`](./docs/ROUND_1_EXECUTION_REGISTER.md)
 
 </div>
@@ -92,11 +94,11 @@ Scan the permanent QR code below with any Android phone camera to install the si
 ```powershell
 cd server
 npm install
-# Optional: copy .env.example to .env and set HOT_RECHARGE_ACCESS_CODE & HOT_RECHARGE_PASSWORD
+# Optional: copy server/.env.example to server/.env and configure HOT V3 / PostgreSQL credentials
 npm run dev
 ```
-* Server runs at `http://localhost:5000` (`GET /api/health`)
-* Run automated unit, integration, and architecture suite (**67/67 passing**, including the original `suite.test.ts` at `17/17`):
+* Server runs at `http://localhost:5000` (`GET /api/health` and `GET /api/ready`)
+* Run automated unit, integration, DR (`pg_dump`/`psql`), rollback, and architecture suite (**76/76 passing**, including the original `suite.test.ts` at `17/17`):
 ```powershell
 npm test
 ```
@@ -107,7 +109,7 @@ cd mobile
 npm install
 npm run web
 ```
-* Run mobile MVVM, WCAG, safe-area, and input/button guard tests (**9/9 passing**):
+* Run mobile behavioral, MVVM, WCAG contrast, safe-area, and input/button guard tests (**26/26 passing**):
 ```powershell
 npm test
 ```
@@ -116,6 +118,7 @@ npm test
 npx tsc --noEmit
 npm run build:web
 ```
+> **Note for Vercel production builds:** `mobile/.env` points to `http://localhost:5000` for local development. Always set `EXPO_PUBLIC_API_URL=https://hot-recharge-v3-gateway.onrender.com`, `EXPO_PUBLIC_WS_URL=wss://hot-recharge-v3-gateway.onrender.com`, and `EXPO_PUBLIC_APP_ENV=production` before exporting a production bundle (or use Vercel project env vars / `mobile/eas.json`).
 * Pre-flight health check (`20/20` checks): `npx expo-doctor`
 * Build installable Android `.apk` (Android 7.0 / API 24+):
 ```powershell
@@ -123,7 +126,7 @@ eas login
 eas build -p android --profile preview
 ```
 
-### Optional: Start the local container stack
+### 3. Optional: Container Stacks (`docker-compose.yml` & `docker-compose.prod.yml`)
 
 From the repository root, start PostgreSQL 16, the API gateway, and the static mobile web client:
 ```powershell
@@ -131,7 +134,22 @@ docker compose up --build
 ```
 * Mobile web: `http://localhost:8080`
 * Gateway health: `http://localhost:5000/api/health`
-* The root Compose file's PostgreSQL defaults are for local development. Production Compose requires `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DATABASE_URL`, and `JWT_SECRET` from the deployment environment.
+* Production Compose (`docker compose --file docker-compose.prod.yml up --build -d`) requires `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DATABASE_URL`, and `JWT_SECRET` in the host environment.
+
+### 4. PostgreSQL 16 National-Scale Benchmark & Disaster Recovery
+* **Isolated PG16 Benchmark (`scaleBenchmark.ts`):** Verified progressively up to **1,000,001 registered accounts** and **10,000,002 transaction records** (`7,925.08 MB`): `2.24 ms` login, `1.83 ms` reference lookup, `14.08 ms` pagination, `410.03 ms` full-history analytics, `52.06 TPS` across 24 workers (`0%` error rate), and exact `$20 = $20` idempotency protection.
+* **Verified Recovery & Rollbacks:** Automated integration suite executes real `pg_dump`/`psql` restoration and forward/rollback (`001`–`004`) migrations.
+
+### 5. Environment Variables, Secrets & Cloud Config Summary
+Full reference, secret rules, and Render / Vercel / EAS checklists live in [`16_ENVIRONMENT_VARIABLES_SECRETS_AND_CLOUD_CONFIG_GUIDE.md`](./Competition-Tracking-Hub/16_ENVIRONMENT_VARIABLES_SECRETS_AND_CLOUD_CONFIG_GUIDE.md):
+
+| Surface | Config File / Platform | Key Variables |
+|---|---|---|
+| **Gateway Runtime (Dev)** | `server/.env` (from `server/.env.example`, **never committed**) | `PORT`, `STORE_DRIVER`, `DATABASE_URL`, `DATABASE_SSL*`, `JWT_SECRET`, `HOT_RECHARGE_BASE_URL`, `HOT_RECHARGE_ACCESS_CODE`, `HOT_RECHARGE_PASSWORD`, `HOT_LIVE_OPERATOR_USER_IDS`, `RECONCILIATION_USER_IDS` |
+| **Render Cloud Gateway** | [`render.yaml`](./render.yaml) + Render Dashboard (`sync: false` secrets) | Pre-wires PostgreSQL + TLS + `JWT_SECRET` + `CORS_ORIGIN`; set `HOT_RECHARGE_*` and operator/reconciler IDs in Render Dashboard *(renew Free DB before `~12 Jan 2027`)* |
+| **Vercel Web PWA (`hot-recharge-zimbabwe`)** | Vercel Project Env (`Production`; `Preview` optional per branch) | `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_WS_URL`, `EXPO_PUBLIC_APP_ENV` (public non-sensitive URLs pointing to Render) |
+| **Mobile / EAS APK** | [`mobile/eas.json`](./mobile/eas.json) (`preview` & `production`) | `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_WS_URL`, `EXPO_PUBLIC_APP_ENV` *(rebuild APK before `30 Dec 2026` expiry)* |
+| **CI Pipelines** | [`.github/workflows/`](./.github/workflows) | `Server CI`: `TEST_POSTGRES_URL` with isolated per-test PG16 DBs + Docker/Compose checks; `Mobile CI`: TypeScript + `26/26` guards + Docker/Compose |
 
 ---
 
@@ -151,7 +169,7 @@ hot-recharge-app/
 │   │   ├── services/               # Backward-compatible api.ts and auth.ts re-export shims
 │   │   ├── theme/                  # Dark and Sunlight palettes and shared tokens
 │   │   └── viewmodels/             # Screen behavior, session, recharge, wallet, and analytics
-│   ├── tests/guards/               # 9 MVVM, contrast, safe-area, and control checks
+│   ├── tests/                      # 26 MVVM, behavioral, contrast, safe-area, and guard checks
 │   ├── Dockerfile                  # Expo web export served by Nginx
 │   ├── nginx.conf
 │   ├── app.json                    # Native configuration (Android API 24+, backups disabled)
@@ -167,15 +185,15 @@ hot-recharge-app/
 │   │   ├── __tests__/suite.test.ts # Original compatibility suite (17/17 passing)
 │   │   ├── app.ts, router.ts       # Express factory and modular route wiring
 │   │   └── server.ts               # HTTP/WebSocket listener and graceful shutdown
-│   ├── migrations/                 # Initial four-StockAccount fintech ledger schema
-│   ├── tests/                      # Unit, integration, architecture, and route guards
+│   ├── migrations/                 # Forward & rollback SQL schemas (001-004)
+│   ├── tests/                      # Unit, integration, DR, PG16 scale, and route guards
 │   ├── Dockerfile                  # Multi-stage Node 20, non-root, health-checked gateway
-│   └── package.json                # Server test suite (67/67 passing)
+│   └── package.json                # Server test suite (76/76 passing)
 │
 ├── .github/workflows/              # Path-filtered server and mobile CI
 ├── docker-compose.yml              # PostgreSQL 16, gateway, and mobile-web services
-├── docker-compose.prod.yml         # Production gateway and PostgreSQL stack
-├── Competition-Tracking-Hub/       # Frozen baseline docs and Codex implementation ledger
+├── docker-compose.prod.yml         # Production PostgreSQL 16 and API gateway stack
+├── Competition-Tracking-Hub/       # Baseline docs (00-12), readiness ledger & guides (13-16)
 └── docs/                           # Canonical specifications, dossier, and execution register
 ```
 

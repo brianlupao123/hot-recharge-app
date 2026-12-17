@@ -5,7 +5,11 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 ARG EXPO_PUBLIC_API_URL=http://localhost:5000
+ARG EXPO_PUBLIC_WS_URL=ws://localhost:5000
+ARG EXPO_PUBLIC_APP_ENV=production
 ENV EXPO_PUBLIC_API_URL=${EXPO_PUBLIC_API_URL}
+ENV EXPO_PUBLIC_WS_URL=${EXPO_PUBLIC_WS_URL}
+ENV EXPO_PUBLIC_APP_ENV=${EXPO_PUBLIC_APP_ENV}
 COPY . .
 RUN npm run build:web
 
