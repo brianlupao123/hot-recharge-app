@@ -3,15 +3,50 @@
 - **Candidate:** Brian Lupao (Africa University — `lupaob@africau.edu` / `lupaobrian98@gmail.com` / `+263 78 452 9134`)
 - **Recipient:** Takudzwa Gatsi, CSZ Secretariat (`takudzwa@csz.org.zw`), Computer Society of Zimbabwe, 6 Baines Avenue, Harare
 - **Competition Window:** `08 December 2026` – `18 January 2027`
-- **Verified Code Baseline on `main`:** `c8de77ac5bd7b358942e9c10b84b97b438157863`
-- **Companion Engineering & Operations Pack:** `Competition-Tracking-Hub/14_ROUND_1_SUBMISSION_AND_PILOT_PACK.md`
+- **Verified Code & Config Baseline on `main`:** `3bb1d15dff9f2f3e76b968b6b5477cfd8e8aded1`
+- **Latest Signed Android APK Build:** `ea4a5180-5560-4723-a642-50dd7d72070a` (`expires 2027-01-01T11:55:45.254Z`; rebuild again in mid-January 2027 before deadline)
+- **Companion Guides:** `14_ROUND_1_SUBMISSION_AND_PILOT_PACK.md` & `16_ENVIRONMENT_VARIABLES_SECRETS_AND_CLOUD_CONFIG_GUIDE.md`
+
+---
+
+## 0. Optional Early Progress Check-In Email (Send Now to Put Your Work on CSZ's Radar)
+
+> Use this shorter email right away (`18 Dec 2026`) if you want CSZ Secretariat to know your HOT V3 integration and live links are active while you complete phone testing and January refreshes.
+
+```text
+To: Takudzwa Gatsi <takudzwa@csz.org.zw>
+Subject: HOT Recharge App Hackathon | Round 1 Progress Update & Submission Inquiry — Brian Lupao
+
+Dear Takudzwa,
+
+Thank you again for the Round 1 registration and HOT Recharge V3 integration brief. I am writing to share a brief progress update and confirm the expected final submission process ahead of the 18 January 2027 deadline.
+
+I have completed my HOT Recharge master API registration and built an initial end-to-end Round 1 version using React Native (Expo 55, Android API 24+) with strict MVVM architecture and a PostgreSQL-backed HOT V3 gateway covering:
+- 30-minute Bearer JWT auto-refresh and dynamic HOT V3 product discovery (including ProductID 100 USD pinless airtime, all Zimbabwean MNOs, TelOne, ZESA/ZETDC, and Nyaradzo)
+- All 4 regulatory StockAccounts (ZiG, ZiG Utility, USD, USD Utility) with IMTT / 0% VAT utility segregation
+- Transaction verification, 20-digit token & PIN Offline Vault, and hot.co.zw/register-aligned onboarding with rate limiting and anti-bot controls
+
+Early preview links (live for initial inspection while I continue physical device testing and refinements through January):
+- Permanent Android APK Download Hub & QR: https://hot-recharge-zimbabwe.vercel.app/download.html
+- Live Web Preview: https://hot-recharge-zimbabwe.vercel.app/
+- Gateway Readiness: https://hot-recharge-v3-gateway.onrender.com/api/ready
+- Repository & CI: https://github.com/brianlupao123/hot-recharge-app
+
+Could you kindly confirm whether final Round 1 submissions (APK, repository, and demo) should be emailed directly to this address or uploaded via a dedicated CSZ portal before 18 January 2027?
+
+Kind regards,
+Brian Lupao
+Africa University
+Tel / WhatsApp: +263 78 452 9134
+Email: lupaob@africau.edu | lupaobrian98@gmail.com
+```
 
 ---
 
 ## 1. Ready-to-Send Official Round 1 Submission Email
 
 > **[PRE-SEND REMINDER — REMOVE THESE TWO LINES BEFORE SENDING]:**
-> Before clicking **Send** in January 2027, complete the **60-Second Pre-Send Checklist (Section 4)** — specifically: (1) refresh the EAS Preview APK before `30 Dec 2026` expiry and update `/download.html`, and (2) renew or upgrade the Render Free PostgreSQL database before `~12 Jan 2027` expiry. Remove every `[PRE-SEND NOTE: ...]` line inside the email body below before emailing.
+> Before clicking **Send** in January 2027, complete the **60-Second Pre-Send Checklist (Section 4)** — specifically: (1) refresh the EAS Preview APK before `01 Jan 2027` expiry (`ea4a5180-5560-4723-a642-50dd7d72070a`) and update `/download.html`, and (2) renew or upgrade the Render Free PostgreSQL database before `~12 Jan 2027` expiry. Remove every `[PRE-SEND NOTE: ...]` line inside the email body below before emailing.
 
 ```text
 To: Takudzwa Gatsi <takudzwa@csz.org.zw>
@@ -28,7 +63,7 @@ Thank you for the opportunity to participate in Round 1 of the HOT Recharge App 
   https://hot-recharge-zimbabwe.vercel.app/download.html
   (QR Image: https://hot-recharge-zimbabwe.vercel.app/apk-qr.png)
 - Signed Android APK (Package: zw.co.hotrecharge.app, Expo SDK 55 / Android API 24+):
-  https://expo.dev/accounts/lupao/projects/hot-recharge-app/builds/a704916b-259e-4a35-8e61-12c691b43e5b
+  https://expo.dev/accounts/lupao/projects/hot-recharge-app/builds/ea4a5180-5560-4723-a642-50dd7d72070a
   [PRE-SEND NOTE: Update build link here after refreshing the Jan 2027 EAS preview APK]
 - Live Cross-Platform Web PWA (Instant Browser Evaluation & Guest Preview):
   https://hot-recharge-zimbabwe.vercel.app/
@@ -37,10 +72,10 @@ Thank you for the opportunity to participate in Round 1 of the HOT Recharge App 
   Readiness (PostgreSQL): https://hot-recharge-v3-gateway.onrender.com/api/ready
   Payment Methods Status: https://hot-recharge-v3-gateway.onrender.com/api/v3/payments/methods
   (Note: The free-tier gateway may take ~30-50 seconds to wake on the first cold request.)
-- Source Code Repository (main branch, verified code baseline c8de77a):
+- Source Code Repository (main branch, verified baseline 3bb1d15+):
   https://github.com/brianlupao123/hot-recharge-app
-  Server CI (PostgreSQL 16 + Docker): https://github.com/brianlupao123/hot-recharge-app/actions/runs/49765056603
-  Mobile CI (MVVM + WCAG + Behavior): https://github.com/brianlupao123/hot-recharge-app/actions/runs/49845462958
+  Server CI (PostgreSQL 16 + Docker): https://github.com/brianlupao123/hot-recharge-app/actions/runs/50038761066
+  Mobile CI (MVVM + WCAG + Behavior): https://github.com/brianlupao123/hot-recharge-app/actions/runs/50038761128
 
 ============================================================
 2. ROUND 1 BASIC CRITERIA COMPLIANCE SUMMARY
@@ -116,7 +151,7 @@ Email: lupaob@africau.edu | lupaobrian98@gmail.com
 ### Minute `4:00 – 5:00` | Production Engineering, Disaster Recovery & National Scale
 1. Show `/api/ready` (`https://hot-recharge-v3-gateway.onrender.com/api/ready`) returning live PostgreSQL readiness (`200 OK`) and `/api/v3/payments/methods` showing honest separation between live `Wallet` and `UNCONFIGURED` external acquiring rails.
 2. Present the verified engineering & scale evidence:
-   - **CI & Automated Gates:** `76/76` server tests + `26/26` mobile tests (`102` total tests, `0` TS errors), green `Server CI` (`#49765056603`) and `Mobile CI` (`#49845462958`).
+   - **CI & Automated Gates:** `76/76` server tests + `26/26` mobile tests (`102` total tests, `0` TS errors), green `Server CI` (`#50038761066`) and `Mobile CI` (`#50038761128`).
    - **Disaster Recovery:** Real `pg_dump` / `psql` restoration rehearsal, `.down.sql` rollbacks for migrations `003` and `004`, and a purchase-pause kill switch allowing reconciliation and refunds to continue safely.
    - **National-Scale PG16 Benchmark:** Tested progressively up to `1,000,001` accounts and `10,000,002` transactions (`7,925.08 MB`) with `2.24 ms` login, `1.83 ms` reference lookup, `14.08 ms` pagination, `410.03 ms` analytics, `52.06 TPS` across `24` concurrent workers (`0%` error rate), and exact `$20 = $20` duplicate-storm preservation.
 
@@ -143,6 +178,26 @@ Email: lupaob@africau.edu | lupaobrian98@gmail.com
 ## 4. 60-Second Pre-Send Verification Checklist (Before `18 January 2027`)
 
 - [ ] **Render PostgreSQL Active:** Confirm `hot-recharge-ledger-db` has been renewed or upgraded prior to `~12 Jan 2027` and `GET https://hot-recharge-v3-gateway.onrender.com/api/ready` returns `200 OK` (`database.ok === true`).
-- [ ] **Fresh Non-Expired EAS APK:** Confirm a fresh `eas build -p android --profile preview` was built before `30 Dec 2026` expiry, updated in `mobile/public/download.html`, rebuilt into `mobile/dist` with Render `EXPO_PUBLIC_*` env vars, deployed to Vercel, and updated inside Section 1's email body above.
+- [ ] **Fresh Non-Expired EAS APK:** Confirm a fresh `eas build -p android --profile preview` was built in January 2027 (replacing the `01 Jan 2027` expiry build `ea4a5180-5560-4723-a642-50dd7d72070a`), updated in `mobile/public/download.html`, rebuilt into `mobile/dist` with Render `EXPO_PUBLIC_*` env vars, deployed to Vercel, and updated inside Section 1's email body above.
 - [ ] **Physical Android API 24 Device Check:** Confirm QR install, cold start, keyboard avoidance, Dark/Sunlight modes, and degraded-network behavior were verified on a real `<2 GB` Android phone (Checklist in Doc `14`, Section 4).
 - [ ] **Zero Secrets & Clean Incognito Link Check:** Open every URL in Section 1 in a fresh incognito tab, confirm zero credentials or `server/.env` values appear in the email, remove the `[PRE-SEND]` bracketed notes, and send to `takudzwa@csz.org.zw`.
+
+---
+
+## 5. Candidate Master Action Checklist (`18 Dec 2026 – 18 Jan 2027`)
+
+### A. Now (`18 – 23 December 2026`)
+- [ ] **1. Send the Early Progress Check-In email to CSZ:** Copy Section 0 above and email `takudzwa@csz.org.zw` so CSZ knows you are actively integrated and confirms whether final Round 1 submission goes via email or a portal.
+- [ ] **2. Verify Render Dashboard secret allowlists:** Open `https://dashboard.render.com` -> `hot-recharge-v3-gateway` -> **Environment**, and confirm `HOT_LIVE_OPERATOR_USER_IDS` and `RECONCILIATION_USER_IDS` include your operator/admin account ID(s).
+- [ ] **3. Verify your HOT Recharge portal account (`https://www.hot.co.zw/users`):** Confirm your master API user (and any team logins if applicable) is active, and fund a small USD float for live ProductID `100` testing.
+- [ ] **4. Test the APK on a real Android phone:** Open `https://hot-recharge-zimbabwe.vercel.app/download.html`, install the APK (`ea4a5180-5560-4723-a642-50dd7d72070a`), and complete the 8-item checklist in Section 4 of `14_ROUND_1_SUBMISSION_AND_PILOT_PACK.md` (ideally on a clean `<2 GB` RAM / Android 7.0+ `API 24` phone).
+- [ ] **5. Run 1 controlled live `ProductID 100` airtime test:** Follow Section 5 of `14_ROUND_1_SUBMISSION_AND_PILOT_PACK.md` for one minimum-value USD pinless airtime recharge (`ProductID 100`) and confirm the transaction shows up in `https://www.hot.co.zw/users` reporting.
+- [ ] **6. Free up disk space on laptop drive `C:`:** Run Windows Disk Cleanup / Storage Sense to clear stale files in `AppData\Local\Temp` before January builds.
+
+### B. Early–Mid January (`05 – 14 January 2027`) — *Critical Expiry Refresh*
+- [ ] **7. `05 – 10 Jan 2027` — Renew or upgrade Render PostgreSQL:** `hot-recharge-ledger-db` (created `13 Dec 2026`) expires around **`12 January 2027`**. Back up if needed, renew/upgrade in `https://dashboard.render.com`, link `DATABASE_URL`, apply migrations if fresh, and verify `https://hot-recharge-v3-gateway.onrender.com/api/ready` returns `200 OK`.
+- [ ] **8. `10 – 14 Jan 2027` — Rebuild fresh signed Android APK & update Vercel:** Rebuild `eas build -p android --profile preview` (replacing `ea4a5180-5560-4723-a642-50dd7d72070a`, which expires `01 Jan 2027`), update `mobile/public/download.html`, copy/export `mobile/dist` with Render production env vars, and redeploy to Vercel.
+
+### C. Final Submission (`14 – 17 January 2027` — Deadline `18 January 2027`)
+- [ ] **9. Complete Pre-Send Check & Submit to CSZ:** Update Section 1's email above with your fresh January 2027 APK build URL, remove `[PRE-SEND]` bracketed notes, verify every link in an Incognito browser (warming up Render `/api/health`), and send to `takudzwa@csz.org.zw` (or the confirmed portal).
+- [ ] **10. Rehearse your 5-minute live judge demo & Q&A:** Walk through Sections 2 and 3 above once on your phone and laptop before judging.
