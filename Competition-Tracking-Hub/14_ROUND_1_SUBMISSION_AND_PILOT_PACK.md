@@ -2,7 +2,7 @@
 
 - **Workspace:** `C:\Users\BRIAN LUPAO\Desktop\hot-recharge-app`
 - **Repository:** `https://github.com/brianlupao123/hot-recharge-app`
-- **Verified Code Baseline on `main`:** `056f41eef11b0ebd4a2ff4653758d6da68eb2736` (Checkpoint 4 merged cleanly + CI per-test PostgreSQL isolation fix + Checkpoint-4 Judge Download Hub link)
+- **Release reviewed on 19 December 2026** — `main` at `f66e29e56652e4122ce48ee0f6670b0d052836c7`. The APK was built from `3bb1d15dff9f2f3e76b968b6b5477cfd8e8aded1`. Earlier CI and benchmark evidence retains its own revision below.
 - **Round 1 Deadline:** `18 January 2027`
 
 ---
@@ -18,9 +18,9 @@
 | **Vercel Web PWA** | `https://hot-recharge-zimbabwe.vercel.app/` | `200 OK` (`dpl_CRbZArK2LATrKYKZcLxCRrKU5krm`, bundle `index-9959ee4101d0dc8d55720e31792fe20b.js` baked with Render `HTTPS`/`WSS` endpoints, zero `localhost:5000`) |
 | **Permanent Judge APK Hub** | `https://hot-recharge-zimbabwe.vercel.app/download.html` | `200 OK` (links directly to Checkpoint-4 EAS build below) |
 | **Judge QR Image** | `https://hot-recharge-zimbabwe.vercel.app/apk-qr.png` | `200 OK` (`image/png`, `3,810` bytes) |
-| **Signed Android Preview APK (EAS)** | Build ID `a704916b-259e-4a35-8e61-12c691b43e5b` | `FINISHED` (`sdkVersion: 55.0.0`, `appVersion: 1.0.0`, `appBuildVersion: 4`, package `zw.co.hotrecharge.app`, built from `270c81694af60e3042892ca59b550e8838f69120`) |
-| EAS Build Status Page | `https://expo.dev/accounts/lupao/projects/hot-recharge-app/builds/a704916b-259e-4a35-8e61-12c691b43e5b` | Accessible (`expires 2026-12-30T08:56:54.318Z` — see critical warning below) |
-| Direct APK Download | `https://expo.dev/artifacts/eas/AFElUpvca1LJhSL5Df3KiWKGM7uZXgjUGdLsByFA17I.apk` | Signed Android APK artifact |
+| **Signed Android Preview APK (EAS)** | Build ID `ea4a5180-5560-4723-a642-50dd7d72070a` | `FINISHED` · app `1.0.0` · remote Android build `4` · package `zw.co.hotrecharge.app` |
+| EAS Build Status Page | [Open the 18 December build](https://expo.dev/accounts/lupao/projects/hot-recharge-app/builds/ea4a5180-5560-4723-a642-50dd7d72070a) | Artifact expires `2027-01-01T11:55:45.254Z` (13:55 Harare) |
+| Judge installation link | [Open the permanent download hub](https://hot-recharge-zimbabwe.vercel.app/download.html) | Share the hub. Confirm the linked artifact still downloads and installs before judging. |
 
 ### Commit Lineage (Post-Checkpoint 3 through Release)
 - **Pre-Checkpoint-4 `main` baseline:** `a645cd9f4f92801a2154da66533e0f769a1568d7`
@@ -63,7 +63,7 @@
     - Single reference lookup: `1.83 ms`
     - Indexed pagination: `14.08 ms`
     - Full-history analytics aggregation: `410.03 ms`
-    - 24-worker concurrent throughput: `52.06 TPS` (`0%` error rate)
+    - The 24 workers completed 52.06 mixed HTTP operations per second across 120 simulated recharge requests and 120 history reads. The reported 0% error rate counts non-200 HTTP responses. See `server/tests/perf/scaleBenchmark.ts` lines 545–588 and 656–668.
     - Idempotency duplicate storm integrity: `$20 = $20` exact balance preservation
 
 ---
@@ -72,21 +72,21 @@
 
 > [!WARNING]
 > **Warning 1 — Render Free PostgreSQL 30-Day Expiration (`~12 Jan 2027`):**
-> `hot-recharge-ledger-db` was provisioned on **13 December 2026**. Render Free PostgreSQL databases automatically expire and are permanently deleted 30 days after creation (**~12 January 2027**), which is **6 days before the 18 January 2027 Round 1 closing date**. Render Free web services also sleep after inactivity and incur a ~30–50s cold-start on the first request.
+> Based on the reported 13 December 2026 creation date, the database would become inaccessible around **12 January 2027** if it stays on Free. [Render documents](https://render.com/docs/free) a 14-day upgrade window after expiry before deletion. Free PostgreSQL has no managed backups. Free web services can sleep after 15 minutes, interrupting the in-process recovery worker.
 >
 > **Action Required Between `05 Jan 2027` and `10 Jan 2027`:**
-> 1. Take a `pg_dump` backup of any pilot records before expiration.
-> 2. Either upgrade to a paid persistent Render PostgreSQL plan or provision a fresh Render PostgreSQL database, bind `DATABASE_URL`, and apply migrations `001` through `004`.
+> 1. Protect existing records now. Verify an isolated restore and reconcile balances and pending orders before any cutover.
+> 2. Confirm the actual expiry in Render. Upgrade before expiry or migrate a verified backup to a persistent database. Validate migrations `001` through `004`, certificate verification and recovery before switching traffic.
 > 3. Re-verify `https://hot-recharge-v3-gateway.onrender.com/api/ready` returns `200 OK` (`database.ok === true`).
 > 4. Warm up `/api/health` immediately before any live judge walkthrough.
 
 > [!WARNING]
-> **Warning 2 — EAS Preview APK 14-Day Expiration (`30 Dec 2026`) & Remote `versionCode`:**
-> Signed EAS Preview APK `a704916b-259e-4a35-8e61-12c691b43e5b` expires at **`2026-12-30T08:56:54.318Z`**, **19 days before `18 Jan 2027`**. Additionally, `mobile/eas.json` sets `cli.appVersionSource: "remote"`, so EAS stamped `appBuildVersion: "4"` even though `mobile/app.json` holds `versionCode: 5`.
+> **Warning 2 — Preview APK expires 1 January 2027**
+> The EAS artifact for `ea4a5180-5560-4723-a642-50dd7d72070a` expires at `2027-01-01T11:55:45.254Z`, ahead of the 18 January deadline. The download hub remains online when its target expires.
 >
-> **Action Required Between `10 Jan 2027` and `15 Jan 2027` (or before `30 Dec 2026`):**
-> 1. Run `cd mobile; eas build -p android --profile preview` to generate a fresh APK valid through judging.
-> 2. Update `mobile/public/download.html` with the new EAS build URL (and download/store a backup copy of the signed `.apk` off-Expo if needed).
+> **Maintain continuous access through judging**
+> 1. By 31 December, publish and test a replacement or an approved durable copy of the signed APK. If using expiring EAS artifacts, repeat on 10–14 January before the replacement expires. Confirm coverage through judging. Keep [EAS remote versioning](https://docs.expo.dev/build-reference/app-versions/). Verify the remote counter and increment it for each release. Local `versionCode: 5` did not advance the remote build beyond `4`.
+> 2. For a new build, run `eas build -p android --profile preview` from `mobile`. Verify the resulting build number and expiry. Update `mobile/public/download.html`, the submission links and the configuration guide together.
 > 3. Rebuild `mobile/dist` **explicitly passing Render production environment variables** (`EXPO_PUBLIC_API_URL=https://hot-recharge-v3-gateway.onrender.com`, `EXPO_PUBLIC_WS_URL=wss://hot-recharge-v3-gateway.onrender.com`, `EXPO_PUBLIC_APP_ENV=production`) — never pass `-WithWebBuild` to `verify-codex-gate.ps1` blindly, because `mobile/.env` contains `http://localhost:5000/api/v3`.
 > 4. Deploy `mobile/dist` cleanly to Vercel project `hot-recharge-zimbabwe` and verify `https://hot-recharge-zimbabwe.vercel.app/download.html` returns `200 OK`.
 
@@ -109,13 +109,17 @@ Complete these checks on a physical clean Android phone (`Android 7.0 / API 24` 
 
 ## 5. Controlled Live ProductID `100` Pilot SOP (Smallest USD Pinless Airtime)
 
-Run **only with explicit authorization** from an allowlisted operator account (`HOT_LIVE_OPERATOR_USER_IDS`):
+**Hold the live proof.** On 19 December, isolated JSON and PostgreSQL tests at `f66e29e` reproduced a wallet debit without an order after a simulated order-write failure. Recovery found no work. Both that retry and a separate retry after a purchase pause returned HTTP 409. Require atomic debit and order creation, tested recovery, safe same-reference retries, a verified restore and verified database TLS before proceeding. Use synthetic tests in the meantime.
+
+The same review simulated a deposit callback interrupted after receipt but before credit. The retry returned HTTP 200 as a duplicate while the balance stayed unchanged. Keep external collections disabled until replay completes the missing credit exactly once.
+
+After the Wallet checks pass, obtain explicit authorization for one allowlisted operator and one owned recipient. The live-proof checklist in Document 15 remains on hold until then.
 
 1. **Pre-Flight Check:**
    - Query `GET https://hot-recharge-v3-gateway.onrender.com/api/ready` -> confirm `200 OK` and `database.ok === true`.
-   - Query `GET https://hot-recharge-v3-gateway.onrender.com/api/v3/payments/methods` -> confirm `mode: "LIVE_HOT_V3"` and `Wallet` is available (`EcoCash`/`OneMoney`/`InnBucks`/`Card` remain `available: false` until live credentials are provisioned).
+   - Check `GET /api/v3/payments/methods`. A listed Wallet does not establish funding or live carrier connectivity. Keep external methods unavailable until their collection and settlement paths pass provider integration tests.
 2. **Minimum Float & Recipient:**
-   - Verify non-zero USD StockAccount balance via `https://www.hot.co.zw` or authenticated operator balance view.
+   - Verify the local USD wallet and upstream HOT USD float separately. The operator balance view shows upstream stock. Checkout also checks the local wallet. Confirm the funding policy and record both opening balances.
    - Select **ProductID `100` (`USD Pinless Airtime`)** for an owned test MSISDN at the minimum allowed denomination (e.g., `$0.50` / minimum catalog bound).
 3. **Execution & Settlement Verification:**
    - Capture the client `agentReference` before tapping Pay.
@@ -129,10 +133,10 @@ Run **only with explicit authorization** from an allowlisted operator account (`
 
 | Stage | Status | Notes & Dependencies |
 |---|---|---|
-| **Round 1 Competition Demo** | **Ready** (refresh DB & APK in Jan 2027) | Android APK built, Vercel PWA + QR Hub live, Render HTTPS + PostgreSQL 16 live, CI green, full MVVM/accessibility/financial-integrity suite verified. |
-| **Controlled Sandbox Testing** | **Ready** | Offline/simulated providers, idempotent Wallet ledger, crash recovery, rate limiting, and audit logs verified (`76/76` + `26/26`). |
-| **Limited Real-Money Pilot (Wallet / Operator Float)** | **Ready (gated by allowlist)** | Live HOT V3 integration enabled strictly via `HOT_LIVE_OPERATOR_USER_IDS` and `Wallet` rail with independent USD/ZiG accounting. |
-| **Public Production Launch (External Payment Rails)** | **Blocked on External Dependencies** | `EcoCash`, `OneMoney`, `InnBucks`, and `Card` rails remain intentionally `UNCONFIGURED` pending approved merchant specifications, API credentials, and webhook signing secrets; live fiscal/tax device accreditation and persistent managed hosting (upgraded off Render Free) are required prior to public launch. |
+| **Round 1 Competition Demo** | **Use preview only** | Verify the APK on a physical device and check link availability through judging. |
+| **Controlled Sandbox Testing** | **Ready for further tests** | Use isolated data and simulated providers. Add the failure cases in Section 5 to the regression suite. |
+| **Limited Real-Money Pilot (Wallet / Operator Float)** | **On hold** | Resolve the debit, recovery and retry failures in Section 5 before any live purchase. |
+| **Public Production Launch (External Payment Rails)** | **Blocked** | Implement actual collection requests, durable callback processing and reconciliation. Verify provider agreements, fiscal requirements, device behavior and persistent hosting. |
 | **National-Scale Deployment (`1M+` Accounts)** | **Architecture & DB Benchmarked; Infra Pending** | Scoped PostgreSQL 16 queries benchmarked up to `1,000,001` accounts / `10,000,002` rows (`0%` concurrent error rate); production deployment still requires managed HA PostgreSQL, horizontal stateless compute behind TLS load balancing, external payment-rail contracts, and monitoring/alerting. |
 
 ---
@@ -156,5 +160,5 @@ Tasks:
    - `GET https://hot-recharge-v3-gateway.onrender.com/api/health`
    - `GET https://hot-recharge-v3-gateway.onrender.com/api/ready`
    - `GET https://hot-recharge-zimbabwe.vercel.app/download.html`
-6. Confirm remaining pre-`18 Jan 2027` operational actions (Render Free PostgreSQL renewal before ~12 Jan 2027, EAS APK refresh before 30 Dec 2026, physical Android API 24 phone test, and optional controlled ProductID 100 check) and report readiness concisely.
+6. Confirm continuous APK access before 1 Jan 2027 and through judging, PostgreSQL continuity before approximately 12 Jan, physical Android API 24 results and closure of the Section 5 hold. Do not initiate a live recharge during the review.
 ```
