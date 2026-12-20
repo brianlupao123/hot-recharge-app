@@ -101,7 +101,7 @@ export class RechargeRecoveryWorker {
         const completion = await this.database.hasIdempotencyKey('complete:' + tx.agentReference);
         const recovered = await this.gateway.checkTransaction(completion ? completionReference(tx.agentReference) : tx.agentReference).catch(() => undefined);
 
-        if (!recovered || recovered.status === 'PENDING') {
+        if (!recovered || (recovered.status !== 'SUCCESS' && recovered.status !== 'FAILED')) {
           stillPending++;
           if (nowMs - Date.parse(tx.timestamp) >= staleThresholdMs) {
             await this.database.recordRecoveryException({

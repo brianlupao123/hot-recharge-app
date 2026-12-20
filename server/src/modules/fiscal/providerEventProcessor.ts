@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Config } from '../../config';
 import type { DbProviderEvent } from '../../domain/entities/ledger';
 import type { IHotV3Gateway } from '../../domain/repositories/IHotV3Gateway';
+import { OrderSettlementConflict } from '../../domain/services/providerEventGuard';
 import { Money } from '../../domain/value-objects/Money';
 import { HttpError } from '../../middleware/errorHandler';
 import type { DatabaseService } from '../../services/database';
@@ -538,6 +539,17 @@ export class ProviderEventProcessor {
           : 'OneMoney webhook acknowledged'
       };
     } catch (error) {
+      if (error instanceof OrderSettlementConflict) {
+        await this.database.recordRecoveryException({
+          id: 'EXC-ORDER-' + eventKey, orderId: error.orderId, userId: eventRecord.userId,
+          amount: amount ?? 0, currency: currency ?? 'USD', createdAt: nowIso, resolved: false,
+          category: 'CONFLICTING_PROVIDER_CALLBACK', detail: error.message
+        });
+        await this.database.markProviderEventStatus(eventKey, 'MANUAL_REVIEW', {
+          claimId, nowIso, lastError: error.message, orderId: error.orderId
+        });
+        return { httpStatus: 200, duplicate: false, settled: false, responseCode: '01', message: error.message };
+      }
       if (error instanceof HttpError && error.status < 500 && error.status !== 409) {
         throw error;
       }

@@ -37,3 +37,17 @@ BATCH-19 commit `8ecacd540c28a4984de287ddc0802d1fbc4df4ee`.
 Unresolved intents now retain per-account references across unrelated purchases. A status lookup precedes retries after uncertainty. The queue saves the server retry deadline, keeps other eligible work moving and tracks backoff. Vault and payment messages direct customers to check the original reference when the outcome is unknown.
 
 Gate passed with 105/105 server tests and 32/32 mobile tests. Both TypeScript checks passed. Zero skipped.
+
+BATCH-20 commit `98aad0743e57b2f1a7698d10f07abbe572f34a27`.
+
+## BATCH-21 · Cross-store verification
+
+Both stores recheck a linked order under the same lock as the wallet adjustment. Competing provider references for one deposit produced exactly one credit and one review. A success reported against an already refunded order left the order intact and opened one reconciliation case across repeated attempts. Recovery waits for a definitive carrier response.
+
+Run `node scripts/verify-payment-roundtrip.cjs` from the project root. This supplemental test uses the mobile repository, recharge service, disposable JSON and PostgreSQL stores, simulated device storage and a mock carrier. The five scenarios cover pause and retry, an eligible queue item passing a paused one, a 120-second retry deadline, a lost response followed by another purchase, and disconnect after commit. Each store passed 5/5 with six distinct carrier calls, two status lookups and USD 4 left from USD 10 after six USD 1 purchases.
+
+The focused settlement suite passed 16/16. Two consecutive full gates passed on the same source, first with `-WithWebBuild` and then with the default switches. Each passed 109/109 server tests, 32/32 mobile tests, both TypeScript checks and both QR assets. Zero skips. The web entry bundle contained the configured HTTPS gateway and no loopback URL. No deployment was performed.
+
+On the initial repeat, BATCH-13 timed out while opening its first PostgreSQL connection, before creating the user or starting the rollback scenario (108/109 server). Only the locally spawned suite cluster now defaults to a 30-second connection timeout. Explicit overrides, application defaults, assertions and CI service settings are unchanged. The consecutive passes above are the clean reruns.
+
+The local PostgreSQL benchmark used 24 workers across 12 accounts and 264 operations. Of 120 submissions, 108 orders were delivered, four were declined and four timed out before recovery. The run included duplicate requests. The first recovery pass refunded the four pending timeouts. The second made no further change. All 24 deposit callbacks passed. No duplicate debits, missing credits, balance violations, deadlocks or outstanding work were reported. Confirmed settlement throughput was 30.52 per second on this machine. This short mocked run cannot establish production capacity.

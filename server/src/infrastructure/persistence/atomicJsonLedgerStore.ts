@@ -1,4 +1,4 @@
-import { collectionReview, identityConflict, requireActiveClaim } from '../../domain/services/providerEventGuard';
+import { checkSettlementOrder, collectionReview, conflictingOutcome, identityConflict, requireActiveClaim } from '../../domain/services/providerEventGuard';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -878,6 +878,8 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       const order = state.paymentOrders[params.orderId];
       if (!order) return { settled: false, refunded: false, alreadyFinalized: false };
       if (order.status === 'DELIVERED' || order.status === 'REFUNDED') {
+        const review = conflictingOutcome(order, params.outcome, params.nowIso);
+        if (review) this.insertRecoveryException(state, review);
         return { settled: false, refunded: false, alreadyFinalized: true };
       }
 
@@ -1099,6 +1101,10 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       const existing = state.providerEvents[params.eventKey];
       if (!existing) throw new Error(`Provider event ${params.eventKey} not found.`);
       requireActiveClaim(existing, params.claimId, params.nowIso);
+      if (params.orderStatusUpdate) {
+        const id = params.orderStatusUpdate.orderId;
+        checkSettlementOrder(state.paymentOrders?.[id], id, existing, params.userId);
+      }
 
       if (params.balanceAdjustment) {
         const { userId, currency, delta, accountTypeId } = params.balanceAdjustment;

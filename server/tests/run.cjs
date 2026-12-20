@@ -21,6 +21,9 @@ async function main() {
     if (cluster) {
       env.TEST_POSTGRES_URL = cluster.url;
       env.HOT_LOCAL_TEST_CLUSTER_PORT = String(cluster.port);
+      // Local init and concurrent CREATE DATABASE / backup jobs can exceed the
+      // normal connection deadline on slower disks. Keep explicit overrides.
+      env.PG_CONNECT_TIMEOUT_MS ??= '30000';
     }
     const result = spawnSync(process.execPath,
       ['--require', './tests/setup.cjs', '--require', 'ts-node/register/transpile-only', '--test', '--test-concurrency=3', ...names],

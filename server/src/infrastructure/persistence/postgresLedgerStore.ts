@@ -1,4 +1,4 @@
-import { collectionReview, identityConflict, requireActiveClaim } from '../../domain/services/providerEventGuard';
+import { checkSettlementOrder, collectionReview, conflictingOutcome, identityConflict, requireActiveClaim } from '../../domain/services/providerEventGuard';
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -1700,30 +1700,28 @@ export class PostgresLedgerStore implements LedgerStore {
       }
       const existing = this.hydrateProviderEventRow(existingRes.rows[0]);
       requireActiveClaim(existing, params.claimId, params.nowIso);
-
+      const update = params.orderStatusUpdate;
+      if (update) {
+        const locked = await client.query(
+          'SELECT data FROM hot_ledger.payment_orders WHERE order_id = $1 FOR UPDATE', [update.orderId]
+        );
+        const order = locked.rows[0]?.data as DbPaymentOrder | undefined;
+        checkSettlementOrder(order, update.orderId, existing, params.userId);
+        requireActiveClaim(existing, params.claimId, params.nowIso);
+        await this.upsertPaymentOrderSql(client, {
+          ...order,
+          status: update.status,
+          updatedAt: params.nowIso,
+          ...(update.statusReason !== undefined ? { statusReason: update.statusReason } : {}),
+          ...(update.walletDebited !== undefined ? { walletDebited: update.walletDebited } : {}),
+          ...(update.walletRefunded !== undefined ? { walletRefunded: update.walletRefunded } : {})
+        });
+      }
       if (params.balanceAdjustment) {
         const { userId, currency, delta, accountTypeId } = params.balanceAdjustment;
         const adjusted = await this.adjustStockAccountSql(client, userId, currency, delta, accountTypeId);
         if (!adjusted.ok) {
           throw new Error(adjusted.reason === 'not_found' ? 'Account not found for provider event balance credit.' : 'Insufficient account balance.');
-        }
-      }
-      if (params.orderStatusUpdate) {
-        const update = params.orderStatusUpdate;
-        const rowRes = await client.query(
-          'SELECT data FROM hot_ledger.payment_orders WHERE order_id = $1 FOR UPDATE',
-          [update.orderId]
-        );
-        if (rowRes.rows.length > 0) {
-          const order = {
-            ...(rowRes.rows[0].data as DbPaymentOrder),
-            status: update.status,
-            updatedAt: params.nowIso,
-            ...(update.statusReason !== undefined ? { statusReason: update.statusReason } : {}),
-            ...(update.walletDebited !== undefined ? { walletDebited: update.walletDebited } : {}),
-            ...(update.walletRefunded !== undefined ? { walletRefunded: update.walletRefunded } : {})
-          };
-          await this.upsertPaymentOrderSql(client, order);
         }
       }
       if (params.recoveryException) {
@@ -1975,6 +1973,8 @@ export class PostgresLedgerStore implements LedgerStore {
       if (orderRes.rows.length === 0) return { settled: false, refunded: false, alreadyFinalized: false };
       const order = orderRes.rows[0].data as DbPaymentOrder;
       if (order.status === 'DELIVERED' || order.status === 'REFUNDED') {
+        const review = conflictingOutcome(order, params.outcome, params.nowIso);
+        if (review) await this.insertRecoveryException(client, review);
         return { settled: false, refunded: false, alreadyFinalized: true };
       }
 

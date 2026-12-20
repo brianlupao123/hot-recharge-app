@@ -328,7 +328,7 @@ export class RechargeService {
     const key = transaction.agentReference;
     const completion = await this.database.hasIdempotencyKey('complete:' + key);
     const recovered = await this.gateway.checkTransaction(completion ? completionReference(key) : key);
-    if (!recovered || recovered.status === 'PENDING') return transaction;
+    if (!recovered || (recovered.status !== 'SUCCESS' && recovered.status !== 'FAILED')) return transaction;
 
     const order = await this.database.getPaymentOrder(key);
     if (order) {

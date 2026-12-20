@@ -141,6 +141,44 @@ for (const driver of ['json', 'postgres'] as const) {
       }
     });
 
+    await t.test('Two PAID references for one deposit can credit only once', async () => {
+      const orderId = 'C6-DEPOSIT';
+      await db.upsertPaymentOrder({
+        orderId, agentReference: orderId, userId: user.id, purpose: 'deposit',
+        paymentMethod: 'EcoCash', amount: 2, currency: 'USD', accountTypeId: 3,
+        status: 'COLLECTION_PENDING', walletDebited: false, walletRefunded: false,
+        createdAt: at(), updatedAt: at()
+      });
+      const before = await wallet();
+      const refs = ['PAY-A', 'PAY-B'];
+      const results = await Promise.all(refs.map(ref => notify(ref, { clientCorrelator: orderId })));
+      assert.equal(results.filter(r => r.settled).length, 1);
+      assert.deepEqual((await Promise.all(refs.map(event))).map(e => e.status).sort(), ['MANUAL_REVIEW', 'PROCESSED']);
+      assert.equal((await db.getPaymentOrder(orderId))?.status, 'DELIVERED');
+      assert.equal(await wallet(), before + 2);
+      assert.equal((await db.listRecoveryExceptions()).filter(r => r.orderId === orderId && !r.resolved).length, 1);
+    });
+
+    await t.test('Carrier success after a recorded refund creates a single durable reconciliation case', async () => {
+      const orderId = 'C6-REFUNDED';
+      await db.upsertPaymentOrder({
+        orderId, agentReference: orderId, userId: user.id, purpose: 'recharge',
+        paymentMethod: 'Wallet', amount: 2, currency: 'USD', accountTypeId: 3,
+        status: 'REFUNDED', walletDebited: true, walletRefunded: true, createdAt: at(), updatedAt: at()
+      });
+      const before = await wallet();
+      for (const handle of [db, other]) {
+        const result = await handle.finalizeOrderRecovery({
+          orderId, agentReference: orderId, outcome: 'SUCCESS', nowIso: at()
+        });
+        assert.equal(result.alreadyFinalized, true);
+        assert.equal(result.settled, false);
+      }
+      assert.equal((await db.getPaymentOrder(orderId))?.status, 'REFUNDED');
+      assert.equal(await wallet(), before);
+      assert.equal((await other.listRecoveryExceptions()).filter(r => r.orderId === orderId && !r.resolved).length, 1);
+    });
+
     await t.test('FIN-008 a fixed cap advances across restart with unresolved earlier items', async () => {
       for (let i = 1; i <= 3; i++) {
         const ref = 'FAIR-' + i;

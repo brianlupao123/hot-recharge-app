@@ -1,5 +1,36 @@
-import type { DbProviderEvent, DbRecoveryException, DbTransaction } from '../entities/ledger';
+import type { DbPaymentOrder, DbProviderEvent, DbRecoveryException, DbTransaction } from '../entities/ledger';
 import { Money } from '../value-objects/Money';
+
+// Recheck the order under the write lock. Two different provider references
+// have distinct event leases and may both have read the same pending order.
+export class OrderSettlementConflict extends Error {
+  constructor(readonly orderId: string) {
+    super('Order changed or was already settled. Reconcile the competing provider receipt.');
+  }
+}
+
+export function checkSettlementOrder(order: DbPaymentOrder | undefined, orderId: string,
+  receipt: DbProviderEvent, userId?: string): asserts order is DbPaymentOrder {
+  if (!order || order.status === 'REFUNDED' || order.status === 'DELIVERED' ||
+      (order.userId && order.userId !== userId) || order.paymentMethod.toLowerCase() !== receipt.provider ||
+      (receipt.outcome === 'PAID' && (receipt.currency !== order.currency || receipt.amount === undefined ||
+        Money.minorUnits(order.amount) !== Money.minorUnits(receipt.amount)))) {
+    throw new OrderSettlementConflict(orderId);
+  }
+}
+
+export function conflictingOutcome(order: DbPaymentOrder, outcome: string, nowIso: string): DbRecoveryException | undefined {
+  if (!((order.status === 'REFUNDED' && outcome === 'SUCCESS') ||
+        (order.status === 'DELIVERED' && outcome === 'FAILED'))) return;
+  return {
+    id: 'EXC-OUTCOME-' + order.orderId, orderId: order.orderId,
+    userId: order.userId, agentReference: order.agentReference,
+    amount: order.amount, currency: order.currency, createdAt: nowIso,
+    category: 'PROVIDER_EVENT_MANUAL_REVIEW', resolved: false,
+    detail: 'Carrier reported ' + outcome + ' after ' + order.status +
+      '. Reconciliation team must verify delivery and refund evidence.'
+  };
+}
 
 // Financial identity comes from the first receipt. Settlement can subsequently
 // resolve an order alias or infer an owner, without changing the original input.
