@@ -37,6 +37,7 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
       success: false,
       error: error.message,
       ...(error.code ? { code: error.code } : {}),
+      ...(error.phase ? { phase: error.phase } : {}),
       ...(error.retryable !== undefined ? { retryable: error.retryable } : {})
     });
   } else if (bodyError) {

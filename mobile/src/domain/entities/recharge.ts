@@ -1,6 +1,7 @@
 export type VerificationSource = 'SERVER_VERIFIED' | 'LOCAL_CACHE' | 'NOT_FOUND_ON_SERVER';
 
 export interface StoredToken {
+  collection?: { eventKey: string; orderId?: string };
   id: string;
   agentReference?: string;
   type: 'ZESA' | 'AIRTIME' | 'BUNDLE' | 'PIN' | 'TELONE' | 'NYARADZO';
@@ -51,6 +52,9 @@ export interface QueuedTransaction {
   retryCount: number;
   paused?: boolean;
   lastError?: string;
+  lastAttemptAt?: number;
+  nextAttemptAt?: number;
+  uncertain?: boolean;
 }
 
 export interface SavedMeter {
@@ -108,6 +112,7 @@ export interface CarrierInfo {
 }
 
 export interface RechargeInput {
+  paymentMethod?: PaymentMethod;
   productId: number;
   target: string;
   amount: number;

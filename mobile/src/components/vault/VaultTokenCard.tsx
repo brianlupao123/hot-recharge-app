@@ -41,20 +41,18 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatu
       ? 'error'
       : 'warning';
 
-  const statusBadgeText =
-    outcome.kind === 'DELIVERED'
-      ? 'DELIVERED'
-      : outcome.kind === 'FULFILLMENT_PENDING'
-      ? 'FULFILLMENT PENDING'
-      : outcome.kind === 'RESERVED'
-      ? 'RESERVED'
-      : outcome.kind === 'QUEUED_OR_UNCERTAIN'
-      ? item.syncStatus === 'QUEUED_OFFLINE'
-        ? 'QUEUED OFFLINE'
-        : 'PENDING'
-      : outcome.kind === 'DECLINED'
-      ? 'FAILED'
-      : 'DRAFT';
+  const statusBadgeText = {
+    DELIVERED: 'DELIVERED',
+    FULFILLMENT_PENDING: 'FULFILLMENT PENDING',
+    RESERVED: 'RESERVED',
+    PAUSED: 'PAUSED',
+    QUEUED_OR_UNCERTAIN: item.status === 'FAILED' ? 'UNDER REVIEW' : 'CHECK STATUS',
+    AWAITING_PROVIDER: 'AWAITING PROVIDER',
+    REFUND_PENDING: 'REFUND PENDING',
+    REFUNDED: 'REFUNDED',
+    DECLINED: 'FAILED',
+    DRAFT: 'DRAFT'
+  }[outcome.kind];
 
   const provenanceLabel =
     item.verificationSource === 'SERVER_VERIFIED'
@@ -62,7 +60,7 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatu
       : item.verificationSource === 'NOT_FOUND_ON_SERVER'
       ? 'Not found on server — recovery needed'
       : item.syncStatus === 'QUEUED_OFFLINE'
-      ? 'Queued locally (not yet sent)'
+      ? 'Saved locally. Check status before paying again.'
       : 'Cached copy (tap Check Status to verify)';
 
   const secretCode = item.token || item.pin;

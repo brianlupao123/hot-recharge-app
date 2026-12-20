@@ -31,6 +31,7 @@ export function usePaymentFlow(onSuccess: (result: RechargeResult) => void) {
       notifyNumber: order.phone
     };
     const show = (message: string, running = false) => setState({ visible: true, running, message });
+    let pendingReference: string | undefined;
     try {
       let result: RechargeResult;
       if (order.paymentMethod === 'Wallet') {
@@ -38,6 +39,7 @@ export function usePaymentFlow(onSuccess: (result: RechargeResult) => void) {
       } else {
         if (!order.phone) throw new Error('A mobile number is required for mobile money collection.');
         const reservation = await rechargeRepository.reserveRecharge(input);
+        pendingReference = reservation.agentReference;
         if (reservation.status !== 'RESERVED') {
           show('Reservation pending confirmation. Check Vault with Reference ' + reservation.agentReference);
           return;
@@ -69,7 +71,7 @@ export function usePaymentFlow(onSuccess: (result: RechargeResult) => void) {
       const warnSuffix = outcome.storageWarning ? ' ' + outcome.storageWarning : '';
       show(`${outcome.headline}: ${outcome.detail}${warnSuffix}`);
     } catch (error) {
-      const outcome = classifyPurchaseError(error as { status?: number; code?: string; message?: string });
+      const outcome = classifyPurchaseError(error as { status?: number; code?: string; message?: string }, pendingReference);
       show(`${outcome.headline}: ${outcome.detail}`);
     } finally {
       busy.current = false;

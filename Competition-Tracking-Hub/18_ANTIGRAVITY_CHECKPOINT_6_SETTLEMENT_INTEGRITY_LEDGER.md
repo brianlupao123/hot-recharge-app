@@ -29,3 +29,11 @@ BATCH-18 commit `16cfffa4f098249a539c138bd210b449d71e8c3a`.
 Recovery keeps independent timestamp and ID positions for transactions, orders and callbacks in existing ledger metadata. Each scan uses a fixed upper time bound and wraps after the last record. PostgreSQL holds a short selection lock, released before carrier calls. The JSON store persists positions under its file queue. A failed record gets its own exception. Repeated callback failures back off and escalate to review. Tests use three records with a cap of two and a restart, then 501 records in each queue with the default cap of 500. No schema migration required.
 
 Gate passed with 105/105 server tests and 28/28 mobile tests. Both TypeScript checks passed. Zero skipped.
+
+BATCH-19 commit `8ecacd540c28a4984de287ddc0802d1fbc4df4ee`.
+
+## BATCH-20 · MOB-001 through MOB-003
+
+Unresolved intents now retain per-account references across unrelated purchases. A status lookup precedes retries after uncertainty. The queue saves the server retry deadline, keeps other eligible work moving and tracks backoff. Vault and payment messages direct customers to check the original reference when the outcome is unknown.
+
+Gate passed with 105/105 server tests and 32/32 mobile tests. Both TypeScript checks passed. Zero skipped.

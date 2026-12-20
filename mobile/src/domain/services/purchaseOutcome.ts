@@ -135,6 +135,16 @@ export function classifyPurchaseOutcome(
     };
   }
 
+  if (result.status === 'FAILED' && result.collection) {
+    return {
+      kind: 'QUEUED_OR_UNCERTAIN', isDelivered: false, requiresFulfillmentRecovery: true,
+      doNotPayAgain: true, safeToRetrySameReference: false, receiptStorageFailed,
+      earnedCommissionUsd: 0, reference, headline: 'Payment received, delivery under review',
+      detail: `Do not pay again. Contact support with Reference ${reference} to confirm the resolution.`,
+      storageWarning: result.storageWarning
+    };
+  }
+
   if (result.status === 'FAILED') {
     return {
       kind: 'DECLINED',
@@ -177,7 +187,7 @@ export function classifyPurchaseOutcome(
       receiptStorageFailed,
       earnedCommissionUsd: 0,
       reference,
-      headline: result.syncStatus === 'QUEUED_OFFLINE' ? 'Queued offline for submission' : 'Submission pending confirmation',
+      headline: result.syncStatus === 'QUEUED_OFFLINE' ? 'Payment awaiting verification' : 'Submission pending confirmation',
       detail:
         (result.message || 'Outcome not yet confirmed by server.') +
         ` Do not pay again. Track or recover with Reference ${reference}. Commission remains $0.00 until settled.`,
@@ -226,9 +236,10 @@ export function classifyPurchaseOutcome(
 }
 
 export function classifyPurchaseError(
-  error: { status?: number; code?: string; message?: string } | null | undefined,
+  error: { status?: number; code?: string; message?: string; agentReference?: string } | null | undefined,
   reference = '—'
 ): ClassifiedPurchaseOutcome {
+  reference = error?.agentReference ?? reference;
   const message = error?.message || 'The order could not be confirmed.';
   if (error?.code === 'PURCHASES_PAUSED' || (error?.status === 503 && /paused/i.test(message))) {
     return {
@@ -241,10 +252,10 @@ export function classifyPurchaseError(
       earnedCommissionUsd: 0,
       reference,
       headline: 'Purchases temporarily paused',
-      detail: `${message} No wallet debit or recharge occurred. Retry with the same reference once service resumes.`
+      detail: `${message} Check Reference ${reference} before retrying when service resumes.`
     };
   }
-  if (error?.status === 409 || error?.code === 'UPSTREAM_UNCERTAIN' || (typeof error?.status === 'number' && error.status >= 500)) {
+  if (error?.status === 429 || error?.status === 409 || error?.code === 'UPSTREAM_UNCERTAIN' || (typeof error?.status === 'number' && error.status >= 500)) {
     return {
       kind: 'QUEUED_OR_UNCERTAIN',
       isDelivered: false,
