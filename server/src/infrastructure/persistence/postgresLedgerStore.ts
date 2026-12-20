@@ -26,6 +26,8 @@ import {
   IdempotentSideEffects,
   IssueFiscalResult,
   LedgerState,
+  RecoveryBatch,
+  RecoveryPositions,
   LedgerStore,
   LoginAttempt,
   normalizeLedgerTransaction,
@@ -543,6 +545,60 @@ export class PostgresLedgerStore implements LedgerStore {
   async upsertTransaction(tx: DbTransaction): Promise<DbTransaction> {
     await this.ensureReady();
     return this.transaction('BEGIN', client => this.upsertTxSql(client, tx));
+  }
+
+  async takeRecoveryBatch(nowIso: string, limit: number): Promise<RecoveryBatch> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', async client => {
+      // The lock only covers picking work. No gateway request is made in this transaction.
+      const { rows } = await client.query('SELECT meta FROM hot_ledger.ledger_control WHERE singleton FOR UPDATE');
+      const saved = rows[0]?.meta?.recoveryPositions;
+      const positions: RecoveryPositions = { ...saved };
+      const select = async (queue: keyof RecoveryBatch) => {
+        // Identifiers and predicates are closed over these constants, never supplied by a caller.
+        const [table, stamp, id, predicate] = {
+          transactions: ['transactions', 'timestamp', 'id', "status = 'PENDING'"],
+          orders: ['payment_orders', 'created_at', 'order_id', "status IN ('WALLET_DEBITED','FULFILLMENT_PENDING')"],
+          events: ['provider_events', 'updated_at', 'event_key',
+            `(status = 'RECEIVED'
+              OR (status = 'RETRY_PENDING' AND (attempt_count <= 1 OR
+                updated_at + LEAST(300, power(2, LEAST(attempt_count, 9))) * interval '1 second' <= $1::timestamptz))
+              OR (status = 'PROCESSING' AND (lease_expires_at IS NULL OR lease_expires_at <= $1::timestamptz)))`]
+        }[queue];
+        const fetchPage = async (cursor?: RecoveryPositions[keyof RecoveryBatch]) => {
+          const columns = queue === 'events' ? '*' : 'data';
+          const end = cursor ? ' AND (' + stamp + ', ' + id + ') > ($3::timestamptz, $4) AND ' + stamp + ' <= $5::timestamptz' : '';
+          const args = cursor ? [nowIso, limit + 1, cursor.at, cursor.id, cursor.horizon] : [nowIso, limit + 1];
+          return (await client.query(
+            `SELECT ${columns}, ${stamp}::text AS cursor_at, ${id} AS cursor_id FROM hot_ledger.${table}
+             WHERE ${predicate} AND $1::timestamptz IS NOT NULL${end}
+             ORDER BY ${stamp}, ${id} LIMIT $2`, args)).rows;
+        };
+        let cursor = positions[queue];
+        let page = await fetchPage(cursor);
+        if (!page.length && cursor) {
+          cursor = undefined;
+          page = await fetchPage();
+        }
+        if (page.length > limit) {
+          page.pop();
+          positions[queue] = {
+            at: page[limit - 1].cursor_at, id: page[limit - 1].cursor_id, horizon: cursor?.horizon ?? nowIso
+          };
+        } else delete positions[queue];
+        return page.map(row => queue === 'events' ? this.hydrateProviderEventRow(row) : row.data);
+      };
+      const transactions = await select('transactions');
+      const orders = await select('orders');
+      const events = await select('events');
+      if (Object.keys(positions).length || (saved && Object.keys(saved).length)) {
+        await client.query(
+          "UPDATE hot_ledger.ledger_control SET meta = jsonb_set(meta, '{recoveryPositions}', $1::jsonb) WHERE singleton",
+          [JSON.stringify(positions)]
+        );
+      }
+      return { transactions, orders, events };
+    });
   }
 
   async getTransactions(options: Parameters<LedgerStore['getTransactions']>[0]): Promise<DbTransaction[]> {

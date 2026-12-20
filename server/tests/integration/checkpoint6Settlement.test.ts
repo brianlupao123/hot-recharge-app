@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { readConfig } from '../../src/config';
 import { RechargeRecoveryWorker } from '../../src/modules/recharges/recoveryWorker';
+import { AtomicJsonLedgerStore } from '../../src/infrastructure/persistence/atomicJsonLedgerStore';
+import { ledgerSeed } from '../../src/infrastructure/persistence/ledgerSeed';
 import { ProviderEventProcessor } from '../../src/modules/fiscal/providerEventProcessor';
 import type { IHotV3Gateway } from '../../src/domain/repositories/IHotV3Gateway';
 import type { DbProviderEvent } from '../../src/domain/entities/ledger';
@@ -137,6 +139,103 @@ for (const driver of ['json', 'postgres'] as const) {
         assert.equal((await db.getPaymentOrder(orderId))?.status, failed ? 'FAILED' : 'DELIVERED');
         assert.equal(await wallet(), 9);
       }
+    });
+
+    await t.test('FIN-008 a fixed cap advances across restart with unresolved earlier items', async () => {
+      for (let i = 1; i <= 3; i++) {
+        const ref = 'FAIR-' + i;
+        const stamp = at(-50 + i);
+        await db.saveTransaction({
+          id: 'TX-' + ref, userId: user.id, reference: ref, agentReference: ref, productId: 100,
+          productName: 'Test', target: '0770006001', amount: 1, currency: 'USD', accountTypeId: 3,
+          receiptNumber: 'R-' + ref, status: 'PENDING', vatRate: 0, vatAmount: 0, timestamp: stamp
+        });
+        await db.upsertPaymentOrder({
+          orderId: 'ORDER-' + i, agentReference: 'ONLY-' + i, userId: user.id, purpose: 'recharge',
+          paymentMethod: 'Wallet', amount: 1, currency: 'USD', accountTypeId: 3,
+          status: 'FULFILLMENT_PENDING', walletDebited: true, walletRefunded: false,
+          createdAt: stamp, updatedAt: stamp
+        });
+        await db.recordProviderEvent({
+          eventKey: 'ecocash:' + ref + ':PAID', providerReference: ref, provider: 'ecocash',
+          status: 'RECEIVED', userId: second.id, amount: 1, currency: 'USD',
+          receivedAt: stamp, updatedAt: stamp, outcome: 'PAID'
+        });
+      }
+      const calls: string[] = [];
+      gateway.checkTransaction = async ref => {
+        calls.push(ref);
+        if (!ref.endsWith('-3')) return undefined;
+        return { reference: ref, agentReference: ref, currency: 'USD', amount: 1, target: '0770006001',
+          status: 'SUCCESS', timestamp: at(), message: 'delivered' };
+      };
+      const opts = { maxItemsPerCycle: 2, pageSize: 2, requiredWebhookSignature: true };
+      await new RechargeRecoveryWorker(db, gateway, opts).runCycle();
+      assert.equal(calls.includes('FAIR-3'), false);
+      assert.equal(calls.includes('ONLY-3'), false);
+      assert.equal((await event('FAIR-3')).status, 'RECEIVED');
+      const restarted = createDatabaseService(cfg);
+      try {
+        await new RechargeRecoveryWorker(restarted, gateway, opts).runCycle();
+      } finally { await restarted.store.close(); }
+      assert.equal((await db.getTransactionByReference('FAIR-3'))?.status, 'SUCCESS');
+      assert.equal((await db.getPaymentOrder('ONLY-3'))?.status, 'DELIVERED');
+      assert.equal((await event('FAIR-3')).status, 'PROCESSED');
+      assert.equal(await wallet(second.id), 7);
+    });
+
+    await t.test('FIN-008 all three queues advance beyond 500 equally dated items without increasing the cap', async () => {
+      const stamp = at(-5000);
+      const ref = (i: number) => 'BULK-' + String(i).padStart(3, '0');
+      let store = db.store;
+      if (pg) {
+        const { Client } = require('pg');
+        const sql = new Client({ connectionString: pg.url });
+        await sql.connect();
+        try {
+          await sql.query(`CREATE TEMP TABLE fixture AS
+            SELECT 'BULK-' || lpad(i::text, 3, '0') AS ref, $1::timestamptz AS stamp FROM generate_series(1, 501) i`, [stamp]);
+          await sql.query(`
+            INSERT INTO hot_ledger.transactions
+              (id, reference, agent_reference, product_id, timestamp, amount_cents, currency, account_type_id, status, vat_rate, vat_cents, data)
+            SELECT ref,ref,ref,100,stamp,100,'USD',3,'PENDING',0.15,13,
+              jsonb_build_object('id',ref,'agentReference',ref,'timestamp',stamp,'status','PENDING') FROM fixture;
+            INSERT INTO hot_ledger.payment_orders
+              (order_id, agent_reference, purpose, payment_method, amount_cents, currency, account_type_id, status, created_at, data)
+            SELECT ref,ref,'recharge','Wallet',100,'USD',3,'FULFILLMENT_PENDING',stamp,
+              jsonb_build_object('orderId',ref,'createdAt',stamp,'status','FULFILLMENT_PENDING') FROM fixture;
+            INSERT INTO hot_ledger.provider_events
+              (event_key, provider, provider_reference, received_at, updated_at, outcome, status, data)
+            SELECT ref,'ecocash',ref,stamp,stamp,'PAID','RECEIVED',
+              jsonb_build_object('eventKey',ref,'providerReference',ref,'receivedAt',stamp) FROM fixture;
+          `);
+        } finally { await sql.end(); }
+      } else {
+        const seed = ledgerSeed(false);
+        seed.transactions = [];
+        seed.paymentOrders = {};
+        seed.providerEvents = {};
+        for (let i = 1; i <= 501; i++) {
+          const key = ref(i);
+          seed.transactions.push({
+            id: key, reference: key, agentReference: key, productId: 100, productName: 'Bulk', target: '0770006010',
+            currency: 'USD', amount: 1, receiptNumber: key, vatRate: 0.15, vatAmount: 0.13, timestamp: stamp, status: 'PENDING'
+          });
+          seed.paymentOrders[key] = { orderId: key, agentReference: key, purpose: 'recharge', paymentMethod: 'Wallet',
+            amount: 1, currency: 'USD', accountTypeId: 3, status: 'FULFILLMENT_PENDING',
+            walletDebited: true, walletRefunded: false, createdAt: stamp, updatedAt: stamp };
+          seed.providerEvents[key] = { eventKey: key, provider: 'ecocash', providerReference: key,
+            receivedAt: stamp, updatedAt: stamp, outcome: 'PAID', status: 'RECEIVED' };
+        }
+        store = new AtomicJsonLedgerStore(join(dir, 'bulk.json'), () => seed);
+      }
+      const head = await store.takeRecoveryBatch(at(), 500);
+      const tail = await store.takeRecoveryBatch(at(), 500);
+      assert.deepEqual([head.transactions.length, head.orders.length, head.events.length], [500, 500, 500]);
+      assert.equal(tail.transactions[0].id, ref(501));
+      assert.equal(tail.orders[0].orderId, ref(501));
+      assert.equal(tail.events[0].eventKey, ref(501));
+      if (!pg) await store.close();
     });
   });
 }

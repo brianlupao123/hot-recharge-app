@@ -541,6 +541,16 @@ export class ProviderEventProcessor {
       if (error instanceof HttpError && error.status < 500 && error.status !== 409) {
         throw error;
       }
+      if (options.fromRecovery && (claim.event.attemptCount ?? 0) >= 8) {
+        const detail = 'Repeated callback recovery failures require operator review for ' + eventKey;
+        await this.database.recordRecoveryException({
+          id: 'EXC-RETRY-' + eventKey, category: 'PROVIDER_EVENT_RECOVERY_FAILED',
+          orderId: claim.event.orderId, userId: claim.event.userId, amount: amount ?? 0,
+          currency: currency ?? 'USD', resolved: false, createdAt: nowIso, detail
+        });
+        await this.database.markProviderEventStatus(eventKey, 'MANUAL_REVIEW', { claimId, nowIso, lastError: detail });
+        throw error;
+      }
       await this.database.markProviderEventStatus(eventKey, 'RETRY_PENDING', {
         claimId, nowIso,
         lastError: error instanceof Error ? error.message : 'Transient provider event failure.'

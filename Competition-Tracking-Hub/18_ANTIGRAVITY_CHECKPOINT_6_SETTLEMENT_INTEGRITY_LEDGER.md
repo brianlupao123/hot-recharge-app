@@ -21,3 +21,11 @@ BATCH-17 commit `7ef16b75beafd69dc02bd37e6d46929926c9f67c`.
 Carrier PENDING remains recoverable under the original completion reference. A paid failure creates one unresolved reconciliation case in the same write as the transaction, including delayed failures. External refunds require verification by the reconciliation team. No automatic wallet conversion is assumed. Late credit requires verified pre-dispatch expiry.
 
 Gate passed with 101/101 server tests and 28/28 mobile tests. Both TypeScript checks passed. Zero skipped.
+
+BATCH-18 commit `16cfffa4f098249a539c138bd210b449d71e8c3a`.
+
+## BATCH-19 · FIN-008
+
+Recovery keeps independent timestamp and ID positions for transactions, orders and callbacks in existing ledger metadata. Each scan uses a fixed upper time bound and wraps after the last record. PostgreSQL holds a short selection lock, released before carrier calls. The JSON store persists positions under its file queue. A failed record gets its own exception. Repeated callback failures back off and escalate to review. Tests use three records with a cap of two and a restart, then 501 records in each queue with the default cap of 500. No schema migration required.
+
+Gate passed with 105/105 server tests and 28/28 mobile tests. Both TypeScript checks passed. Zero skipped.

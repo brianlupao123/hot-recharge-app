@@ -26,6 +26,8 @@ import {
   IdempotentSideEffects,
   IssueFiscalResult,
   LedgerState,
+  RecoveryBatch,
+  RecoveryPositions,
   LedgerStore,
   LoginAttempt,
   normalizeLedgerTransaction,
@@ -264,6 +266,51 @@ export class AtomicJsonLedgerStore implements LedgerStore {
 
   upsertTransaction(tx: DbTransaction): Promise<DbTransaction> {
     return this.mutate(state => this.saveTxInState(state, tx));
+  }
+
+  async takeRecoveryBatch(nowIso: string, limit: number): Promise<RecoveryBatch> {
+    return this.enqueue(async () => {
+      const state = await this.load();
+      const positions: RecoveryPositions = { ...state.meta.recoveryPositions };
+      const select = <T>(queue: keyof RecoveryBatch, rows: T[], stamp: (row: T) => string, id: (row: T) => string) => {
+        const cursor = positions[queue];
+        const ordered = rows.sort((a, b) => Date.parse(stamp(a)) - Date.parse(stamp(b)) || id(a).localeCompare(id(b)));
+        const remaining = cursor ? ordered.filter(row => {
+          const delta = Date.parse(stamp(row)) - Date.parse(cursor.at);
+          return Date.parse(stamp(row)) <= Date.parse(cursor.horizon) &&
+            (delta > 0 || (delta === 0 && id(row).localeCompare(cursor.id) > 0));
+        }) : ordered;
+        const source = remaining.length ? remaining : ordered;
+        const batch = source.slice(0, limit);
+        const last = batch[batch.length - 1];
+        if (source.length > limit) {
+          positions[queue] = {
+            at: stamp(last), id: id(last), horizon: (remaining.length && cursor?.horizon) || nowIso
+          };
+        } else delete positions[queue];
+        return batch;
+      };
+      const transactions = select('transactions', state.transactions.filter(tx => tx.status === 'PENDING'),
+        tx => tx.timestamp, tx => tx.id);
+      const orders = select('orders', Object.values(state.paymentOrders ?? {}).filter(order =>
+        order.status === 'WALLET_DEBITED' || order.status === 'FULFILLMENT_PENDING'),
+        order => order.createdAt, order => order.orderId);
+      const events = select('events', Object.values(state.providerEvents ?? {}).filter(event => {
+        if (event.status === 'PROCESSING') return !event.leaseExpiresAt || Date.parse(event.leaseExpiresAt) <= Date.parse(nowIso);
+        if (event.status === 'RECEIVED') return true;
+        if (event.status !== 'RETRY_PENDING') return false;
+        const delay = (event.attemptCount ?? 1) <= 1 ? 0 : Math.min(300, 2 ** (event.attemptCount ?? 1));
+        return Date.parse(event.updatedAt ?? event.receivedAt) + delay * 1000 <= Date.parse(nowIso);
+      }), event => event.updatedAt ?? event.receivedAt, event => event.eventKey);
+
+      if (Object.keys(positions).length || state.meta.recoveryPositions) {
+        const next: LedgerState = { ...state, meta: { ...state.meta, recoveryPositions: positions } };
+        if (!Object.keys(positions).length) delete next.meta.recoveryPositions;
+        await this.persist(next);
+        this.state = next;
+      }
+      return structuredClone({ transactions, orders, events });
+    });
   }
 
   getTransactions({ userId, nullUserOnly, limit = 50, offset = 0, fromIso, toIso, status, sortOrder = 'desc' }: Parameters<LedgerStore['getTransactions']>[0]): Promise<DbTransaction[]> {

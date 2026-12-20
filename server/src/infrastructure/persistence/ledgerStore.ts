@@ -19,7 +19,22 @@ export interface LoginAttempt {
   expiresAt: number;
 }
 
+export interface RecoveryCursor {
+  at: string;
+  id: string;
+  horizon: string;
+}
+
+export interface RecoveryBatch {
+  transactions: DbTransaction[];
+  orders: DbPaymentOrder[];
+  events: DbProviderEvent[];
+}
+
+export type RecoveryPositions = Partial<Record<keyof RecoveryBatch, RecoveryCursor>>;
+
 export interface LedgerMeta {
+  recoveryPositions?: RecoveryPositions;
   initializedAt: string;
   lastUpdated: string;
   version: string;
@@ -241,6 +256,7 @@ export interface LedgerStore {
     accountTypeId?: 1 | 2 | 3 | 4
   ): Promise<{ ok: true; balance: number } | { ok: false; reason: 'not_found' | 'insufficient_funds' }>;
   upsertTransaction(tx: DbTransaction): Promise<DbTransaction>;
+  takeRecoveryBatch(nowIso: string, limit: number): Promise<RecoveryBatch>;
   getTransactions(options: TransactionQueryOptions): Promise<DbTransaction[]>;
   getTransactionByReference(reference: string): Promise<DbTransaction | undefined>;
   getLatestUserTransaction(userId: string): Promise<DbTransaction | undefined>;
