@@ -28,9 +28,9 @@ Executed `node "...\Checkpoint-4-wallet-audit.cjs"` from `server/` against isola
 
 | Batch | Defect | Summary | Status | Commit SHA |
 | :--- | :--- | :--- | :--- | :--- |
-| `BATCH-13` | `FIN-001` | Atomic wallet debit, durable order creation, execution phases & crash recovery | `VERIFIED` | `feat(batch-13): enforce atomic wallet debit, durable orders, and crash recovery` |
-| `BATCH-14` | `FIN-002` | Durable provider-event lifecycle, leasing, atomic completion & callback recovery | `IN PROGRESS` | pending |
-| `BATCH-15` | `FIN-003` | Pre-dispatch pause refusal vs post-dispatch idempotency & mobile recovery UX | `PENDING` | pending |
+| `BATCH-13` | `FIN-001` | Atomic wallet debit, durable order creation, execution phases & crash recovery | `VERIFIED` | `08fab9fa3cb777972bf0fd3a98f9ac0e9ff23647` |
+| `BATCH-14` | `FIN-002` | Durable provider-event lifecycle, leasing, atomic completion & callback recovery | `VERIFIED` | `feat(batch-14): implement durable provider-event lifecycle and atomic callback recovery` |
+| `BATCH-15` | `FIN-003` | Pre-dispatch pause refusal vs post-dispatch idempotency & mobile recovery UX | `IN PROGRESS` | pending |
 | `BATCH-16` | All | Comprehensive financial integrity suite, >100-item FIFO fairness, mobile tests & PG16 concurrency benchmark | `PENDING` | pending |
 
 ---
@@ -50,12 +50,16 @@ Executed `node "...\Checkpoint-4-wallet-audit.cjs"` from `server/` against isola
   - `BATCH-13 [postgres]` (`3/3` passed on real isolated PG16): injected `INSERT INTO hot_ledger.payment_orders` SQL failure rolls back balance debit (`$5.00 -> $5.00`, `orderFound: false`, `txFound: false`, `0` carrier calls); same-reference retry succeeds once (`$4.00`, `DELIVERED`); same lost-response, restart, refund idempotency, and concurrent overspend invariants verified.
 
 ### `FIN-002` — Provider Event Recorded Before Settlement Treated as Duplicate (`CRITICAL`)
-- **Status:** `PENDING`
+- **Status:** `VERIFIED`
 - **Original Codex Reproduction:** Opening USD `4.00`; deliver signed USD `2.00` EcoCash deposit callback; fail `getUserById` transiently after event receipt; replay identical callback; run recovery worker.
 - **Independently Reproduced Baseline:** Identical on `temp-json` and `local-pg`: `first: 500`, `replay: 200`, `duplicate: true`, `initial: 4`, `expected: 6`, `actual: 4`, `control: 200`, `controlDelta: 2`.
 - **Confirmed Root Cause:** `webhooks.ts` called `recordProviderEvent` unconditionally before lookup/credit, and subsequent replay treated mere event receipt as completed duplicate without verifying financial settlement.
-- **Affected Files:** pending `BATCH-14`.
-- **Verification Evidence:** pending `BATCH-14`.
+- **Affected Files:** `server/migrations/005_provider_event_lifecycle_and_recovery.{sql,down.sql}`, `server/src/domain/entities/ledger.ts`, `server/src/infrastructure/persistence/{ledgerStore,postgresLedgerStore,atomicJsonLedgerStore}.ts`, `server/src/services/database.ts`, `server/src/modules/fiscal/{providerEventProcessor,webhooks}.ts`, `server/src/modules/recharges/recoveryWorker.ts`, `server/tests/integration/batch14ProviderEventRecovery.test.ts`.
+- **Implementation Approach:** Added explicit provider-event lifecycle (`RECEIVED`, `PROCESSING`, `PROCESSED`, `RETRY_PENDING`, `FAILED`, `MANUAL_REVIEW`), multi-instance lease ownership/expiry, atomic `completeProviderEventWithEffects` committing balance credit + order status + recovery exception + `PROCESSED` together, conflict/amount/currency/recipient binding checks, `ProviderEventProcessor` shared between webhooks and `RechargeRecoveryWorker`, version-synced multi-handle `AtomicJsonLedgerStore`, and operational metric alerts (`UNRESOLVED_PROVIDER_EVENTS`, `MANUAL_REVIEW_PROVIDER_EVENTS`).
+- **Schema Changes:** `server/migrations/005_provider_event_lifecycle_and_recovery.sql` & `.down.sql` (reversible rollback & re-apply verified on PG16).
+- **Verification Evidence (`verify-codex-gate.ps1`):** `PASS` — Server `87/87` (`0` failed, `0` skipped), Mobile `26/26` (`0` failed, `0` skipped), `0` TS errors.
+  - `BATCH-14 [json]` & `BATCH-14 [postgres]` (`4/4` passed): transient lookup failure returns `500` (`$4.00`), replay credits USD `2.00` (`$6.00`, `duplicate: false`), true duplicate returns `200` (`duplicate: true`, `$6.00`); credit failure recovered by worker after restart (`$8.00`); expired `PROCESSING` lease recovered (`$9.00`); `RECEIVED`-only recovered (`$10.00`); live reservation settlement avoids double-crediting wallet (`$10.00`); bad signature rejected `401`; concurrent callbacks across 2 instances credit once (`$13.00`); out-of-order `PENDING -> PAID -> FAILED` leaves `$16.00` with `MANUAL_REVIEW` alert; conflicting amount & unknown user return `400` + `MANUAL_REVIEW`; duplicate `PAID` after `REFUNDED` audited cleanly; late callback after reservation expiry credits wallet (`$18.00`) without fulfilling expired order.
+  - `BATCH-14 migration 005` rollback & re-apply passed on PG16.
 
 ### `FIN-003` — Purchase-Pause Pre-Dispatch HTTP 503 Leaves Idempotency Claim Stranded (`HIGH`)
 - **Status:** `PENDING`

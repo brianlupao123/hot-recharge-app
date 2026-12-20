@@ -10,6 +10,7 @@ import type {
   DbReservation,
   DbTransaction,
   DbUser,
+  ProviderEventStatus,
   RecoveryCategory
 } from '../../domain/entities/ledger';
 import { Money } from '../../domain/value-objects/Money';
@@ -17,6 +18,7 @@ import {
   AtomicWalletOrderResult,
   CANDIDATE_IDENTIFIERS,
   ClaimIdempotencyResult,
+  ClaimProviderEventResult,
   computeCommissionAmount,
   DatabaseReadiness,
   FleetMeterSummary,
@@ -45,10 +47,12 @@ function harareDayOf(iso: string): string {
 }
 
 const pathQueues = new Map<string, Promise<unknown>>();
+const pathVersions = new Map<string, number>();
 
 export class AtomicJsonLedgerStore implements LedgerStore {
   public readonly driver = 'json' as const;
   private state: LedgerState | null = null;
+  private loadedVersion = -1;
   private readonly rateBuckets = new Map<string, { count: number; windowEnd: number }>();
   private readonly maxRateBuckets = 50_000;
   private readonly resolvedLocation: string;
@@ -69,7 +73,8 @@ export class AtomicJsonLedgerStore implements LedgerStore {
   }
 
   private async load(): Promise<LedgerState> {
-    if (this.state) return this.state;
+    const currentVersion = pathVersions.get(this.resolvedLocation) ?? 0;
+    if (this.state && this.loadedVersion === currentVersion) return this.state;
     try {
       const parsed = JSON.parse(await readFile(this.location, 'utf8')) as Partial<LedgerState>;
       const fallback = this.seed();
@@ -91,6 +96,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       this.state = this.seed();
       await this.persist(this.state);
     }
+    this.loadedVersion = pathVersions.get(this.resolvedLocation) ?? 0;
     return this.state;
   }
 
@@ -103,6 +109,9 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       for (let attempt = 0; attempt < 5; attempt++) {
         try {
           await rename(temp, this.location);
+          const nextVer = (pathVersions.get(this.resolvedLocation) ?? 0) + 1;
+          pathVersions.set(this.resolvedLocation, nextVer);
+          this.loadedVersion = nextVer;
           return;
         } catch (err: any) {
           if (attempt < 4 && (err?.code === 'EPERM' || err?.code === 'EBUSY' || err?.code === 'EACCES')) {
@@ -891,9 +900,246 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     return this.mutate(state => {
       state.providerEvents ??= {};
       if (state.providerEvents[event.eventKey]) return { duplicate: true };
-      state.providerEvents[event.eventKey] = event;
+      state.providerEvents[event.eventKey] = {
+        ...event,
+        status: event.status ?? 'RECEIVED',
+        attemptCount: event.attemptCount ?? 1,
+        updatedAt: event.updatedAt ?? event.receivedAt
+      };
       return { duplicate: false };
     });
+  }
+
+  claimProviderEvent(
+    event: DbProviderEvent,
+    leaseOwner: string,
+    leaseMs: number,
+    nowIso: string
+  ): Promise<ClaimProviderEventResult> {
+    const nowMs = Date.parse(nowIso);
+    const leaseExpiresAt = new Date(nowMs + leaseMs).toISOString();
+    return this.enqueue(async () => {
+      const state = await this.load();
+      state.providerEvents ??= {};
+      const existing = state.providerEvents[event.eventKey];
+      if (existing) {
+        const status = existing.status ?? 'PROCESSED';
+        if (status === 'PROCESSED') {
+          return { kind: 'already_processed' as const, event: structuredClone(existing) };
+        }
+        if (status === 'MANUAL_REVIEW' || status === 'FAILED') {
+          return { kind: 'terminal_rejected' as const, event: structuredClone(existing) };
+        }
+        const amountConflict =
+          existing.amount !== undefined &&
+          event.amount !== undefined &&
+          Money.minorUnits(existing.amount) !== Money.minorUnits(event.amount);
+        const currencyConflict = Boolean(existing.currency && event.currency && existing.currency !== event.currency);
+        if (amountConflict || currencyConflict) {
+          const reason = amountConflict
+            ? `Conflicting callback amount for ${event.eventKey}: expected ${existing.amount}, received ${event.amount}.`
+            : `Conflicting callback currency for ${event.eventKey}: expected ${existing.currency}, received ${event.currency}.`;
+          const working = structuredClone(state);
+          const nextEvent: DbProviderEvent = {
+            ...working.providerEvents![event.eventKey],
+            status: 'MANUAL_REVIEW',
+            leaseOwner: undefined,
+            leaseExpiresAt: undefined,
+            updatedAt: nowIso,
+            lastError: reason
+          };
+          working.providerEvents![event.eventKey] = nextEvent;
+          await this.persist(working);
+          this.state = working;
+          return { kind: 'conflict' as const, event: structuredClone(nextEvent), reason };
+        }
+        if (status === 'PROCESSING' && existing.leaseExpiresAt && Date.parse(existing.leaseExpiresAt) > nowMs) {
+          return { kind: 'in_progress' as const, event: structuredClone(existing) };
+        }
+        const working = structuredClone(state);
+        const claimed: DbProviderEvent = {
+          ...working.providerEvents![event.eventKey],
+          orderId: event.orderId ?? existing.orderId,
+          reservationReference: event.reservationReference ?? existing.reservationReference,
+          userId: event.userId ?? existing.userId,
+          amount: event.amount ?? existing.amount,
+          currency: event.currency ?? existing.currency,
+          purpose: event.purpose ?? existing.purpose,
+          payloadSummary: existing.payloadSummary ?? event.payloadSummary,
+          status: 'PROCESSING',
+          attemptCount: (existing.attemptCount ?? 0) + 1,
+          leaseOwner,
+          leaseExpiresAt,
+          updatedAt: nowIso
+        };
+        working.providerEvents![event.eventKey] = claimed;
+        await this.persist(working);
+        this.state = working;
+        return { kind: 'claimed' as const, event: structuredClone(claimed) };
+      }
+
+      const working = structuredClone(state);
+      working.providerEvents ??= {};
+      const created: DbProviderEvent = {
+        ...event,
+        status: 'PROCESSING',
+        attemptCount: 1,
+        leaseOwner,
+        leaseExpiresAt,
+        updatedAt: nowIso
+      };
+      working.providerEvents[event.eventKey] = created;
+      await this.persist(working);
+      this.state = working;
+      return { kind: 'claimed' as const, event: structuredClone(created) };
+    });
+  }
+
+  markProviderEventStatus(
+    eventKey: string,
+    status: ProviderEventStatus,
+    options?: {
+      nowIso?: string;
+      lastError?: string | null;
+      userId?: string;
+      orderId?: string;
+      reservationReference?: string;
+      purpose?: DbProviderEvent['purpose'];
+      amount?: number;
+      currency?: 'USD' | 'ZiG';
+    }
+  ): Promise<DbProviderEvent | undefined> {
+    const nowIso = options?.nowIso ?? new Date().toISOString();
+    return this.mutate(state => {
+      state.providerEvents ??= {};
+      const existing = state.providerEvents[eventKey];
+      if (!existing) return undefined;
+      if (existing.status === 'PROCESSED' && status !== 'PROCESSED') return structuredClone(existing);
+      const next: DbProviderEvent = {
+        ...existing,
+        status,
+        updatedAt: nowIso,
+        processedAt: status === 'PROCESSED' ? nowIso : existing.processedAt,
+        leaseOwner: status === 'PROCESSING' ? existing.leaseOwner : undefined,
+        leaseExpiresAt: status === 'PROCESSING' ? existing.leaseExpiresAt : undefined,
+        lastError: options?.lastError === null ? undefined : (options?.lastError ?? existing.lastError),
+        userId: options?.userId ?? existing.userId,
+        orderId: options?.orderId ?? existing.orderId,
+        reservationReference: options?.reservationReference ?? existing.reservationReference,
+        purpose: options?.purpose ?? existing.purpose,
+        amount: options?.amount ?? existing.amount,
+        currency: options?.currency ?? existing.currency
+      };
+      state.providerEvents[eventKey] = next;
+      return structuredClone(next);
+    });
+  }
+
+  completeProviderEventWithEffects(params: {
+    eventKey: string;
+    nowIso: string;
+    userId?: string;
+    orderId?: string;
+    reservationReference?: string;
+    purpose?: DbProviderEvent['purpose'];
+    amount?: number;
+    currency?: 'USD' | 'ZiG';
+    balanceAdjustment?: { userId: string; currency: 'USD' | 'ZiG'; delta: number; accountTypeId: 1 | 2 | 3 | 4 };
+    orderStatusUpdate?: IdempotentSideEffects['orderStatusUpdate'];
+    recoveryException?: DbRecoveryException;
+    idempotencyCommit?: { key: string; owner: string; hash: string; expiresAt: number; response: Record<string, any> };
+  }): Promise<{ applied: boolean; alreadyProcessed: boolean }> {
+    return this.mutate(state => {
+      state.providerEvents ??= {};
+      const existing = state.providerEvents[params.eventKey];
+      if (!existing) throw new Error(`Provider event ${params.eventKey} not found.`);
+      if (existing.status === 'PROCESSED') {
+        return { applied: false, alreadyProcessed: true };
+      }
+
+      if (params.balanceAdjustment) {
+        const { userId, currency, delta, accountTypeId } = params.balanceAdjustment;
+        const user = state.users.find(item => item.id === userId);
+        if (!user) throw new Error('Account not found for provider event balance credit.');
+        const res = this.applyBalanceDelta(user, currency, delta, accountTypeId);
+        if (!res.ok) throw new Error('Insufficient account balance for provider event adjustment.');
+      }
+      if (params.orderStatusUpdate) {
+        state.paymentOrders ??= {};
+        const order = state.paymentOrders[params.orderStatusUpdate.orderId];
+        if (order) {
+          order.status = params.orderStatusUpdate.status;
+          order.updatedAt = params.nowIso;
+          if (params.orderStatusUpdate.statusReason !== undefined) order.statusReason = params.orderStatusUpdate.statusReason;
+          if (params.orderStatusUpdate.walletDebited !== undefined) order.walletDebited = params.orderStatusUpdate.walletDebited;
+          if (params.orderStatusUpdate.walletRefunded !== undefined) order.walletRefunded = params.orderStatusUpdate.walletRefunded;
+        }
+      }
+      if (params.recoveryException) {
+        state.recoveryExceptions ??= [];
+        if (!state.recoveryExceptions.some(item => item.id === params.recoveryException!.id)) {
+          state.recoveryExceptions.unshift(params.recoveryException);
+          if (state.recoveryExceptions.length > 2_000) state.recoveryExceptions.length = 2_000;
+        }
+      }
+      if (params.idempotencyCommit) {
+        const ic = params.idempotencyCommit;
+        state.idempotency[ic.key] = { owner: ic.owner, hash: ic.hash, expiresAt: ic.expiresAt, response: ic.response };
+      }
+
+      state.providerEvents[params.eventKey] = {
+        ...existing,
+        status: 'PROCESSED',
+        processedAt: params.nowIso,
+        updatedAt: params.nowIso,
+        leaseOwner: undefined,
+        leaseExpiresAt: undefined,
+        lastError: undefined,
+        userId: params.userId ?? existing.userId,
+        orderId: params.orderId ?? existing.orderId,
+        reservationReference: params.reservationReference ?? existing.reservationReference,
+        purpose: params.purpose ?? existing.purpose,
+        amount: params.amount ?? existing.amount,
+        currency: params.currency ?? existing.currency
+      };
+      return { applied: true, alreadyProcessed: false };
+    });
+  }
+
+  listRecoverableProviderEvents(nowIso: string, limit = 100, offset = 0): Promise<DbProviderEvent[]> {
+    const nowMs = Date.parse(nowIso);
+    const safeLimit = Math.max(1, Math.min(Math.trunc(limit), 500));
+    const safeOffset = Math.max(0, Math.trunc(offset));
+    return this.read(state =>
+      structuredClone(
+        Object.values(state.providerEvents ?? {})
+          .filter(item => {
+            const st = item.status ?? 'PROCESSED';
+            if (st === 'RECEIVED' || st === 'RETRY_PENDING') return true;
+            if (st === 'PROCESSING') {
+              return !item.leaseExpiresAt || Date.parse(item.leaseExpiresAt) <= nowMs;
+            }
+            return false;
+          })
+          .sort(
+            (a, b) =>
+              (Date.parse(a.updatedAt ?? a.receivedAt) - Date.parse(b.updatedAt ?? b.receivedAt)) ||
+              (Date.parse(a.receivedAt) - Date.parse(b.receivedAt)) ||
+              a.eventKey.localeCompare(b.eventKey)
+          )
+          .slice(safeOffset, safeOffset + safeLimit)
+      )
+    );
+  }
+
+  listProviderEventsByReference(provider: DbProviderEvent['provider'], providerReference: string): Promise<DbProviderEvent[]> {
+    return this.read(state =>
+      structuredClone(
+        Object.values(state.providerEvents ?? {}).filter(
+          item => item.provider === provider && item.providerReference === providerReference
+        )
+      )
+    );
   }
 
   recordRecoveryException(entry: DbRecoveryException): Promise<void> {
@@ -988,12 +1234,31 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       const stalePendingOver5m = pending.filter(item => Date.parse(item.timestamp) <= staleCutoffMs).length;
       const activeReservations = state.reservations.filter(item => item.status === 'RESERVED').length;
       const unresolvedRecoveryExceptions = (state.recoveryExceptions ?? []).filter(item => !item.resolved).length;
+      const events = Object.values(state.providerEvents ?? {});
+      const pendingProviderEvents = events.filter(item =>
+        ['RECEIVED', 'PROCESSING', 'RETRY_PENDING'].includes(item.status ?? 'PROCESSED')
+      ).length;
+      const manualReviewProviderEvents = events.filter(item => (item.status ?? 'PROCESSED') === 'MANUAL_REVIEW').length;
       const alerts: OperationalAlert[] = [];
       if (controls.purchasesPaused) {
         alerts.push({
           code: 'PURCHASES_PAUSED',
           severity: 'WARN',
           message: controls.pauseReason || 'New purchases are paused while reconciliation continues.'
+        });
+      }
+      if (manualReviewProviderEvents > 0) {
+        alerts.push({
+          code: 'MANUAL_REVIEW_PROVIDER_EVENTS',
+          severity: 'CRITICAL',
+          message: `${manualReviewProviderEvents} provider callback event(s) require manual review.`
+        });
+      }
+      if (pendingProviderEvents > 0) {
+        alerts.push({
+          code: 'UNRESOLVED_PROVIDER_EVENTS',
+          severity: 'WARN',
+          message: `${pendingProviderEvents} provider callback event(s) are pending recovery completion.`
         });
       }
       if (unresolvedRecoveryExceptions > 0) {
@@ -1017,6 +1282,8 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         stalePendingOver5m,
         activeReservations,
         unresolvedRecoveryExceptions,
+        pendingProviderEvents,
+        manualReviewProviderEvents,
         alerts
       };
     });

@@ -101,13 +101,33 @@ export interface DbPaymentOrder {
   statusReason?: string;
 }
 
+export type ProviderEventStatus =
+  | 'RECEIVED'
+  | 'PROCESSING'
+  | 'PROCESSED'
+  | 'RETRY_PENDING'
+  | 'FAILED'
+  | 'MANUAL_REVIEW';
+
 export interface DbProviderEvent {
   eventKey: string;
   provider: 'ecocash' | 'onemoney' | 'innbucks' | 'card';
   providerReference: string;
   orderId?: string;
+  reservationReference?: string;
+  userId?: string;
+  amount?: number;
+  currency?: 'USD' | 'ZiG';
+  purpose?: 'deposit' | 'recharge_settlement' | 'late_expiry_refund' | 'status_update';
   receivedAt: string;
+  updatedAt?: string;
+  processedAt?: string;
   outcome: string;
+  status?: ProviderEventStatus;
+  attemptCount?: number;
+  leaseOwner?: string;
+  leaseExpiresAt?: string;
+  lastError?: string;
   payloadSummary?: Record<string, unknown>;
 }
 
@@ -115,7 +135,10 @@ export type RecoveryCategory =
   | 'LATE_PAYMENT_AFTER_EXPIRY'
   | 'CONFLICTING_PROVIDER_CALLBACK'
   | 'UPSTREAM_TIMEOUT_PENDING'
-  | 'REFUND_ISSUED';
+  | 'REFUND_ISSUED'
+  | 'PROVIDER_EVENT_RECOVERY_FAILED'
+  | 'PROVIDER_EVENT_MANUAL_REVIEW'
+  | 'PRE_DISPATCH_CRASH_REFUND';
 
 export interface DbRecoveryException {
   id: string;

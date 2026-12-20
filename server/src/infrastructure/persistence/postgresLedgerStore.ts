@@ -11,6 +11,7 @@ import type {
   DbReservation,
   DbTransaction,
   DbUser,
+  ProviderEventStatus,
   RecoveryCategory
 } from '../../domain/entities/ledger';
 import { Money } from '../../domain/value-objects/Money';
@@ -18,6 +19,7 @@ import {
   AtomicWalletOrderResult,
   CANDIDATE_IDENTIFIERS,
   ClaimIdempotencyResult,
+  ClaimProviderEventResult,
   DatabaseReadiness,
   FleetMeterSummary,
   IdempotentSideEffects,
@@ -1339,17 +1341,437 @@ export class PostgresLedgerStore implements LedgerStore {
     });
   }
 
+  private hydrateProviderEventRow(row: any): DbProviderEvent {
+    const data = (row.data ?? {}) as DbProviderEvent;
+    return {
+      ...data,
+      status: (row.status ?? data.status ?? 'PROCESSED') as ProviderEventStatus,
+      attemptCount: row.attempt_count !== undefined && row.attempt_count !== null ? Number(row.attempt_count) : data.attemptCount,
+      leaseOwner: row.lease_owner ?? data.leaseOwner ?? undefined,
+      leaseExpiresAt: row.lease_expires_at ? new Date(row.lease_expires_at).toISOString() : data.leaseExpiresAt,
+      processedAt: row.processed_at ? new Date(row.processed_at).toISOString() : data.processedAt,
+      updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : data.updatedAt,
+      lastError: row.last_error ?? data.lastError ?? undefined,
+      userId: row.user_id ?? data.userId ?? undefined,
+      amount: row.amount_cents !== undefined && row.amount_cents !== null ? Number(row.amount_cents) / 100 : data.amount,
+      currency: (row.currency ?? data.currency ?? undefined) as 'USD' | 'ZiG' | undefined,
+      purpose: (row.purpose ?? data.purpose ?? undefined) as DbProviderEvent['purpose'],
+      reservationReference: row.reservation_reference ?? data.reservationReference ?? undefined
+    };
+  }
+
   async recordProviderEvent(event: DbProviderEvent): Promise<{ duplicate: boolean }> {
     await this.ensureReady();
+    const initial: DbProviderEvent = {
+      ...event,
+      status: event.status ?? 'RECEIVED',
+      attemptCount: event.attemptCount ?? 1,
+      updatedAt: event.updatedAt ?? event.receivedAt
+    };
     return this.transaction('BEGIN', async client => {
       const res = await client.query(
-        `INSERT INTO hot_ledger.provider_events (event_key, provider, provider_reference, order_id, received_at, outcome, data)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+        `INSERT INTO hot_ledger.provider_events
+         (event_key, provider, provider_reference, order_id, received_at, outcome, status, attempt_count, updated_at, user_id, amount_cents, currency, purpose, reservation_reference, data)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb)
          ON CONFLICT (event_key) DO NOTHING
          RETURNING event_key`,
-        [event.eventKey, event.provider, event.providerReference, event.orderId ?? null, event.receivedAt, event.outcome, JSON.stringify(event)]
+        [
+          initial.eventKey,
+          initial.provider,
+          initial.providerReference,
+          initial.orderId ?? null,
+          initial.receivedAt,
+          initial.outcome,
+          initial.status,
+          initial.attemptCount,
+          initial.updatedAt,
+          initial.userId ?? null,
+          initial.amount !== undefined ? Money.minorUnits(initial.amount) : null,
+          initial.currency ?? null,
+          initial.purpose ?? null,
+          initial.reservationReference ?? null,
+          JSON.stringify(initial)
+        ]
       );
       return { duplicate: res.rows.length === 0 };
+    });
+  }
+
+  async claimProviderEvent(
+    event: DbProviderEvent,
+    leaseOwner: string,
+    leaseMs: number,
+    nowIso: string
+  ): Promise<ClaimProviderEventResult> {
+    await this.ensureReady();
+    const nowMs = Date.parse(nowIso);
+    const leaseExpiresAt = new Date(nowMs + leaseMs).toISOString();
+    return this.transaction('BEGIN', async client => {
+      const initial: DbProviderEvent = {
+        ...event,
+        status: 'PROCESSING',
+        attemptCount: 1,
+        leaseOwner,
+        leaseExpiresAt,
+        updatedAt: nowIso
+      };
+      const inserted = await client.query(
+        `INSERT INTO hot_ledger.provider_events
+         (event_key, provider, provider_reference, order_id, received_at, outcome, status, attempt_count, lease_owner, lease_expires_at, updated_at, user_id, amount_cents, currency, purpose, reservation_reference, data)
+         VALUES ($1, $2, $3, $4, $5, $6, 'PROCESSING', 1, $7, $8::timestamptz, $9::timestamptz, $10, $11, $12, $13, $14, $15::jsonb)
+         ON CONFLICT (event_key) DO NOTHING
+         RETURNING *`,
+        [
+          initial.eventKey,
+          initial.provider,
+          initial.providerReference,
+          initial.orderId ?? null,
+          initial.receivedAt,
+          initial.outcome,
+          leaseOwner,
+          leaseExpiresAt,
+          nowIso,
+          initial.userId ?? null,
+          initial.amount !== undefined ? Money.minorUnits(initial.amount) : null,
+          initial.currency ?? null,
+          initial.purpose ?? null,
+          initial.reservationReference ?? null,
+          JSON.stringify(initial)
+        ]
+      );
+      if (inserted.rows.length > 0) {
+        return { kind: 'claimed' as const, event: this.hydrateProviderEventRow(inserted.rows[0]) };
+      }
+
+      const existingRes = await client.query(
+        'SELECT * FROM hot_ledger.provider_events WHERE event_key = $1 FOR UPDATE',
+        [event.eventKey]
+      );
+      if (existingRes.rows.length === 0) {
+        throw new Error(`Provider event ${event.eventKey} vanished during claim.`);
+      }
+      const existing = this.hydrateProviderEventRow(existingRes.rows[0]);
+      const status = existing.status ?? 'PROCESSED';
+      if (status === 'PROCESSED') {
+        return { kind: 'already_processed' as const, event: existing };
+      }
+      if (status === 'MANUAL_REVIEW' || status === 'FAILED') {
+        return { kind: 'terminal_rejected' as const, event: existing };
+      }
+      const amountConflict =
+        existing.amount !== undefined &&
+        event.amount !== undefined &&
+        Money.minorUnits(existing.amount) !== Money.minorUnits(event.amount);
+      const currencyConflict = Boolean(existing.currency && event.currency && existing.currency !== event.currency);
+      if (amountConflict || currencyConflict) {
+        const reason = amountConflict
+          ? `Conflicting callback amount for ${event.eventKey}: expected ${existing.amount}, received ${event.amount}.`
+          : `Conflicting callback currency for ${event.eventKey}: expected ${existing.currency}, received ${event.currency}.`;
+        const nextData: DbProviderEvent = {
+          ...existing,
+          status: 'MANUAL_REVIEW',
+          leaseOwner: undefined,
+          leaseExpiresAt: undefined,
+          updatedAt: nowIso,
+          lastError: reason
+        };
+        await client.query(
+          `UPDATE hot_ledger.provider_events
+           SET status = 'MANUAL_REVIEW',
+               lease_owner = NULL,
+               lease_expires_at = NULL,
+               updated_at = $2::timestamptz,
+               last_error = $3,
+               data = $4::jsonb
+           WHERE event_key = $1`,
+          [event.eventKey, nowIso, reason, JSON.stringify(nextData)]
+        );
+        return { kind: 'conflict' as const, event: nextData, reason };
+      }
+      if (status === 'PROCESSING' && existing.leaseExpiresAt && Date.parse(existing.leaseExpiresAt) > nowMs) {
+        return { kind: 'in_progress' as const, event: existing };
+      }
+
+      const claimed: DbProviderEvent = {
+        ...existing,
+        orderId: event.orderId ?? existing.orderId,
+        reservationReference: event.reservationReference ?? existing.reservationReference,
+        userId: event.userId ?? existing.userId,
+        amount: event.amount ?? existing.amount,
+        currency: event.currency ?? existing.currency,
+        purpose: event.purpose ?? existing.purpose,
+        payloadSummary: existing.payloadSummary ?? event.payloadSummary,
+        status: 'PROCESSING',
+        attemptCount: (existing.attemptCount ?? 0) + 1,
+        leaseOwner,
+        leaseExpiresAt,
+        updatedAt: nowIso
+      };
+      await client.query(
+        `UPDATE hot_ledger.provider_events
+         SET order_id = $2,
+             reservation_reference = $3,
+             user_id = $4,
+             amount_cents = $5,
+             currency = $6,
+             purpose = $7,
+             status = 'PROCESSING',
+             attempt_count = $8,
+             lease_owner = $9,
+             lease_expires_at = $10::timestamptz,
+             updated_at = $11::timestamptz,
+             data = $12::jsonb
+         WHERE event_key = $1`,
+        [
+          event.eventKey,
+          claimed.orderId ?? null,
+          claimed.reservationReference ?? null,
+          claimed.userId ?? null,
+          claimed.amount !== undefined ? Money.minorUnits(claimed.amount) : null,
+          claimed.currency ?? null,
+          claimed.purpose ?? null,
+          claimed.attemptCount,
+          leaseOwner,
+          leaseExpiresAt,
+          nowIso,
+          JSON.stringify(claimed)
+        ]
+      );
+      return { kind: 'claimed' as const, event: claimed };
+    });
+  }
+
+  async markProviderEventStatus(
+    eventKey: string,
+    status: ProviderEventStatus,
+    options?: {
+      nowIso?: string;
+      lastError?: string | null;
+      userId?: string;
+      orderId?: string;
+      reservationReference?: string;
+      purpose?: DbProviderEvent['purpose'];
+      amount?: number;
+      currency?: 'USD' | 'ZiG';
+    }
+  ): Promise<DbProviderEvent | undefined> {
+    await this.ensureReady();
+    const nowIso = options?.nowIso ?? new Date().toISOString();
+    return this.transaction('BEGIN', async client => {
+      const existingRes = await client.query(
+        'SELECT * FROM hot_ledger.provider_events WHERE event_key = $1 FOR UPDATE',
+        [eventKey]
+      );
+      if (existingRes.rows.length === 0) return undefined;
+      const existing = this.hydrateProviderEventRow(existingRes.rows[0]);
+      if (existing.status === 'PROCESSED' && status !== 'PROCESSED') return existing;
+      const next: DbProviderEvent = {
+        ...existing,
+        status,
+        updatedAt: nowIso,
+        processedAt: status === 'PROCESSED' ? nowIso : existing.processedAt,
+        leaseOwner: status === 'PROCESSING' ? existing.leaseOwner : undefined,
+        leaseExpiresAt: status === 'PROCESSING' ? existing.leaseExpiresAt : undefined,
+        lastError: options?.lastError === null ? undefined : (options?.lastError ?? existing.lastError),
+        userId: options?.userId ?? existing.userId,
+        orderId: options?.orderId ?? existing.orderId,
+        reservationReference: options?.reservationReference ?? existing.reservationReference,
+        purpose: options?.purpose ?? existing.purpose,
+        amount: options?.amount ?? existing.amount,
+        currency: options?.currency ?? existing.currency
+      };
+      await client.query(
+        `UPDATE hot_ledger.provider_events
+         SET status = $2,
+             updated_at = $3::timestamptz,
+             processed_at = $4::timestamptz,
+             lease_owner = $5,
+             lease_expires_at = $6::timestamptz,
+             last_error = $7,
+             user_id = $8,
+             order_id = $9,
+             reservation_reference = $10,
+             purpose = $11,
+             amount_cents = $12,
+             currency = $13,
+             data = $14::jsonb
+         WHERE event_key = $1`,
+        [
+          eventKey,
+          status,
+          nowIso,
+          next.processedAt ?? null,
+          next.leaseOwner ?? null,
+          next.leaseExpiresAt ?? null,
+          next.lastError ?? null,
+          next.userId ?? null,
+          next.orderId ?? null,
+          next.reservationReference ?? null,
+          next.purpose ?? null,
+          next.amount !== undefined ? Money.minorUnits(next.amount) : null,
+          next.currency ?? null,
+          JSON.stringify(next)
+        ]
+      );
+      return next;
+    });
+  }
+
+  async completeProviderEventWithEffects(params: {
+    eventKey: string;
+    nowIso: string;
+    userId?: string;
+    orderId?: string;
+    reservationReference?: string;
+    purpose?: DbProviderEvent['purpose'];
+    amount?: number;
+    currency?: 'USD' | 'ZiG';
+    balanceAdjustment?: { userId: string; currency: 'USD' | 'ZiG'; delta: number; accountTypeId: 1 | 2 | 3 | 4 };
+    orderStatusUpdate?: IdempotentSideEffects['orderStatusUpdate'];
+    recoveryException?: DbRecoveryException;
+    idempotencyCommit?: { key: string; owner: string; hash: string; expiresAt: number; response: Record<string, any> };
+  }): Promise<{ applied: boolean; alreadyProcessed: boolean }> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', async client => {
+      const existingRes = await client.query(
+        'SELECT * FROM hot_ledger.provider_events WHERE event_key = $1 FOR UPDATE',
+        [params.eventKey]
+      );
+      if (existingRes.rows.length === 0) {
+        throw new Error(`Provider event ${params.eventKey} not found.`);
+      }
+      const existing = this.hydrateProviderEventRow(existingRes.rows[0]);
+      if (existing.status === 'PROCESSED') {
+        return { applied: false, alreadyProcessed: true };
+      }
+
+      if (params.balanceAdjustment) {
+        const { userId, currency, delta, accountTypeId } = params.balanceAdjustment;
+        const adjusted = await this.adjustStockAccountSql(client, userId, currency, delta, accountTypeId);
+        if (!adjusted.ok) {
+          throw new Error(adjusted.reason === 'not_found' ? 'Account not found for provider event balance credit.' : 'Insufficient account balance.');
+        }
+      }
+      if (params.orderStatusUpdate) {
+        const update = params.orderStatusUpdate;
+        const rowRes = await client.query(
+          'SELECT data FROM hot_ledger.payment_orders WHERE order_id = $1 FOR UPDATE',
+          [update.orderId]
+        );
+        if (rowRes.rows.length > 0) {
+          const order = {
+            ...(rowRes.rows[0].data as DbPaymentOrder),
+            status: update.status,
+            updatedAt: params.nowIso,
+            ...(update.statusReason !== undefined ? { statusReason: update.statusReason } : {}),
+            ...(update.walletDebited !== undefined ? { walletDebited: update.walletDebited } : {}),
+            ...(update.walletRefunded !== undefined ? { walletRefunded: update.walletRefunded } : {})
+          };
+          await this.upsertPaymentOrderSql(client, order);
+        }
+      }
+      if (params.recoveryException) {
+        const exc = params.recoveryException;
+        await client.query(
+          `INSERT INTO hot_ledger.recovery_exceptions (id, order_id, agent_reference, user_id, category, amount_cents, currency, resolved, created_at, data)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
+           ON CONFLICT (id) DO NOTHING`,
+          [
+            exc.id,
+            exc.orderId ?? null,
+            exc.agentReference ?? null,
+            exc.userId ?? null,
+            exc.category,
+            Money.minorUnits(exc.amount),
+            exc.currency,
+            exc.resolved,
+            exc.createdAt,
+            JSON.stringify(exc)
+          ]
+        );
+      }
+      if (params.idempotencyCommit) {
+        const ic = params.idempotencyCommit;
+        await client.query(
+          `INSERT INTO hot_ledger.idempotency (key, expires_at, data)
+           VALUES ($1, $2, $3::jsonb)
+           ON CONFLICT (key) DO UPDATE SET expires_at = EXCLUDED.expires_at, data = EXCLUDED.data`,
+          [ic.key, ic.expiresAt, JSON.stringify({ owner: ic.owner, hash: ic.hash, expiresAt: ic.expiresAt, response: ic.response })]
+        );
+      }
+
+      const next: DbProviderEvent = {
+        ...existing,
+        status: 'PROCESSED',
+        processedAt: params.nowIso,
+        updatedAt: params.nowIso,
+        leaseOwner: undefined,
+        leaseExpiresAt: undefined,
+        lastError: undefined,
+        userId: params.userId ?? existing.userId,
+        orderId: params.orderId ?? existing.orderId,
+        reservationReference: params.reservationReference ?? existing.reservationReference,
+        purpose: params.purpose ?? existing.purpose,
+        amount: params.amount ?? existing.amount,
+        currency: params.currency ?? existing.currency
+      };
+      await client.query(
+        `UPDATE hot_ledger.provider_events
+         SET status = 'PROCESSED',
+             processed_at = $2::timestamptz,
+             updated_at = $2::timestamptz,
+             lease_owner = NULL,
+             lease_expires_at = NULL,
+             last_error = NULL,
+             user_id = $3,
+             order_id = $4,
+             reservation_reference = $5,
+             purpose = $6,
+             amount_cents = $7,
+             currency = $8,
+             data = $9::jsonb
+         WHERE event_key = $1`,
+        [
+          params.eventKey,
+          params.nowIso,
+          next.userId ?? null,
+          next.orderId ?? null,
+          next.reservationReference ?? null,
+          next.purpose ?? null,
+          next.amount !== undefined ? Money.minorUnits(next.amount) : null,
+          next.currency ?? null,
+          JSON.stringify(next)
+        ]
+      );
+      return { applied: true, alreadyProcessed: false };
+    });
+  }
+
+  async listRecoverableProviderEvents(nowIso: string, limit = 100, offset = 0): Promise<DbProviderEvent[]> {
+    await this.ensureReady();
+    const safeLimit = Math.max(1, Math.min(Math.trunc(limit), 500));
+    const safeOffset = Math.max(0, Math.trunc(offset));
+    return this.withClient(async client => {
+      const { rows } = await client.query(
+        `SELECT * FROM hot_ledger.provider_events
+         WHERE status IN ('RECEIVED', 'RETRY_PENDING')
+            OR (status = 'PROCESSING' AND (lease_expires_at IS NULL OR lease_expires_at <= $1::timestamptz))
+         ORDER BY updated_at ASC, received_at ASC, event_key ASC
+         LIMIT $2 OFFSET $3`,
+        [nowIso, safeLimit, safeOffset]
+      );
+      return rows.map(row => this.hydrateProviderEventRow(row));
+    });
+  }
+
+  async listProviderEventsByReference(provider: DbProviderEvent['provider'], providerReference: string): Promise<DbProviderEvent[]> {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const { rows } = await client.query(
+        'SELECT * FROM hot_ledger.provider_events WHERE provider = $1 AND provider_reference = $2 ORDER BY received_at ASC',
+        [provider, providerReference]
+      );
+      return rows.map(row => this.hydrateProviderEventRow(row));
     });
   }
 
@@ -1754,6 +2176,12 @@ export class PostgresLedgerStore implements LedgerStore {
       const excRes = await client.query(
         `SELECT COUNT(*) FILTER (WHERE resolved = false)::int AS unresolved_exc_cnt FROM hot_ledger.recovery_exceptions`
       );
+      const evtRes = await client.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE status IN ('RECEIVED', 'PROCESSING', 'RETRY_PENDING'))::int AS pending_evt_cnt,
+           COUNT(*) FILTER (WHERE status = 'MANUAL_REVIEW')::int AS manual_evt_cnt
+         FROM hot_ledger.provider_events`
+      );
 
       const purchasesPaused = Boolean(ctrlRes.rows[0]?.purchases_paused ?? false);
       const pauseReason = ctrlRes.rows[0]?.pause_reason ? String(ctrlRes.rows[0].pause_reason) : null;
@@ -1761,6 +2189,8 @@ export class PostgresLedgerStore implements LedgerStore {
       const stalePendingOver5m = Number(txRes.rows[0]?.stale_cnt ?? 0);
       const activeReservations = Number(resRes.rows[0]?.active_res_cnt ?? 0);
       const unresolvedRecoveryExceptions = Number(excRes.rows[0]?.unresolved_exc_cnt ?? 0);
+      const pendingProviderEvents = Number(evtRes.rows[0]?.pending_evt_cnt ?? 0);
+      const manualReviewProviderEvents = Number(evtRes.rows[0]?.manual_evt_cnt ?? 0);
 
       const alerts: OperationalAlert[] = [];
       if (purchasesPaused) {
@@ -1768,6 +2198,20 @@ export class PostgresLedgerStore implements LedgerStore {
           code: 'PURCHASES_PAUSED',
           severity: 'WARN',
           message: pauseReason || 'New purchases are paused while reconciliation continues.'
+        });
+      }
+      if (manualReviewProviderEvents > 0) {
+        alerts.push({
+          code: 'MANUAL_REVIEW_PROVIDER_EVENTS',
+          severity: 'CRITICAL',
+          message: `${manualReviewProviderEvents} provider callback event(s) require manual review.`
+        });
+      }
+      if (pendingProviderEvents > 0) {
+        alerts.push({
+          code: 'UNRESOLVED_PROVIDER_EVENTS',
+          severity: 'WARN',
+          message: `${pendingProviderEvents} provider callback event(s) are pending recovery completion.`
         });
       }
       if (unresolvedRecoveryExceptions > 0) {
@@ -1792,6 +2236,8 @@ export class PostgresLedgerStore implements LedgerStore {
         stalePendingOver5m,
         activeReservations,
         unresolvedRecoveryExceptions,
+        pendingProviderEvents,
+        manualReviewProviderEvents,
         alerts
       };
     });

@@ -8,6 +8,7 @@ import type {
   DbTransaction,
   DbUser,
   PaymentOrderStatus,
+  ProviderEventStatus,
   RecoveryCategory
 } from '../../domain/entities/ledger';
 import { statutoryTaxPolicy } from '../../domain/tariffs/statutoryTaxPolicy';
@@ -67,6 +68,8 @@ export interface OperationalMetrics {
   stalePendingOver5m: number;
   activeReservations: number;
   unresolvedRecoveryExceptions: number;
+  pendingProviderEvents?: number;
+  manualReviewProviderEvents?: number;
   alerts: OperationalAlert[];
 }
 
@@ -89,6 +92,13 @@ export interface IdempotentSideEffects {
   };
   balanceAdjustment?: { userId: string; currency: 'USD' | 'ZiG'; delta: number; accountTypeId?: 1 | 2 | 3 | 4 };
 }
+
+export type ClaimProviderEventResult =
+  | { kind: 'claimed'; event: DbProviderEvent }
+  | { kind: 'already_processed'; event: DbProviderEvent }
+  | { kind: 'in_progress'; event: DbProviderEvent }
+  | { kind: 'terminal_rejected'; event: DbProviderEvent }
+  | { kind: 'conflict'; event: DbProviderEvent; reason: string };
 
 export type AtomicWalletOrderResult =
   | { kind: 'created'; order: DbPaymentOrder; balance: number }
@@ -298,6 +308,42 @@ export interface LedgerStore {
     refundExceptionCategory?: RecoveryCategory;
   }): Promise<{ settled: boolean; refunded: boolean; alreadyFinalized: boolean }>;
   recordProviderEvent(event: DbProviderEvent): Promise<{ duplicate: boolean }>;
+  claimProviderEvent(
+    event: DbProviderEvent,
+    leaseOwner: string,
+    leaseMs: number,
+    nowIso: string
+  ): Promise<ClaimProviderEventResult>;
+  markProviderEventStatus(
+    eventKey: string,
+    status: ProviderEventStatus,
+    options?: {
+      nowIso?: string;
+      lastError?: string | null;
+      userId?: string;
+      orderId?: string;
+      reservationReference?: string;
+      purpose?: DbProviderEvent['purpose'];
+      amount?: number;
+      currency?: 'USD' | 'ZiG';
+    }
+  ): Promise<DbProviderEvent | undefined>;
+  completeProviderEventWithEffects(params: {
+    eventKey: string;
+    nowIso: string;
+    userId?: string;
+    orderId?: string;
+    reservationReference?: string;
+    purpose?: DbProviderEvent['purpose'];
+    amount?: number;
+    currency?: 'USD' | 'ZiG';
+    balanceAdjustment?: { userId: string; currency: 'USD' | 'ZiG'; delta: number; accountTypeId: 1 | 2 | 3 | 4 };
+    orderStatusUpdate?: IdempotentSideEffects['orderStatusUpdate'];
+    recoveryException?: DbRecoveryException;
+    idempotencyCommit?: { key: string; owner: string; hash: string; expiresAt: number; response: Record<string, any> };
+  }): Promise<{ applied: boolean; alreadyProcessed: boolean }>;
+  listRecoverableProviderEvents(nowIso: string, limit?: number, offset?: number): Promise<DbProviderEvent[]>;
+  listProviderEventsByReference(provider: DbProviderEvent['provider'], providerReference: string): Promise<DbProviderEvent[]>;
   recordRecoveryException(entry: DbRecoveryException): Promise<void>;
   listRecoveryExceptions(limit?: number): Promise<DbRecoveryException[]>;
   expireStaleReservations(nowIso: string): Promise<number>;

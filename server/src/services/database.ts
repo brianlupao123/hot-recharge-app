@@ -8,6 +8,7 @@ import type {
   DbReservation,
   DbTransaction,
   DbUser,
+  ProviderEventStatus,
   RecoveryCategory
 } from '../domain/entities/ledger';
 import type { ILedgerRepository } from '../domain/repositories/ILedgerRepository';
@@ -269,6 +270,52 @@ export class DatabaseService implements ILedgerRepository {
 
   recordProviderEvent(event: DbProviderEvent) {
     return this.store.recordProviderEvent(event);
+  }
+
+  claimProviderEvent(event: DbProviderEvent, leaseOwner: string, leaseMs: number, nowIso = new Date().toISOString()) {
+    return this.store.claimProviderEvent(event, leaseOwner, leaseMs, nowIso);
+  }
+
+  markProviderEventStatus(
+    eventKey: string,
+    status: ProviderEventStatus,
+    options?: {
+      nowIso?: string;
+      lastError?: string | null;
+      userId?: string;
+      orderId?: string;
+      reservationReference?: string;
+      purpose?: DbProviderEvent['purpose'];
+      amount?: number;
+      currency?: 'USD' | 'ZiG';
+    }
+  ) {
+    return this.store.markProviderEventStatus(eventKey, status, options);
+  }
+
+  completeProviderEventWithEffects(params: {
+    eventKey: string;
+    nowIso: string;
+    userId?: string;
+    orderId?: string;
+    reservationReference?: string;
+    purpose?: DbProviderEvent['purpose'];
+    amount?: number;
+    currency?: 'USD' | 'ZiG';
+    balanceAdjustment?: { userId: string; currency: 'USD' | 'ZiG'; delta: number; accountTypeId: 1 | 2 | 3 | 4 };
+    orderStatusUpdate?: IdempotentSideEffects['orderStatusUpdate'];
+    recoveryException?: DbRecoveryException;
+    idempotencyCommit?: { key: string; owner: string; hash: string; expiresAt: number; response: Record<string, any> };
+  }) {
+    return this.store.completeProviderEventWithEffects(params);
+  }
+
+  listRecoverableProviderEvents(nowIso = new Date().toISOString(), limit = 100, offset = 0) {
+    return this.store.listRecoverableProviderEvents(nowIso, limit, offset);
+  }
+
+  listProviderEventsByReference(provider: DbProviderEvent['provider'], providerReference: string) {
+    return this.store.listProviderEventsByReference(provider, providerReference);
   }
 
   recordRecoveryException(entry: DbRecoveryException) {

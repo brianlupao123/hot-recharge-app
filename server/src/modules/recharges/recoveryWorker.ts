@@ -1,19 +1,23 @@
+import type { Config } from '../../config';
 import type { DbPaymentOrder, DbTransaction } from '../../domain/entities/ledger';
 import type { IHotV3Gateway } from '../../domain/repositories/IHotV3Gateway';
 import { completionReference } from '../../infrastructure/hot-v3/hotRechargeV3Adapter';
 import type { DatabaseService } from '../../services/database';
+import { ProviderEventProcessor } from '../fiscal/providerEventProcessor';
 
 export interface RecoveryCycleSummary {
   expiredReservations: number;
   settled: number;
   refunded: number;
   stillPending: number;
+  eventsRecovered: number;
 }
 
 export class RechargeRecoveryWorker {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = true;
   private activeCycle: Promise<RecoveryCycleSummary> | null = null;
+  private readonly eventProcessor: ProviderEventProcessor;
 
   constructor(
     private readonly database: DatabaseService,
@@ -24,8 +28,17 @@ export class RechargeRecoveryWorker {
       dispatchLeaseMs?: number;
       pageSize?: number;
       maxItemsPerCycle?: number;
+      config?: Config;
+      requiredWebhookSignature?: boolean;
+      instanceId?: string;
     } = {}
-  ) {}
+  ) {
+    this.eventProcessor = new ProviderEventProcessor(database, gateway, {
+      config: options.config,
+      required: options.requiredWebhookSignature,
+      instanceId: options.instanceId
+    });
+  }
 
   start(): void {
     if (!this.stopped) return;
@@ -97,6 +110,7 @@ export class RechargeRecoveryWorker {
     let settled = 0;
     let refunded = 0;
     let stillPending = 0;
+    let eventsRecovered = 0;
 
     for (const tx of pendingTxs) {
       seenAgentRefs.add(tx.agentReference);
@@ -287,7 +301,8 @@ export class RechargeRecoveryWorker {
           reason: 'Refunded automatically: order remained WALLET_DEBITED past dispatch lease with no upstream record.',
           idempotencyKey: 'recharge:' + order.agentReference,
           idempotencyOwner: order.userId,
-          idempotencyResponse: { success: false, recharge: tx }
+          idempotencyResponse: { success: false, recharge: tx },
+          refundExceptionCategory: 'PRE_DISPATCH_CRASH_REFUND'
         });
         if (res.refunded) refunded++;
         else stillPending++;
@@ -310,6 +325,23 @@ export class RechargeRecoveryWorker {
       }
     }
 
-    return { expiredReservations, settled, refunded, stillPending };
+    // Recover durable provider callbacks stuck in RECEIVED / RETRY_PENDING / expired PROCESSING leases
+    const recoverableEvents = [];
+    for (let offset = 0; offset < maxItems; offset += pageSize) {
+      const chunkSize = Math.min(pageSize, maxItems - offset);
+      const chunk = await this.database.listRecoverableProviderEvents(nowIso, chunkSize, offset);
+      recoverableEvents.push(...chunk);
+      if (chunk.length < chunkSize) break;
+    }
+    for (const evt of recoverableEvents) {
+      try {
+        const applied = await this.eventProcessor.recoverEvent(evt, nowIso);
+        if (applied) eventsRecovered++;
+      } catch {
+        stillPending++;
+      }
+    }
+
+    return { expiredReservations, settled, refunded, stillPending, eventsRecovered };
   }
 }
