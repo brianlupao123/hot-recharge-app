@@ -1,3 +1,4 @@
+import { identityConflict, requireActiveClaim } from '../../domain/services/providerEventGuard';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -924,21 +925,15 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       const existing = state.providerEvents[event.eventKey];
       if (existing) {
         const status = existing.status ?? 'PROCESSED';
-        if (status === 'PROCESSED') {
-          return { kind: 'already_processed' as const, event: structuredClone(existing) };
+        const reason = identityConflict(existing, event);
+        if (status === 'PROCESSED' || status === 'MANUAL_REVIEW' || status === 'FAILED') {
+          const snapshot = structuredClone(existing);
+          if (reason) return { kind: 'conflict' as const, event: snapshot, reason };
+          return status === 'PROCESSED'
+            ? { kind: 'already_processed' as const, event: snapshot }
+            : { kind: 'terminal_rejected' as const, event: snapshot };
         }
-        if (status === 'MANUAL_REVIEW' || status === 'FAILED') {
-          return { kind: 'terminal_rejected' as const, event: structuredClone(existing) };
-        }
-        const amountConflict =
-          existing.amount !== undefined &&
-          event.amount !== undefined &&
-          Money.minorUnits(existing.amount) !== Money.minorUnits(event.amount);
-        const currencyConflict = Boolean(existing.currency && event.currency && existing.currency !== event.currency);
-        if (amountConflict || currencyConflict) {
-          const reason = amountConflict
-            ? `Conflicting callback amount for ${event.eventKey}: expected ${existing.amount}, received ${event.amount}.`
-            : `Conflicting callback currency for ${event.eventKey}: expected ${existing.currency}, received ${event.currency}.`;
+        if (reason) {
           const working = structuredClone(state);
           const nextEvent: DbProviderEvent = {
             ...working.providerEvents![event.eventKey],
@@ -959,13 +954,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         const working = structuredClone(state);
         const claimed: DbProviderEvent = {
           ...working.providerEvents![event.eventKey],
-          orderId: event.orderId ?? existing.orderId,
-          reservationReference: event.reservationReference ?? existing.reservationReference,
-          userId: event.userId ?? existing.userId,
-          amount: event.amount ?? existing.amount,
-          currency: event.currency ?? existing.currency,
-          purpose: event.purpose ?? existing.purpose,
-          payloadSummary: existing.payloadSummary ?? event.payloadSummary,
+
           status: 'PROCESSING',
           attemptCount: (existing.attemptCount ?? 0) + 1,
           leaseOwner,
@@ -998,7 +987,8 @@ export class AtomicJsonLedgerStore implements LedgerStore {
   markProviderEventStatus(
     eventKey: string,
     status: ProviderEventStatus,
-    options?: {
+    options: {
+      claimId: string;
       nowIso?: string;
       lastError?: string | null;
       userId?: string;
@@ -1014,7 +1004,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       state.providerEvents ??= {};
       const existing = state.providerEvents[eventKey];
       if (!existing) return undefined;
-      if (existing.status === 'PROCESSED' && status !== 'PROCESSED') return structuredClone(existing);
+      requireActiveClaim(existing, options.claimId, nowIso);
       const next: DbProviderEvent = {
         ...existing,
         status,
@@ -1036,6 +1026,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
   }
 
   completeProviderEventWithEffects(params: {
+    claimId: string;
     eventKey: string;
     nowIso: string;
     userId?: string;
@@ -1053,9 +1044,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       state.providerEvents ??= {};
       const existing = state.providerEvents[params.eventKey];
       if (!existing) throw new Error(`Provider event ${params.eventKey} not found.`);
-      if (existing.status === 'PROCESSED') {
-        return { applied: false, alreadyProcessed: true };
-      }
+      requireActiveClaim(existing, params.claimId, params.nowIso);
 
       if (params.balanceAdjustment) {
         const { userId, currency, delta, accountTypeId } = params.balanceAdjustment;

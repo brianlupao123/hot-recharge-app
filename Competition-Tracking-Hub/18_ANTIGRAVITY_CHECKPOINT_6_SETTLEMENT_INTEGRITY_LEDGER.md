@@ -1,0 +1,15 @@
+# Checkpoint 6 — Settlement integrity
+
+**Live payments remain blocked.** Local tests only. Branch `feat/antigravity-checkpoint-6-settlement-integrity` started clean at `27255f77169f320f2660568460c7324f099d6b56`.
+
+## Reproduction
+
+The unchanged independent follow-up scripts reproduced all five server defects on JSON and disposable PostgreSQL 16.15 (4/14 controls and scenarios passed), and all three mobile failures (0/3 passed). The recipient changed, a delayed writer bypassed review, a pending payment was refunded, a failed delivery had no compensation record, and bounded recovery skipped the tail. On mobile a retry changed identity, a 120-second wait lasted 18 ms, and transport loss was described as uncharged.
+
+## BATCH-17 · FIN-004 and FIN-007
+
+A new claim token per attempt and ownership checks under the event lock or JSON mutation fence stale writes. Original identity is retained on retry. Conflicts go to review before duplicate acknowledgment. Already settled events retain their status and log conflicting redelivery. No migration is required for the existing lease columns.
+
+The first two gate attempts exposed demo fixture funding, a below-minimum currency fixture, and local initdb timeouts. The fixture uses synthetic live-mode configuration and an amount valid in both currencies. The runner creates one local cluster per suite and a separate database for each test, retaining the local backup and restore exercise.
+
+Gate passed with 99/99 server tests and 28/28 mobile tests. Both TypeScript checks passed. Zero skipped.

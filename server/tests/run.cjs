@@ -10,8 +10,25 @@ for (const suite of ['unit', 'integration', 'guards']) {
   }
 }
 
-const result = spawnSync(process.execPath,
-  ['--require', './tests/setup.cjs', '--require', 'ts-node/register/transpile-only', '--test', '--test-concurrency=4', ...names],
-  { stdio: 'inherit' });
-if (result.error) throw result.error;
-process.exitCode = result.status ?? 1;
+// Allocate one local cluster per full run. Each test still creates and drops
+// a distinct database. A supplied CI service retains its original lifecycle.
+async function main() {
+  require('ts-node/register/transpile-only');
+  const { startTempPostgres } = require('./helpers/tempPostgres');
+  const cluster = process.env.TEST_POSTGRES_URL ? null : await startTempPostgres('hot_local_suite');
+  try {
+    const env = { ...process.env };
+    if (cluster) {
+      env.TEST_POSTGRES_URL = cluster.url;
+      env.HOT_LOCAL_TEST_CLUSTER_PORT = String(cluster.port);
+    }
+    const result = spawnSync(process.execPath,
+      ['--require', './tests/setup.cjs', '--require', 'ts-node/register/transpile-only', '--test', '--test-concurrency=3', ...names],
+      { stdio: 'inherit', env });
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 1;
+  } finally {
+    await cluster?.close();
+  }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

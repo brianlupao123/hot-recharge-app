@@ -317,7 +317,8 @@ export interface LedgerStore {
   markProviderEventStatus(
     eventKey: string,
     status: ProviderEventStatus,
-    options?: {
+    options: {
+      claimId: string;
       nowIso?: string;
       lastError?: string | null;
       userId?: string;
@@ -329,6 +330,7 @@ export interface LedgerStore {
     }
   ): Promise<DbProviderEvent | undefined>;
   completeProviderEventWithEffects(params: {
+    claimId: string;
     eventKey: string;
     nowIso: string;
     userId?: string;

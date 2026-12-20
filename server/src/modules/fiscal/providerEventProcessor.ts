@@ -85,6 +85,8 @@ export class ProviderEventProcessor {
       outcome: outcomeLabel,
       payloadSummary: {
         rawStatus,
+        ...Object.fromEntries(['paymentMethod', 'purpose', 'reservationReference']
+          .filter(key => typeof body[key] === 'string').map(key => [key, body[key]])),
         ...(amount !== undefined ? { amount } : {}),
         ...(currency ? { currency } : {}),
         ...(typeof related === 'string' && related ? { related } : {}),
@@ -92,7 +94,9 @@ export class ProviderEventProcessor {
       }
     };
 
-    const claim = await this.database.claimProviderEvent(eventRecord, this.instanceId, leaseMs, nowIso);
+    // A fresh token fences abandoned attempts even on the same server.
+    const claimId = this.instanceId + ':' + randomUUID();
+    const claim = await this.database.claimProviderEvent(eventRecord, claimId, leaseMs, nowIso);
     if (claim.kind === 'already_processed') {
       return {
         httpStatus: 200,
@@ -146,7 +150,7 @@ export class ProviderEventProcessor {
     try {
       if (isPendingStatus) {
         await this.database.markProviderEventStatus(eventKey, 'PROCESSED', {
-          nowIso,
+          claimId, nowIso,
           purpose: 'status_update',
           lastError: null
         });
@@ -184,7 +188,7 @@ export class ProviderEventProcessor {
             detail: `Late FAILED callback (${rawStatus}) received after order already finalized as ${order?.status ?? tx?.status ?? 'PAID'}.`
           });
           await this.database.markProviderEventStatus(eventKey, 'MANUAL_REVIEW', {
-            nowIso,
+            claimId, nowIso,
             orderId: order?.orderId,
             lastError: `Conflicting FAILED (${rawStatus}) after settled payment.`
           });
@@ -195,7 +199,7 @@ export class ProviderEventProcessor {
             confirmationData: `Provider reported ${rawStatus}`
           });
           await this.database.markProviderEventStatus(eventKey, 'PROCESSED', {
-            nowIso,
+            claimId, nowIso,
             orderId: order?.orderId,
             reservationReference: tx.agentReference,
             purpose: 'recharge_settlement',
@@ -203,7 +207,7 @@ export class ProviderEventProcessor {
           });
         } else if (order) {
           await this.database.completeProviderEventWithEffects({
-            eventKey,
+            claimId, eventKey,
             nowIso,
             orderId: order.orderId,
             userId: order.userId,
@@ -216,7 +220,7 @@ export class ProviderEventProcessor {
           });
         } else {
           await this.database.markProviderEventStatus(eventKey, 'PROCESSED', {
-            nowIso,
+            claimId, nowIso,
             purpose: 'status_update',
             lastError: null
           });
@@ -251,8 +255,15 @@ export class ProviderEventProcessor {
         (reservationRef ? await this.database.getReservation(reservationRef) : undefined);
 
       const userId = transaction?.userId ?? linkedOrder?.userId ?? body.userId ?? (!this.required ? 'USR-AU-001' : undefined);
-      if (typeof userId !== 'string' || !userId.trim()) {
-        const msg = 'Payment recipient is required.';
+      const conflictingLink =
+        (body.userId !== undefined && body.userId !== userId) ||
+        (related && !transaction && !linkedOrder) ||
+        (linkedOrder && linkedOrder.paymentMethod.toLowerCase() !== provider) ||
+        (body.paymentMethod && String(body.paymentMethod).toLowerCase() !== provider) ||
+        (body.purpose && body.purpose !== (transaction ? 'recharge_settlement' : linkedOrder?.purpose ?? 'deposit')) ||
+        (body.reservationReference && body.reservationReference !== reservationRef);
+      if (conflictingLink || typeof userId !== 'string' || !userId.trim()) {
+        const msg = conflictingLink ? 'Payment identity does not match the linked order.' : 'Payment recipient is required.';
         await this.database.recordRecoveryException({
           id: `EXC-REVIEW-${provider}-${cleanRef}`,
           orderId: linkedOrder?.orderId,
@@ -264,7 +275,7 @@ export class ProviderEventProcessor {
           createdAt: nowIso,
           detail: msg
         });
-        await this.database.markProviderEventStatus(eventKey, 'MANUAL_REVIEW', { nowIso, lastError: msg });
+        await this.database.markProviderEventStatus(eventKey, 'MANUAL_REVIEW', { claimId, nowIso, lastError: msg });
         throw new HttpError(400, msg);
       }
 
@@ -284,7 +295,7 @@ export class ProviderEventProcessor {
           createdAt: nowIso,
           detail: `Unknown payment recipient ${userId} for ${provider} ${cleanRef}.`
         });
-        await this.database.markProviderEventStatus(eventKey, 'MANUAL_REVIEW', { nowIso, userId, lastError: msg });
+        await this.database.markProviderEventStatus(eventKey, 'MANUAL_REVIEW', { claimId, nowIso, userId, lastError: msg });
         throw new HttpError(400, msg);
       }
 
@@ -304,7 +315,7 @@ export class ProviderEventProcessor {
             detail: 'Duplicate PAID callback received after order was already refunded.'
           });
           await this.database.markProviderEventStatus(eventKey, 'MANUAL_REVIEW', {
-            nowIso,
+            claimId, nowIso,
             userId,
             orderId: linkedOrder.orderId,
             lastError: 'PAID callback arrived after order was already REFUNDED.'
@@ -336,7 +347,7 @@ export class ProviderEventProcessor {
             detail: `${msg} Expected ${linkedOrder.currency} ${linkedOrder.amount}, received ${validCurrency} ${validAmount}.`
           });
           await this.database.markProviderEventStatus(eventKey, 'MANUAL_REVIEW', {
-            nowIso,
+            claimId, nowIso,
             userId,
             orderId: linkedOrder.orderId,
             lastError: msg
@@ -362,7 +373,7 @@ export class ProviderEventProcessor {
             detail: msg
           });
           await this.database.markProviderEventStatus(eventKey, 'MANUAL_REVIEW', {
-            nowIso,
+            claimId, nowIso,
             userId,
             orderId: linkedOrder?.orderId,
             lastError: msg
@@ -385,7 +396,7 @@ export class ProviderEventProcessor {
             detail: `${msg} Expected ${transaction.currency} ${transaction.amount}, received ${validCurrency} ${validAmount}.`
           });
           await this.database.markProviderEventStatus(eventKey, 'MANUAL_REVIEW', {
-            nowIso,
+            claimId, nowIso,
             userId,
             orderId: linkedOrder?.orderId,
             reservationReference: transaction.agentReference,
@@ -415,7 +426,7 @@ export class ProviderEventProcessor {
             confirmationData: `${provider}:${cleanRef}`
           });
           await this.database.markProviderEventStatus(eventKey, 'PROCESSED', {
-            nowIso,
+            claimId, nowIso,
             userId,
             orderId: linkedOrder?.orderId,
             reservationReference: transaction.agentReference,
@@ -426,7 +437,7 @@ export class ProviderEventProcessor {
           });
         } else if (transaction.status === 'SUCCESS') {
           await this.database.markProviderEventStatus(eventKey, 'PROCESSED', {
-            nowIso,
+            claimId, nowIso,
             userId,
             orderId: linkedOrder?.orderId,
             reservationReference: transaction.agentReference,
@@ -445,7 +456,7 @@ export class ProviderEventProcessor {
         } else {
           // Late callback after reservation expired/cancelled/failed -> atomic wallet credit + exception + PROCESSED!
           await this.database.completeProviderEventWithEffects({
-            eventKey,
+            claimId, eventKey,
             nowIso,
             userId,
             orderId: linkedOrder?.orderId,
@@ -492,7 +503,7 @@ export class ProviderEventProcessor {
 
       // Branch B: Standalone deposit -> atomic wallet credit + order DELIVERED + event PROCESSED
       await this.database.completeProviderEventWithEffects({
-        eventKey,
+        claimId, eventKey,
         nowIso,
         userId,
         orderId: linkedOrder?.orderId,
@@ -527,7 +538,7 @@ export class ProviderEventProcessor {
         throw error;
       }
       await this.database.markProviderEventStatus(eventKey, 'RETRY_PENDING', {
-        nowIso,
+        claimId, nowIso,
         lastError: error instanceof Error ? error.message : 'Transient provider event failure.'
       }).catch(() => undefined);
       throw error;
@@ -556,6 +567,9 @@ export class ProviderEventProcessor {
           userId: event.userId ?? summary.userId
         };
 
+    for (const field of ['paymentMethod', 'purpose', 'reservationReference']) {
+      if (summary[field] !== undefined) body[field] = summary[field];
+    }
     const result = await this.processWebhookPayload(event.provider, body, { nowIso, fromRecovery: true });
     return result.settled;
   }

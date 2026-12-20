@@ -279,7 +279,8 @@ export class DatabaseService implements ILedgerRepository {
   markProviderEventStatus(
     eventKey: string,
     status: ProviderEventStatus,
-    options?: {
+    options: {
+      claimId: string;
       nowIso?: string;
       lastError?: string | null;
       userId?: string;
@@ -294,6 +295,7 @@ export class DatabaseService implements ILedgerRepository {
   }
 
   completeProviderEventWithEffects(params: {
+    claimId: string;
     eventKey: string;
     nowIso: string;
     userId?: string;

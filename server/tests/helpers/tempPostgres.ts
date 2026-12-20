@@ -128,7 +128,9 @@ export async function startTempPostgres(dbName = 'hot_test', options?: TempPostg
 
     return {
       url: isolatedUrl.toString(),
-      isExternal: true,
+      // Preserve local pg_dump/psql disaster-recovery coverage on the suite cluster.
+      isExternal: !(parsedBase.hostname === '127.0.0.1' && parsedBase.pathname === '/hot_local_suite'
+        && parsedBase.port === process.env.HOT_LOCAL_TEST_CLUSTER_PORT),
       binDir: findPgBinDir(),
       host: parsedBase.hostname || '127.0.0.1',
       port: Number(parsedBase.port || 5432),
