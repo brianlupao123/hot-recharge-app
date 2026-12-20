@@ -31,7 +31,7 @@ Executed `node "...\Checkpoint-4-wallet-audit.cjs"` from `server/` against isola
 | `BATCH-13` | `FIN-001` | Atomic wallet debit, durable order creation, execution phases & crash recovery | `VERIFIED` | `08fab9fa3cb777972bf0fd3a98f9ac0e9ff23647` |
 | `BATCH-14` | `FIN-002` | Durable provider-event lifecycle, leasing, atomic completion & callback recovery | `VERIFIED` | `2a51038d5ef1c7934448b2a6ff3623a39d0e8b98` |
 | `BATCH-15` | `FIN-003` | Pre-dispatch pause refusal vs post-dispatch idempotency & mobile recovery UX | `VERIFIED` | `f77b1ab4f161ff3a15a43be1543e954a2b6bb411` |
-| `BATCH-16` | All | Comprehensive financial integrity suite, >100-item FIFO fairness, mobile tests & PG16 concurrency benchmark | `VERIFIED` | `feat(batch-16): add comprehensive financial invariants, mobile recovery tests, and PG16 concurrency benchmark` |
+| `BATCH-16` | All | Comprehensive financial integrity suite, >100-item FIFO fairness, mobile tests & PG16 concurrency benchmark | `VERIFIED` | `edccfe3fa4966d992ef2abc6fd1761bccd9f2dd2` |
 
 ---
 
