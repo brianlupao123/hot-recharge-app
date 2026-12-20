@@ -51,3 +51,26 @@ The focused settlement suite passed 16/16. Two consecutive full gates passed on 
 On the initial repeat, BATCH-13 timed out while opening its first PostgreSQL connection, before creating the user or starting the rollback scenario (108/109 server). Only the locally spawned suite cluster now defaults to a 30-second connection timeout. Explicit overrides, application defaults, assertions and CI service settings are unchanged. The consecutive passes above are the clean reruns.
 
 The local PostgreSQL benchmark used 24 workers across 12 accounts and 264 operations. Of 120 submissions, 108 orders were delivered, four were declined and four timed out before recovery. The run included duplicate requests. The first recovery pass refunded the four pending timeouts. The second made no further change. All 24 deposit callbacks passed. No duplicate debits, missing credits, balance violations, deadlocks or outstanding work were reported. Confirmed settlement throughput was 30.52 per second on this machine. This short mocked run cannot establish production capacity.
+
+BATCH-21 commit `d63da80853ae54b9c1266d523f9ceba83d6b0493`.
+
+## Independent acceptance on the committed code
+
+All four independent Checkpoint 5 diagnostics were run without edits on the clean BATCH-21 commit. Both server runs reported unchanged source and the same fingerprint `61ed21062e1ccc55146b134be12b48708467bf8ef6ecd631f8e7bcd890b8444d`. The original and extended scripts count 29 checks in total.
+
+| Independent scenarios | JSON | PostgreSQL 16 | Mobile harness |
+| --- | ---: | ---: | ---: |
+| Original wallet, deposit and pause scenarios | 5/5 | 5/5 | 2/2 |
+| Extended settlement, recovery and mobile scenarios | 7/7 | 7/7 | 3/3 |
+| Total | 12/12 | 12/12 | 5/5 |
+
+The additional mobile-to-service runs passed 5/5 against JSON and 5/5 against PostgreSQL. These ten runs are excluded from the 29. PostgreSQL used a real disposable local cluster. JSON testing covered multiple handles within one process. The tests simulated mobile storage and provider responses.
+
+## Handback
+
+**Ready for controlled sandbox testing. Keep real payments blocked.** No live charge, merchant refund, deployment or production data access took place. The remaining release decisions include the following.
+
+- Reconcile ambiguous historical receipts before migration. Approve the funding and compensation policy. Assign every paid failure to an operator until delivery or refund evidence is verified.
+- Verify merchant integrations end to end in a provider sandbox. Keep incomplete payment methods unavailable. Confirm fiscal requirements with the responsible team.
+- Verify database certificates, continuous service, monitoring, backup restoration and point-in-time recovery in the target environment. The existing deployment configuration was left untouched.
+- Test on physical low-memory Android devices, then run production-like failover and peak-volume tests. The local benchmark alone cannot justify a national rollout.
