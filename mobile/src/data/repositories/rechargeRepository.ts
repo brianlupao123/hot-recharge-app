@@ -204,7 +204,12 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
         await updateLocal(pendingKey, null, () => null).catch(() => undefined);
       } catch (error) {
         if (!(error instanceof TransportError)) {
-          await updateLocal(pendingKey, null, () => null).catch(() => undefined);
+          const isPauseOrUncertain =
+            error instanceof HttpError &&
+            (error.status === 409 || error.status >= 500 || error.code === 'PURCHASES_PAUSED');
+          if (!isPauseOrUncertain) {
+            await updateLocal(pendingKey, null, () => null).catch(() => undefined);
+          }
           throw error;
         }
         let queuedSaved = true;
@@ -363,8 +368,18 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
                   )
                 )
                 .catch(() => undefined);
-            } else if (error instanceof HttpError && error.status === 409) {
-              // 409 Conflict / Pending: check status instead of crashing and blocking later orders!
+            } else if (error instanceof HttpError && error.status === 503 && (error.code === 'PURCHASES_PAUSED' || /paused/i.test(error.message))) {
+              // Known pre-dispatch purchase pause: keep original agentReference intact and continue processing unrelated items.
+              await updateLocal<QueuedTransaction[]>(outboxKey(scope), [], (queue) =>
+                queue.map((row) =>
+                  row.id === item.id
+                    ? { ...row, paused: true, retryCount: row.retryCount + 1, lastError: error.message }
+                    : row
+                )
+              );
+              continue;
+            } else if (error instanceof HttpError && (error.status === 409 || error.status >= 500)) {
+              // 409 Conflict / Pending or uncertain 5xx: check server status instead of crashing or dropping the reference.
               const existing = await service.auditTransactionStatus(item.id).catch(() => null);
               if (existing?.verificationSource === 'SERVER_VERIFIED' && existing.item) {
                 await updateLocal<QueuedTransaction[]>(outboxKey(scope), [], (queue) => queue.filter((row) => row.id !== item.id));

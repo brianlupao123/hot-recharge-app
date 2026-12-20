@@ -24,6 +24,8 @@ export interface StoredToken {
   lastVerifiedAt?: string;
   storageSaved?: boolean;
   storageWarning?: string;
+  orderStatus?: 'PAUSED' | 'COLLECTION_PENDING' | 'FULFILLMENT_PENDING' | 'DELIVERED' | 'FAILED' | 'REFUND_PENDING' | 'REFUNDED';
+  walletRefunded?: boolean;
 }
 
 export interface TransactionAuditResult {
@@ -47,6 +49,8 @@ export interface QueuedTransaction {
   payload: RechargeInput & { agentReference: string };
   createdAt: string;
   retryCount: number;
+  paused?: boolean;
+  lastError?: string;
 }
 
 export interface SavedMeter {

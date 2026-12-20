@@ -29,9 +29,9 @@ Executed `node "...\Checkpoint-4-wallet-audit.cjs"` from `server/` against isola
 | Batch | Defect | Summary | Status | Commit SHA |
 | :--- | :--- | :--- | :--- | :--- |
 | `BATCH-13` | `FIN-001` | Atomic wallet debit, durable order creation, execution phases & crash recovery | `VERIFIED` | `08fab9fa3cb777972bf0fd3a98f9ac0e9ff23647` |
-| `BATCH-14` | `FIN-002` | Durable provider-event lifecycle, leasing, atomic completion & callback recovery | `VERIFIED` | `feat(batch-14): implement durable provider-event lifecycle and atomic callback recovery` |
-| `BATCH-15` | `FIN-003` | Pre-dispatch pause refusal vs post-dispatch idempotency & mobile recovery UX | `IN PROGRESS` | pending |
-| `BATCH-16` | All | Comprehensive financial integrity suite, >100-item FIFO fairness, mobile tests & PG16 concurrency benchmark | `PENDING` | pending |
+| `BATCH-14` | `FIN-002` | Durable provider-event lifecycle, leasing, atomic completion & callback recovery | `VERIFIED` | `2a51038d5ef1c7934448b2a6ff3623a39d0e8b98` |
+| `BATCH-15` | `FIN-003` | Pre-dispatch pause refusal vs post-dispatch idempotency & mobile recovery UX | `VERIFIED` | `feat(batch-15): separate pre-dispatch pause refusals from post-dispatch idempotency protection` |
+| `BATCH-16` | All | Comprehensive financial integrity suite, >100-item FIFO fairness, mobile tests & PG16 concurrency benchmark | `IN PROGRESS` | pending |
 
 ---
 
@@ -62,9 +62,12 @@ Executed `node "...\Checkpoint-4-wallet-audit.cjs"` from `server/` against isola
   - `BATCH-14 migration 005` rollback & re-apply passed on PG16.
 
 ### `FIN-003` — Purchase-Pause Pre-Dispatch HTTP 503 Leaves Idempotency Claim Stranded (`HIGH`)
-- **Status:** `PENDING`
+- **Status:** `VERIFIED`
 - **Original Codex Reproduction:** Pause purchases; submit new `agentReference` (HTTP `503`); resume purchases; retry same `agentReference`.
 - **Independently Reproduced Baseline:** Identical on `temp-json` and `local-pg`: `paused: [503, "Temporary test pause"]`, `afterUnpause: [409, "Transaction confirmation is pending."]`, `mockCarrierCalls: 0`.
-- **Confirmed Root Cause:** `idempotency` claimed the key prior to the purchase-pause check and only released claims for `HttpError` with `status < 500`.
-- **Affected Files:** pending `BATCH-15`.
-- **Verification Evidence:** pending `BATCH-15`.
+- **Confirmed Root Cause:** `idempotency` claimed the key prior to the purchase-pause check and only released claims for `HttpError` with `status < 500`, stranding known pre-dispatch `503` refusals.
+- **Affected Files:** `server/src/middleware/{errorHandler,idempotency}.ts`, `server/src/modules/recharges/{service,routes}.ts`, `server/src/infrastructure/persistence/{ledgerStore,postgresLedgerStore,atomicJsonLedgerStore}.ts`, `mobile/src/core/http/apiClient.ts`, `mobile/src/domain/entities/recharge.ts`, `mobile/src/domain/services/purchaseOutcome.ts`, `mobile/src/data/repositories/rechargeRepository.ts`, `mobile/src/viewmodels/{usePaymentFlow,useAgentViewModel}.ts`, `server/tests/integration/batch15PauseAndIdempotency.test.ts`.
+- **Implementation Approach:** Tagged pre-dispatch pause refusals with `code: 'PURCHASES_PAUSED'`, `retryable: true`, `phase: 'PRE_DISPATCH'` (releasing claim safely without wallet debit or carrier call); kept post-dispatch `503`/timeout claims locked (`phase: 'EXTERNAL_UNCERTAIN'`, zero blanket 500/503 release); serialized pause checks with PostgreSQL `FOR SHARE` / `FOR UPDATE` on `system_controls`; persisted JSON `systemControls` across restarts; updated mobile client `HttpError`, `purchaseOutcome.ts` (all 9 outcome states + `classifyPurchaseError`), `rechargeRepository.ts` (retaining `pendingKey` and non-blocking paused outbox items), and ViewModels.
+- **Schema Changes:** None required beyond `BATCH-14` migration `005`.
+- **Verification Evidence (`verify-codex-gate.ps1`):** `PASS` — Server `89/89` (`0` failed, `0` skipped), Mobile `26/26` (`0` failed, `0` skipped), `0` TS errors.
+  - `BATCH-15 [json]` & `BATCH-15 [postgres]` (`2/2` passed): paused request returns `503 PURCHASES_PAUSED` with `0` debit and `0` carrier calls; duplicate while paused stays `503`; resume + gateway restart + same-reference retry succeeds once (`$20 -> $18`); existing confirmed reference replays `200 idempotent` while paused; pause/resume cycles succeed (`$17`); changed payload on same ref returns `409`; post-dispatch genuine upstream `503` and timeout hold funds and keep `409` duplicate protection; status/webhooks/recovery/refunds continue while paused (`$16 + $5 deposit = $21`); simultaneous pause race never strands or double-debits (`$20`).

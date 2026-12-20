@@ -4,7 +4,12 @@ import { expireSession, getSession } from '../storage/secureSessionStore';
 
 export class TransportError extends Error {}
 export class HttpError extends Error {
-  constructor(message: string, public readonly status: number, public readonly retryAfter: string | null) {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly retryAfter: string | null,
+    public readonly code?: string
+  ) {
     super(message);
   }
 }
@@ -58,9 +63,13 @@ function createClient(base: string) {
     }
     if (!response.ok) {
       const retryAfter = response.headers.get('Retry-After');
+      const code =
+        data && typeof data === 'object' && typeof (data as Record<string, unknown>).code === 'string'
+          ? String((data as Record<string, unknown>).code)
+          : undefined;
       emitNetwork({ kind: 'http_error', status: response.status, retryAfter });
       if (response.status === 401 && token) await expireSession(token).catch(() => undefined);
-      throw new HttpError(errorMessage(data) ?? ('The gateway returned HTTP ' + response.status + '.'), response.status, retryAfter);
+      throw new HttpError(errorMessage(data) ?? ('The gateway returned HTTP ' + response.status + '.'), response.status, retryAfter, code);
     }
     if (raw.trim() && (data === undefined || typeof data === 'string')) throw new Error('The gateway returned an unexpected response.');
     emitNetwork({ kind: 'ok' });

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ApiService, rechargeRepository } from '../data/repositories/rechargeRepository';
-import { classifyPurchaseOutcome } from '../domain/services/purchaseOutcome';
+import { classifyPurchaseError, classifyPurchaseOutcome } from '../domain/services/purchaseOutcome';
 import type { RechargeResult, Currency } from '../domain/entities/recharge';
 
 export interface PaymentOrder {
@@ -69,7 +69,8 @@ export function usePaymentFlow(onSuccess: (result: RechargeResult) => void) {
       const warnSuffix = outcome.storageWarning ? ' ' + outcome.storageWarning : '';
       show(`${outcome.headline}: ${outcome.detail}${warnSuffix}`);
     } catch (error) {
-      show(error instanceof Error ? error.message : 'The order could not be confirmed.');
+      const outcome = classifyPurchaseError(error as { status?: number; code?: string; message?: string });
+      show(`${outcome.headline}: ${outcome.detail}`);
     } finally {
       busy.current = false;
     }
