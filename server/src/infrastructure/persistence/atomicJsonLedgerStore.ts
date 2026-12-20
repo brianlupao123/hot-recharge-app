@@ -9,10 +9,12 @@ import type {
   DbRecoveryException,
   DbReservation,
   DbTransaction,
-  DbUser
+  DbUser,
+  RecoveryCategory
 } from '../../domain/entities/ledger';
 import { Money } from '../../domain/value-objects/Money';
 import {
+  AtomicWalletOrderResult,
   CANDIDATE_IDENTIFIERS,
   ClaimIdempotencyResult,
   computeCommissionAmount,
@@ -82,6 +84,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         paymentOrders: parsed.paymentOrders ?? {},
         providerEvents: parsed.providerEvents ?? {},
         recoveryExceptions: parsed.recoveryExceptions ?? [],
+        systemControls: parsed.systemControls ?? fallback.systemControls,
         meta: parsed.meta ?? fallback.meta
       };
     } catch {
@@ -122,8 +125,10 @@ export class AtomicJsonLedgerStore implements LedgerStore {
   async mutate<T>(change: (state: LedgerState) => T): Promise<T> {
     return this.enqueue(async () => {
       const state = await this.load();
-      const result = change(state);
-      await this.persist(state);
+      const working = structuredClone(state);
+      const result = change(working);
+      await this.persist(working);
+      this.state = working;
       return result;
     });
   }
@@ -249,11 +254,12 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     return this.mutate(state => this.saveTxInState(state, tx));
   }
 
-  getTransactions({ userId, nullUserOnly, limit = 50, offset = 0, fromIso, toIso, status }: Parameters<LedgerStore['getTransactions']>[0]): Promise<DbTransaction[]> {
+  getTransactions({ userId, nullUserOnly, limit = 50, offset = 0, fromIso, toIso, status, sortOrder = 'desc' }: Parameters<LedgerStore['getTransactions']>[0]): Promise<DbTransaction[]> {
     const safeOffset = Math.max(0, Math.trunc(offset));
     const safeLimit = Number.isFinite(limit) ? Math.max(0, Math.trunc(limit)) : undefined;
     const fromMs = fromIso ? Date.parse(fromIso) : undefined;
     const toMs = toIso ? Date.parse(toIso) : undefined;
+    const dir = sortOrder === 'asc' ? 1 : -1;
     return this.read(state => {
       const filtered = state.transactions
         .filter(item => (nullUserOnly ? !item.userId : (!userId || item.userId === userId)))
@@ -264,7 +270,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
           if (toMs !== undefined && Number.isFinite(toMs) && ts > toMs) return false;
           return true;
         })
-        .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp) || b.id.localeCompare(a.id));
+        .sort((a, b) => ((Date.parse(a.timestamp) - Date.parse(b.timestamp)) || a.id.localeCompare(b.id)) * dir);
       const slice = safeLimit === undefined ? filtered.slice(safeOffset) : filtered.slice(safeOffset, safeOffset + safeLimit);
       return structuredClone(slice);
     });
@@ -556,6 +562,15 @@ export class AtomicJsonLedgerStore implements LedgerStore {
           }
         }
       }
+      if (sideEffects?.refundOrder) {
+        this.applyRefundInState(
+          state,
+          sideEffects.refundOrder.orderId,
+          sideEffects.refundOrder.reason,
+          sideEffects.refundOrder.exceptionId ?? `EXC-REF-${sideEffects.refundOrder.orderId}`,
+          'REFUND_ISSUED'
+        );
+      }
       state.idempotency[key] = { owner, hash, expiresAt, response };
       return response;
     });
@@ -576,10 +591,11 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         if (reservation && resolved.status === 'SUCCESS') reservation.status = 'COMPLETED';
       }
       const idempKey = options?.completionKey || options?.fallbackKey;
-      if (idempKey && state.idempotency[idempKey]?.response) {
-        const resp = state.idempotency[idempKey].response!;
+      if (idempKey && state.idempotency[idempKey]) {
+        const existing = state.idempotency[idempKey];
+        const resp = existing.response ?? {};
         const envelope = 'reservation' in resp ? 'reservation' : 'recharge';
-        state.idempotency[idempKey].response = { ...resp, success: resolved.status !== 'FAILED', [envelope]: resolved };
+        existing.response = { ...resp, success: resolved.status !== 'FAILED', [envelope]: resolved };
       }
       return resolved;
     });
@@ -673,16 +689,202 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     });
   }
 
-  listPendingOrders(limit = 100): Promise<DbPaymentOrder[]> {
+  listPendingOrders(limit = 100, offset = 0): Promise<DbPaymentOrder[]> {
+    const safeLimit = Math.max(1, Math.min(Math.trunc(limit), 500));
+    const safeOffset = Math.max(0, Math.trunc(offset));
     const pendingStatuses = new Set(['INITIATED', 'COLLECTION_PENDING', 'COLLECTION_CONFIRMED', 'WALLET_DEBITED', 'FULFILLMENT_PENDING']);
     return this.read(state =>
       structuredClone(
         Object.values(state.paymentOrders ?? {})
           .filter(item => pendingStatuses.has(item.status))
-          .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
-          .slice(0, limit)
+          .sort((a, b) => (Date.parse(a.createdAt) - Date.parse(b.createdAt)) || a.orderId.localeCompare(b.orderId))
+          .slice(safeOffset, safeOffset + safeLimit)
       )
     );
+  }
+
+  debitWalletAndCreateOrder(params: {
+    order: DbPaymentOrder;
+    checkNotPaused?: boolean;
+  }): Promise<AtomicWalletOrderResult> {
+    return this.enqueue(async () => {
+      const state = await this.load();
+      if (params.checkNotPaused && state.systemControls?.purchasesPaused) {
+        return { kind: 'paused' as const, pauseReason: state.systemControls.pauseReason ?? null };
+      }
+      const orders = state.paymentOrders ?? {};
+      if (
+        orders[params.order.orderId]
+        || Object.values(orders).some(item => item.agentReference === params.order.agentReference)
+        || state.transactions.some(item => item.agentReference === params.order.agentReference)
+      ) {
+        return { kind: 'duplicate_reference' as const };
+      }
+      if (!params.order.userId) return { kind: 'not_found' as const };
+
+      const working = structuredClone(state);
+      const user = working.users.find(item => item.id === params.order.userId);
+      if (!user) return { kind: 'not_found' as const };
+      const adjusted = this.applyBalanceDelta(user, params.order.currency, -params.order.amount, params.order.accountTypeId);
+      if (!adjusted.ok) return { kind: 'insufficient_funds' as const };
+
+      const persistedOrder: DbPaymentOrder = {
+        ...params.order,
+        status: 'WALLET_DEBITED',
+        walletDebited: true,
+        walletRefunded: false
+      };
+      working.paymentOrders ??= {};
+      working.paymentOrders[persistedOrder.orderId] = persistedOrder;
+
+      await this.persist(working);
+      this.state = working;
+      return { kind: 'created' as const, order: structuredClone(persistedOrder), balance: adjusted.balance };
+    });
+  }
+
+  transitionOrderToDispatching(orderId: string, nowIso = new Date().toISOString()): Promise<boolean> {
+    return this.enqueue(async () => {
+      const state = await this.load();
+      const current = state.paymentOrders?.[orderId];
+      if (!current || current.status !== 'WALLET_DEBITED') return false;
+      const working = structuredClone(state);
+      const order = working.paymentOrders![orderId];
+      order.status = 'FULFILLMENT_PENDING';
+      order.updatedAt = nowIso;
+      await this.persist(working);
+      this.state = working;
+      return true;
+    });
+  }
+
+  private applyRefundInState(
+    state: LedgerState,
+    orderId: string,
+    reason: string,
+    exceptionId: string,
+    category: RecoveryCategory = 'REFUND_ISSUED',
+    nowIso = new Date().toISOString()
+  ): { refunded: boolean; alreadyRefunded: boolean } {
+    state.paymentOrders ??= {};
+    const order = state.paymentOrders[orderId];
+    if (!order) return { refunded: false, alreadyRefunded: false };
+    if (order.walletRefunded) return { refunded: false, alreadyRefunded: true };
+    if (!order.walletDebited || !order.userId) return { refunded: false, alreadyRefunded: false };
+    const user = state.users.find(item => item.id === order.userId);
+    if (!user) return { refunded: false, alreadyRefunded: false };
+    const adjusted = this.applyBalanceDelta(user, order.currency, order.amount, order.accountTypeId);
+    if (!adjusted.ok) return { refunded: false, alreadyRefunded: false };
+    order.walletRefunded = true;
+    order.status = 'REFUNDED';
+    order.statusReason = reason;
+    order.updatedAt = nowIso;
+    state.recoveryExceptions ??= [];
+    if (!state.recoveryExceptions.some(item => item.id === exceptionId)) {
+      state.recoveryExceptions.unshift({
+        id: exceptionId,
+        orderId: order.orderId,
+        agentReference: order.agentReference,
+        userId: order.userId,
+        category,
+        amount: order.amount,
+        currency: order.currency,
+        resolved: true,
+        createdAt: nowIso,
+        detail: reason
+      });
+    }
+    return { refunded: true, alreadyRefunded: false };
+  }
+
+  finalizeOrderRecovery(params: {
+    orderId: string;
+    agentReference: string;
+    outcome: 'SUCCESS' | 'FAILED' | 'PRE_DISPATCH_REFUND';
+    nowIso: string;
+    transaction?: DbTransaction;
+    reason?: string;
+    idempotencyKey?: string;
+    idempotencyOwner?: string;
+    idempotencyResponse?: Record<string, any>;
+    refundExceptionCategory?: RecoveryCategory;
+  }): Promise<{ settled: boolean; refunded: boolean; alreadyFinalized: boolean }> {
+    return this.mutate(state => {
+      state.paymentOrders ??= {};
+      const order = state.paymentOrders[params.orderId];
+      if (!order) return { settled: false, refunded: false, alreadyFinalized: false };
+      if (order.status === 'DELIVERED' || order.status === 'REFUNDED') {
+        return { settled: false, refunded: false, alreadyFinalized: true };
+      }
+
+      if (params.outcome === 'PRE_DISPATCH_REFUND') {
+        if (order.status !== 'WALLET_DEBITED' || order.walletRefunded) {
+          return { settled: false, refunded: false, alreadyFinalized: order.walletRefunded };
+        }
+        if (params.transaction) this.saveTxInState(state, params.transaction);
+        const refund = this.applyRefundInState(
+          state,
+          order.orderId,
+          params.reason || 'Pre-dispatch crash recovery refund before carrier submission.',
+          `EXC-REF-${order.orderId}`,
+          params.refundExceptionCategory ?? 'REFUND_ISSUED',
+          params.nowIso
+        );
+        if (params.idempotencyKey && params.idempotencyResponse) {
+          const existing = state.idempotency[params.idempotencyKey];
+          state.idempotency[params.idempotencyKey] = {
+            owner: existing?.owner ?? params.idempotencyOwner ?? order.userId ?? '',
+            hash: existing?.hash ?? '',
+            expiresAt: existing?.expiresAt ?? (Date.parse(params.nowIso) + 24 * 60 * 60_000),
+            response: params.idempotencyResponse
+          };
+        }
+        return { settled: false, refunded: refund.refunded, alreadyFinalized: false };
+      }
+
+      let settled = false;
+      let refunded = false;
+      if (params.transaction) this.saveTxInState(state, params.transaction);
+
+      if (params.outcome === 'SUCCESS') {
+        order.status = 'DELIVERED';
+        order.statusReason = params.reason ?? order.statusReason;
+        order.updatedAt = params.nowIso;
+        settled = true;
+      } else if (order.walletDebited && !order.walletRefunded) {
+        const res = this.applyRefundInState(
+          state,
+          order.orderId,
+          params.reason || 'Refunded automatically after confirmed upstream failure.',
+          `EXC-REF-${order.orderId}`,
+          params.refundExceptionCategory ?? 'REFUND_ISSUED',
+          params.nowIso
+        );
+        refunded = res.refunded;
+      } else {
+        order.status = 'FAILED';
+        order.statusReason = params.reason ?? order.statusReason;
+        order.updatedAt = params.nowIso;
+      }
+
+      if (params.idempotencyKey && (params.idempotencyResponse || state.idempotency[params.idempotencyKey])) {
+        const existing = state.idempotency[params.idempotencyKey];
+        if (params.idempotencyResponse) {
+          state.idempotency[params.idempotencyKey] = {
+            owner: existing?.owner ?? params.idempotencyOwner ?? order.userId ?? '',
+            hash: existing?.hash ?? '',
+            expiresAt: existing?.expiresAt ?? (Date.parse(params.nowIso) + 24 * 60 * 60_000),
+            response: params.idempotencyResponse
+          };
+        } else if (existing && params.transaction) {
+          const resp = existing.response ?? {};
+          const envelope = 'reservation' in resp ? 'reservation' : 'recharge';
+          existing.response = { ...resp, success: params.transaction.status !== 'FAILED', [envelope]: params.transaction };
+        }
+      }
+
+      return { settled, refunded, alreadyFinalized: false };
+    });
   }
 
   recordProviderEvent(event: DbProviderEvent): Promise<{ duplicate: boolean }> {
@@ -738,37 +940,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     reason: string,
     exceptionId = `EXC-REF-${orderId}`
   ): Promise<{ refunded: boolean; alreadyRefunded: boolean }> {
-    return this.mutate(state => {
-      state.paymentOrders ??= {};
-      const order = state.paymentOrders[orderId];
-      if (!order) return { refunded: false, alreadyRefunded: false };
-      if (order.walletRefunded) return { refunded: false, alreadyRefunded: true };
-      if (!order.walletDebited || !order.userId) return { refunded: false, alreadyRefunded: false };
-      const user = state.users.find(item => item.id === order.userId);
-      if (!user) return { refunded: false, alreadyRefunded: false };
-      const adjusted = this.applyBalanceDelta(user, order.currency, order.amount, order.accountTypeId);
-      if (!adjusted.ok) return { refunded: false, alreadyRefunded: false };
-      order.walletRefunded = true;
-      order.status = 'REFUNDED';
-      order.statusReason = reason;
-      order.updatedAt = new Date().toISOString();
-      state.recoveryExceptions ??= [];
-      if (!state.recoveryExceptions.some(item => item.id === exceptionId)) {
-        state.recoveryExceptions.unshift({
-          id: exceptionId,
-          orderId: order.orderId,
-          agentReference: order.agentReference,
-          userId: order.userId,
-          category: 'REFUND_ISSUED',
-          amount: order.amount,
-          currency: order.currency,
-          resolved: true,
-          createdAt: order.updatedAt,
-          detail: reason
-        });
-      }
-      return { refunded: true, alreadyRefunded: false };
-    });
+    return this.mutate(state => this.applyRefundInState(state, orderId, reason, exceptionId, 'REFUND_ISSUED'));
   }
 
   getSystemControls(): Promise<SystemControls> {

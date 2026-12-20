@@ -7,7 +7,8 @@ import type {
   DbReservation,
   DbTransaction,
   DbUser,
-  PaymentOrderStatus
+  PaymentOrderStatus,
+  RecoveryCategory
 } from '../../domain/entities/ledger';
 import { statutoryTaxPolicy } from '../../domain/tariffs/statutoryTaxPolicy';
 import { Money } from '../../domain/value-objects/Money';
@@ -81,8 +82,20 @@ export interface IdempotentSideEffects {
     walletDebited?: boolean;
     walletRefunded?: boolean;
   };
+  refundOrder?: {
+    orderId: string;
+    reason: string;
+    exceptionId?: string;
+  };
   balanceAdjustment?: { userId: string; currency: 'USD' | 'ZiG'; delta: number; accountTypeId?: 1 | 2 | 3 | 4 };
 }
+
+export type AtomicWalletOrderResult =
+  | { kind: 'created'; order: DbPaymentOrder; balance: number }
+  | { kind: 'paused'; pauseReason: string | null }
+  | { kind: 'duplicate_reference' }
+  | { kind: 'not_found' }
+  | { kind: 'insufficient_funds' };
 
 export interface TransactionQueryOptions {
   userId?: string;
@@ -92,6 +105,7 @@ export interface TransactionQueryOptions {
   fromIso?: string;
   toIso?: string;
   status?: DbTransaction['status'];
+  sortOrder?: 'asc' | 'desc';
 }
 
 export interface CategoryBreakdown {
@@ -265,7 +279,24 @@ export interface LedgerStore {
   consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now: number): Promise<RateLimitCheckResult>;
   upsertPaymentOrder(order: DbPaymentOrder): Promise<DbPaymentOrder>;
   getPaymentOrder(idOrRef: string): Promise<DbPaymentOrder | undefined>;
-  listPendingOrders(limit?: number): Promise<DbPaymentOrder[]>;
+  listPendingOrders(limit?: number, offset?: number): Promise<DbPaymentOrder[]>;
+  debitWalletAndCreateOrder(params: {
+    order: DbPaymentOrder;
+    checkNotPaused?: boolean;
+  }): Promise<AtomicWalletOrderResult>;
+  transitionOrderToDispatching(orderId: string, nowIso?: string): Promise<boolean>;
+  finalizeOrderRecovery(params: {
+    orderId: string;
+    agentReference: string;
+    outcome: 'SUCCESS' | 'FAILED' | 'PRE_DISPATCH_REFUND';
+    nowIso: string;
+    transaction?: DbTransaction;
+    reason?: string;
+    idempotencyKey?: string;
+    idempotencyOwner?: string;
+    idempotencyResponse?: Record<string, any>;
+    refundExceptionCategory?: RecoveryCategory;
+  }): Promise<{ settled: boolean; refunded: boolean; alreadyFinalized: boolean }>;
   recordProviderEvent(event: DbProviderEvent): Promise<{ duplicate: boolean }>;
   recordRecoveryException(entry: DbRecoveryException): Promise<void>;
   listRecoveryExceptions(limit?: number): Promise<DbRecoveryException[]>;

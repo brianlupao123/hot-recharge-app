@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { IdempotentSideEffects } from '../infrastructure/persistence/ledgerStore';
 import type { DatabaseService } from '../services/database';
-import { HttpError } from './errorHandler';
+import { HttpError, type FinancialExecutionPhase } from './errorHandler';
 
 const REPLAY_MS = 24 * 60 * 60_000;
 const instanceLocks = new WeakMap<DatabaseService, Map<string, Promise<unknown>>>();
@@ -17,6 +17,11 @@ function locksFor(database: DatabaseService): Map<string, Promise<unknown>> {
 
 export type JsonResult = Record<string, any>;
 export type Commit = { response: JsonResult; sideEffects?: IdempotentSideEffects };
+
+export interface IdempotencyContext {
+  readonly phase: FinancialExecutionPhase | 'UNSPECIFIED';
+  markPhase(phase: FinancialExecutionPhase): void;
+}
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -37,7 +42,7 @@ export async function idempotency(
   key: string,
   owner: string,
   payload: unknown,
-  execute: () => Promise<Commit>
+  execute: (ctx: IdempotencyContext) => Promise<Commit>
 ): Promise<JsonResult> {
   const hash = payloadDigest(payload);
   const locks = locksFor(database);
@@ -60,13 +65,27 @@ export async function idempotency(
       throw new HttpError(409, message);
     }
 
+    const state: { phase: FinancialExecutionPhase | 'UNSPECIFIED' } = { phase: 'UNSPECIFIED' };
+    const ctx: IdempotencyContext = {
+      get phase() {
+        return state.phase;
+      },
+      markPhase(next: FinancialExecutionPhase) {
+        state.phase = next;
+      }
+    };
+
     let result: Commit;
     try {
-      result = await execute();
+      result = await execute(ctx);
     } catch (error) {
-      if (error instanceof HttpError && error.status < 500) {
+      if (state.phase === 'VALIDATION' || state.phase === 'PRE_DISPATCH') {
+        await database.releaseIdempotency(key);
+      } else if (state.phase === 'UNSPECIFIED' && error instanceof HttpError && error.status < 500) {
         await database.releaseIdempotency(key);
       }
+      // LOCAL_COMMITTED, EXTERNAL_DISPATCHED, EXTERNAL_UNCERTAIN, DEFINITIVE_SUCCESS,
+      // DEFINITIVE_FAILURE, and REFUND_COMPLETED never release the idempotency claim.
       throw error;
     }
 

@@ -7,7 +7,8 @@ import type {
   DbRecoveryException,
   DbReservation,
   DbTransaction,
-  DbUser
+  DbUser,
+  RecoveryCategory
 } from '../domain/entities/ledger';
 import type { ILedgerRepository } from '../domain/repositories/ILedgerRepository';
 import { configuredLedgerStore } from '../infrastructure/persistence/configuredLedgerStore';
@@ -239,8 +240,31 @@ export class DatabaseService implements ILedgerRepository {
     return this.store.getPaymentOrder(idOrRef);
   }
 
-  listPendingOrders(limit = 100) {
-    return this.store.listPendingOrders(limit);
+  listPendingOrders(limit = 100, offset = 0) {
+    return this.store.listPendingOrders(limit, offset);
+  }
+
+  debitWalletAndCreateOrder(params: { order: DbPaymentOrder; checkNotPaused?: boolean }) {
+    return this.store.debitWalletAndCreateOrder(params);
+  }
+
+  transitionOrderToDispatching(orderId: string, nowIso?: string) {
+    return this.store.transitionOrderToDispatching(orderId, nowIso);
+  }
+
+  finalizeOrderRecovery(params: {
+    orderId: string;
+    agentReference: string;
+    outcome: 'SUCCESS' | 'FAILED' | 'PRE_DISPATCH_REFUND';
+    nowIso: string;
+    transaction?: DbTransaction;
+    reason?: string;
+    idempotencyKey?: string;
+    idempotencyOwner?: string;
+    idempotencyResponse?: Record<string, any>;
+    refundExceptionCategory?: RecoveryCategory;
+  }) {
+    return this.store.finalizeOrderRecovery(params);
   }
 
   recordProviderEvent(event: DbProviderEvent) {

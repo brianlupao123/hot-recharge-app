@@ -142,7 +142,8 @@ export function rechargeRoutes(services: AppServices) {
     if (controls.purchasesPaused) {
       throw new HttpError(
         503,
-        controls.pauseReason || 'New payment initiations are temporarily paused while pending transactions and refunds reconcile.'
+        controls.pauseReason || 'New payment initiations are temporarily paused while pending transactions and refunds reconcile.',
+        { code: 'PURCHASES_PAUSED', retryable: true, phase: 'PRE_DISPATCH' }
       );
     }
     await database.expireStaleReservations(new Date().toISOString());
@@ -178,6 +179,28 @@ export function rechargeRoutes(services: AppServices) {
 
     const nowIso = new Date().toISOString();
     const canSettleSandboxDeposit = purpose === 'deposit' && preview && !services.config.production && req.user && database === services.database;
+    const baseOrder = {
+      orderId: paymentReference,
+      agentReference: rechargeReference ? `PAY-${rechargeReference}-${paymentReference}` : paymentReference,
+      userId: req.user?.id,
+      purpose: resolvedPurpose,
+      paymentMethod,
+      amount,
+      currency,
+      accountTypeId: (currency === 'USD' ? 3 : 1) as 1 | 3,
+      rechargeReference: typeof rechargeReference === 'string' ? rechargeReference : undefined,
+      walletDebited: false,
+      walletRefunded: false,
+      createdAt: nowIso
+    };
+    // Persist durable collection intent BEFORE external provider dispatch.
+    await database.upsertPaymentOrder({
+      ...baseOrder,
+      status: 'INITIATED',
+      updatedAt: nowIso,
+      statusReason: 'Payment collection intent persisted prior to provider dispatch.'
+    });
+
     const collection = await adapter.initiateCollection(
       { orderId: paymentReference, amount, currency, phoneNumber: phoneNumber.trim(), purpose: resolvedPurpose },
       services.config,
@@ -191,21 +214,10 @@ export function rechargeRoutes(services: AppServices) {
         : 'COLLECTION_PENDING';
 
     await database.upsertPaymentOrder({
-      orderId: paymentReference,
-      agentReference: rechargeReference ? `PAY-${rechargeReference}-${paymentReference}` : paymentReference,
-      userId: req.user?.id,
-      purpose: resolvedPurpose,
-      paymentMethod,
-      amount,
-      currency,
-      accountTypeId: currency === 'USD' ? 3 : 1,
+      ...baseOrder,
       status: orderStatus,
       providerReference: collection.providerReference,
-      rechargeReference: typeof rechargeReference === 'string' ? rechargeReference : undefined,
-      walletDebited: false,
-      walletRefunded: false,
-      createdAt: nowIso,
-      updatedAt: nowIso,
+      updatedAt: new Date().toISOString(),
       statusReason: collection.message
     });
 

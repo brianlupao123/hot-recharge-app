@@ -1,8 +1,31 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
 
+export type FinancialExecutionPhase =
+  | 'VALIDATION'
+  | 'PRE_DISPATCH'
+  | 'LOCAL_COMMITTED'
+  | 'EXTERNAL_DISPATCHED'
+  | 'EXTERNAL_UNCERTAIN'
+  | 'DEFINITIVE_SUCCESS'
+  | 'DEFINITIVE_FAILURE'
+  | 'REFUND_COMPLETED';
+
 export class HttpError extends Error {
-  constructor(public readonly status: number, message: string) {
+  constructor(
+    public readonly status: number,
+    message: string,
+    public readonly options?: { code?: string; retryable?: boolean; phase?: FinancialExecutionPhase }
+  ) {
     super(message);
+  }
+  get code(): string | undefined {
+    return this.options?.code;
+  }
+  get retryable(): boolean | undefined {
+    return this.options?.retryable;
+  }
+  get phase(): FinancialExecutionPhase | undefined {
+    return this.options?.phase;
   }
 }
 
@@ -10,7 +33,12 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
   if (res.headersSent) return next(error);
   const bodyError = error?.type === 'entity.parse.failed' || error?.type === 'entity.too.large';
   if (error instanceof HttpError) {
-    res.status(error.status).json({ success: false, error: error.message });
+    res.status(error.status).json({
+      success: false,
+      error: error.message,
+      ...(error.code ? { code: error.code } : {}),
+      ...(error.retryable !== undefined ? { retryable: error.retryable } : {})
+    });
   } else if (bodyError) {
     res.status(error.status).json({ success: false, error: 'Invalid JSON request body.' });
   } else {

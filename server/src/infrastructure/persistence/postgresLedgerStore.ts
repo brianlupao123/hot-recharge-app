@@ -10,10 +10,12 @@ import type {
   DbRecoveryException,
   DbReservation,
   DbTransaction,
-  DbUser
+  DbUser,
+  RecoveryCategory
 } from '../../domain/entities/ledger';
 import { Money } from '../../domain/value-objects/Money';
 import {
+  AtomicWalletOrderResult,
   CANDIDATE_IDENTIFIERS,
   ClaimIdempotencyResult,
   DatabaseReadiness,
@@ -566,8 +568,9 @@ export class PostgresLedgerStore implements LedgerStore {
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const direction = options.sortOrder === 'asc' ? 'ASC' : 'DESC';
     params.push(safeLimit, safeOffset);
-    const sql = `SELECT data FROM hot_ledger.transactions ${whereClause} ORDER BY timestamp DESC, id DESC LIMIT $${params.length - 1} OFFSET $${params.length}`;
+    const sql = `SELECT data FROM hot_ledger.transactions ${whereClause} ORDER BY timestamp ${direction}, id ${direction} LIMIT $${params.length - 1} OFFSET $${params.length}`;
 
     return this.withClient(async client => {
       const { rows } = await client.query(sql, params);
@@ -987,6 +990,15 @@ export class PostgresLedgerStore implements LedgerStore {
           await this.upsertPaymentOrderSql(client, order);
         }
       }
+      if (sideEffects?.refundOrder) {
+        await this.refundOrderSql(
+          client,
+          sideEffects.refundOrder.orderId,
+          sideEffects.refundOrder.reason,
+          sideEffects.refundOrder.exceptionId ?? `EXC-REF-${sideEffects.refundOrder.orderId}`,
+          'REFUND_ISSUED'
+        );
+      }
       await client.query(
         `INSERT INTO hot_ledger.idempotency (key, expires_at, data)
          VALUES ($1, $2, $3::jsonb)
@@ -1029,10 +1041,11 @@ export class PostgresLedgerStore implements LedgerStore {
           'SELECT data, expires_at FROM hot_ledger.idempotency WHERE key = $1 FOR UPDATE',
           [idempKey]
         );
-        if (idempRes.rows.length > 0 && idempRes.rows[0].data?.response) {
-          const existing = idempRes.rows[0].data;
-          const envelope = 'reservation' in existing.response ? 'reservation' : 'recharge';
-          existing.response = { ...existing.response, success: resolved.status !== 'FAILED', [envelope]: resolved };
+        if (idempRes.rows.length > 0) {
+          const existing = idempRes.rows[0].data ?? {};
+          const prevResp = existing.response ?? {};
+          const envelope = 'reservation' in prevResp ? 'reservation' : 'recharge';
+          existing.response = { ...prevResp, success: resolved.status !== 'FAILED', [envelope]: resolved };
           await client.query('UPDATE hot_ledger.idempotency SET data = $2::jsonb WHERE key = $1', [
             idempKey,
             JSON.stringify(existing)
@@ -1216,18 +1229,113 @@ export class PostgresLedgerStore implements LedgerStore {
     });
   }
 
-  async listPendingOrders(limit = 100): Promise<DbPaymentOrder[]> {
+  async listPendingOrders(limit = 100, offset = 0): Promise<DbPaymentOrder[]> {
     await this.ensureReady();
     const safeLimit = Math.max(1, Math.min(Math.trunc(limit), 500));
+    const safeOffset = Math.max(0, Math.trunc(offset));
     return this.withClient(async client => {
       const { rows } = await client.query(
         `SELECT data FROM hot_ledger.payment_orders
          WHERE status IN ('INITIATED', 'COLLECTION_PENDING', 'COLLECTION_CONFIRMED', 'WALLET_DEBITED', 'FULFILLMENT_PENDING')
-         ORDER BY updated_at DESC
-         LIMIT $1`,
-        [safeLimit]
+         ORDER BY created_at ASC, order_id ASC
+         LIMIT $1 OFFSET $2`,
+        [safeLimit, safeOffset]
       );
       return rows.map(row => row.data as DbPaymentOrder);
+    });
+  }
+
+  async debitWalletAndCreateOrder(params: {
+    order: DbPaymentOrder;
+    checkNotPaused?: boolean;
+  }): Promise<AtomicWalletOrderResult> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', async client => {
+      if (params.checkNotPaused) {
+        const ctrl = await client.query(
+          'SELECT purchases_paused, pause_reason FROM hot_ledger.system_controls WHERE singleton_id = 1 FOR SHARE'
+        );
+        if (ctrl.rows[0]?.purchases_paused) {
+          return {
+            kind: 'paused' as const,
+            pauseReason: ctrl.rows[0].pause_reason ? String(ctrl.rows[0].pause_reason) : null
+          };
+        }
+      }
+
+      const dupTx = await client.query(
+        'SELECT 1 FROM hot_ledger.transactions WHERE agent_reference = $1 LIMIT 1',
+        [params.order.agentReference]
+      );
+      const dupOrd = await client.query(
+        'SELECT 1 FROM hot_ledger.payment_orders WHERE order_id = $1 OR agent_reference = $2 LIMIT 1',
+        [params.order.orderId, params.order.agentReference]
+      );
+      if (dupTx.rows.length > 0 || dupOrd.rows.length > 0) {
+        return { kind: 'duplicate_reference' as const };
+      }
+
+      if (!params.order.userId) return { kind: 'not_found' as const };
+      const adjusted = await this.adjustStockAccountSql(
+        client,
+        params.order.userId,
+        params.order.currency,
+        -params.order.amount,
+        params.order.accountTypeId
+      );
+      if (!adjusted.ok) return { kind: adjusted.reason };
+
+      const persistedOrder: DbPaymentOrder = {
+        ...params.order,
+        status: 'WALLET_DEBITED',
+        walletDebited: true,
+        walletRefunded: false
+      };
+      const amountCents = Money.minorUnits(persistedOrder.amount);
+      // Plain INSERT (no ON CONFLICT DO UPDATE): any failure or constraint conflict rolls back the wallet debit.
+      await client.query(
+        `INSERT INTO hot_ledger.payment_orders
+         (order_id, agent_reference, user_id, purpose, payment_method, product_id, target, amount_cents, currency, account_type_id, status, provider_reference, recharge_reference, wallet_debited, wallet_refunded, created_at, updated_at, expires_at, data)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb)`,
+        [
+          persistedOrder.orderId,
+          persistedOrder.agentReference,
+          persistedOrder.userId ?? null,
+          persistedOrder.purpose,
+          persistedOrder.paymentMethod,
+          persistedOrder.productId ?? null,
+          persistedOrder.target ?? null,
+          amountCents,
+          persistedOrder.currency,
+          persistedOrder.accountTypeId,
+          persistedOrder.status,
+          persistedOrder.providerReference ?? null,
+          persistedOrder.rechargeReference ?? null,
+          true,
+          false,
+          persistedOrder.createdAt,
+          persistedOrder.updatedAt,
+          persistedOrder.expiresAt ?? null,
+          JSON.stringify(persistedOrder)
+        ]
+      );
+      return { kind: 'created' as const, order: persistedOrder, balance: adjusted.balance };
+    });
+  }
+
+  async transitionOrderToDispatching(orderId: string, nowIso = new Date().toISOString()): Promise<boolean> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', async client => {
+      const res = await client.query(
+        `UPDATE hot_ledger.payment_orders
+         SET status = 'FULFILLMENT_PENDING',
+             updated_at = $2::timestamptz,
+             data = jsonb_set(jsonb_set(data, '{status}', '"FULFILLMENT_PENDING"'::jsonb), '{updatedAt}', to_jsonb($2::text))
+         WHERE order_id = $1 AND status = 'WALLET_DEBITED'
+         RETURNING order_id`,
+        [orderId, nowIso]
+      );
+      return res.rows.length > 0;
     });
   }
 
@@ -1307,54 +1415,195 @@ export class PostgresLedgerStore implements LedgerStore {
     });
   }
 
+  private async refundOrderSql(
+    client: SqlClient,
+    orderId: string,
+    reason: string,
+    exceptionId: string,
+    category: RecoveryCategory = 'REFUND_ISSUED',
+    now = new Date().toISOString()
+  ): Promise<{ refunded: boolean; alreadyRefunded: boolean }> {
+    const orderRes = await client.query(
+      'SELECT data FROM hot_ledger.payment_orders WHERE order_id = $1 FOR UPDATE',
+      [orderId]
+    );
+    if (orderRes.rows.length === 0) return { refunded: false, alreadyRefunded: false };
+    const order = orderRes.rows[0].data as DbPaymentOrder;
+    if (order.walletRefunded) return { refunded: false, alreadyRefunded: true };
+    if (!order.walletDebited || !order.userId) return { refunded: false, alreadyRefunded: false };
+
+    const adjusted = await this.adjustStockAccountSql(client, order.userId, order.currency, order.amount, order.accountTypeId);
+    if (!adjusted.ok) return { refunded: false, alreadyRefunded: false };
+
+    const updatedOrder: DbPaymentOrder = {
+      ...order,
+      walletRefunded: true,
+      status: 'REFUNDED',
+      statusReason: reason,
+      updatedAt: now
+    };
+    await this.upsertPaymentOrderSql(client, updatedOrder);
+
+    const exc: DbRecoveryException = {
+      id: exceptionId,
+      orderId: order.orderId,
+      agentReference: order.agentReference,
+      userId: order.userId,
+      category,
+      amount: order.amount,
+      currency: order.currency,
+      resolved: true,
+      createdAt: now,
+      detail: reason
+    };
+    await client.query(
+      `INSERT INTO hot_ledger.recovery_exceptions (id, order_id, agent_reference, user_id, category, amount_cents, currency, resolved, created_at, data)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
+       ON CONFLICT (id) DO NOTHING`,
+      [exc.id, exc.orderId, exc.agentReference, exc.userId, exc.category, Money.minorUnits(exc.amount), exc.currency, true, exc.createdAt, JSON.stringify(exc)]
+    );
+    return { refunded: true, alreadyRefunded: false };
+  }
+
   async refundOrderToWallet(
     orderId: string,
     reason: string,
     exceptionId = `EXC-REF-${orderId}`
   ): Promise<{ refunded: boolean; alreadyRefunded: boolean }> {
     await this.ensureReady();
+    return this.transaction('BEGIN', client => this.refundOrderSql(client, orderId, reason, exceptionId, 'REFUND_ISSUED'));
+  }
+
+  async finalizeOrderRecovery(params: {
+    orderId: string;
+    agentReference: string;
+    outcome: 'SUCCESS' | 'FAILED' | 'PRE_DISPATCH_REFUND';
+    nowIso: string;
+    transaction?: DbTransaction;
+    reason?: string;
+    idempotencyKey?: string;
+    idempotencyOwner?: string;
+    idempotencyResponse?: Record<string, any>;
+    refundExceptionCategory?: RecoveryCategory;
+  }): Promise<{ settled: boolean; refunded: boolean; alreadyFinalized: boolean }> {
+    await this.ensureReady();
     return this.transaction('BEGIN', async client => {
       const orderRes = await client.query(
         'SELECT data FROM hot_ledger.payment_orders WHERE order_id = $1 FOR UPDATE',
-        [orderId]
+        [params.orderId]
       );
-      if (orderRes.rows.length === 0) return { refunded: false, alreadyRefunded: false };
+      if (orderRes.rows.length === 0) return { settled: false, refunded: false, alreadyFinalized: false };
       const order = orderRes.rows[0].data as DbPaymentOrder;
-      if (order.walletRefunded) return { refunded: false, alreadyRefunded: true };
-      if (!order.walletDebited || !order.userId) return { refunded: false, alreadyRefunded: false };
+      if (order.status === 'DELIVERED' || order.status === 'REFUNDED') {
+        return { settled: false, refunded: false, alreadyFinalized: true };
+      }
 
-      const adjusted = await this.adjustStockAccountSql(client, order.userId, order.currency, order.amount, order.accountTypeId);
-      if (!adjusted.ok) return { refunded: false, alreadyRefunded: false };
+      if (params.outcome === 'PRE_DISPATCH_REFUND') {
+        if (order.status !== 'WALLET_DEBITED' || order.walletRefunded) {
+          return { settled: false, refunded: false, alreadyFinalized: order.walletRefunded };
+        }
+        if (params.transaction) await this.upsertTxSql(client, params.transaction);
+        const refund = await this.refundOrderSql(
+          client,
+          order.orderId,
+          params.reason || 'Pre-dispatch crash recovery refund before carrier submission.',
+          `EXC-REF-${order.orderId}`,
+          params.refundExceptionCategory ?? 'REFUND_ISSUED',
+          params.nowIso
+        );
+        if (params.idempotencyKey && params.idempotencyResponse) {
+          const expiresAt = Date.parse(params.nowIso) + 24 * 60 * 60_000;
+          await client.query(
+            `INSERT INTO hot_ledger.idempotency (key, expires_at, data)
+             VALUES ($1, $2, $3::jsonb)
+             ON CONFLICT (key) DO UPDATE SET
+               data = jsonb_set(hot_ledger.idempotency.data, '{response}', $4::jsonb)`,
+            [
+              params.idempotencyKey,
+              expiresAt,
+              JSON.stringify({
+                owner: params.idempotencyOwner ?? order.userId ?? '',
+                hash: '',
+                expiresAt,
+                response: params.idempotencyResponse
+              }),
+              JSON.stringify(params.idempotencyResponse)
+            ]
+          );
+        }
+        return { settled: false, refunded: refund.refunded, alreadyFinalized: false };
+      }
 
-      const now = new Date().toISOString();
-      const updatedOrder: DbPaymentOrder = {
-        ...order,
-        walletRefunded: true,
-        status: 'REFUNDED',
-        statusReason: reason,
-        updatedAt: now
-      };
-      await this.upsertPaymentOrderSql(client, updatedOrder);
+      let settled = false;
+      let refunded = false;
+      if (params.transaction) await this.upsertTxSql(client, params.transaction);
 
-      const exc: DbRecoveryException = {
-        id: exceptionId,
-        orderId: order.orderId,
-        agentReference: order.agentReference,
-        userId: order.userId,
-        category: 'REFUND_ISSUED',
-        amount: order.amount,
-        currency: order.currency,
-        resolved: true,
-        createdAt: now,
-        detail: reason
-      };
-      await client.query(
-        `INSERT INTO hot_ledger.recovery_exceptions (id, order_id, agent_reference, user_id, category, amount_cents, currency, resolved, created_at, data)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
-         ON CONFLICT (id) DO NOTHING`,
-        [exc.id, exc.orderId, exc.agentReference, exc.userId, exc.category, Money.minorUnits(exc.amount), exc.currency, true, exc.createdAt, JSON.stringify(exc)]
-      );
-      return { refunded: true, alreadyRefunded: false };
+      if (params.outcome === 'SUCCESS') {
+        await this.upsertPaymentOrderSql(client, {
+          ...order,
+          status: 'DELIVERED',
+          updatedAt: params.nowIso,
+          statusReason: params.reason ?? order.statusReason
+        });
+        settled = true;
+      } else if (order.walletDebited && !order.walletRefunded) {
+        const res = await this.refundOrderSql(
+          client,
+          order.orderId,
+          params.reason || 'Refunded automatically after confirmed upstream failure.',
+          `EXC-REF-${order.orderId}`,
+          params.refundExceptionCategory ?? 'REFUND_ISSUED',
+          params.nowIso
+        );
+        refunded = res.refunded;
+      } else {
+        await this.upsertPaymentOrderSql(client, {
+          ...order,
+          status: 'FAILED',
+          updatedAt: params.nowIso,
+          statusReason: params.reason ?? order.statusReason
+        });
+      }
+
+      if (params.idempotencyKey) {
+        if (params.idempotencyResponse) {
+          const expiresAt = Date.parse(params.nowIso) + 24 * 60 * 60_000;
+          await client.query(
+            `INSERT INTO hot_ledger.idempotency (key, expires_at, data)
+             VALUES ($1, $2, $3::jsonb)
+             ON CONFLICT (key) DO UPDATE SET
+               data = jsonb_set(hot_ledger.idempotency.data, '{response}', $4::jsonb)`,
+            [
+              params.idempotencyKey,
+              expiresAt,
+              JSON.stringify({
+                owner: params.idempotencyOwner ?? order.userId ?? '',
+                hash: '',
+                expiresAt,
+                response: params.idempotencyResponse
+              }),
+              JSON.stringify(params.idempotencyResponse)
+            ]
+          );
+        } else if (params.transaction) {
+          const idempRes = await client.query(
+            'SELECT data FROM hot_ledger.idempotency WHERE key = $1 FOR UPDATE',
+            [params.idempotencyKey]
+          );
+          if (idempRes.rows.length > 0) {
+            const existing = idempRes.rows[0].data ?? {};
+            const prevResp = existing.response ?? {};
+            const envelope = 'reservation' in prevResp ? 'reservation' : 'recharge';
+            existing.response = { ...prevResp, success: params.transaction.status !== 'FAILED', [envelope]: params.transaction };
+            await client.query('UPDATE hot_ledger.idempotency SET data = $2::jsonb WHERE key = $1', [
+              params.idempotencyKey,
+              JSON.stringify(existing)
+            ]);
+          }
+        }
+      }
+
+      return { settled, refunded, alreadyFinalized: false };
     });
   }
 
@@ -1454,6 +1703,7 @@ export class PostgresLedgerStore implements LedgerStore {
   }): Promise<SystemControls> {
     await this.ensureReady();
     return this.transaction('BEGIN', async client => {
+      await client.query('SELECT singleton_id FROM hot_ledger.system_controls WHERE singleton_id = 1 FOR UPDATE');
       const now = new Date().toISOString();
       const { rows } = await client.query(
         `INSERT INTO hot_ledger.system_controls (singleton_id, purchases_paused, pause_reason, updated_at, updated_by)

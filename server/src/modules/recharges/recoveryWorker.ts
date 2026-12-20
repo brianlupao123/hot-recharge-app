@@ -1,3 +1,4 @@
+import type { DbPaymentOrder, DbTransaction } from '../../domain/entities/ledger';
 import type { IHotV3Gateway } from '../../domain/repositories/IHotV3Gateway';
 import { completionReference } from '../../infrastructure/hot-v3/hotRechargeV3Adapter';
 import type { DatabaseService } from '../../services/database';
@@ -17,7 +18,13 @@ export class RechargeRecoveryWorker {
   constructor(
     private readonly database: DatabaseService,
     private readonly gateway: IHotV3Gateway,
-    private readonly options: { intervalMs?: number; staleExceptionMs?: number } = {}
+    private readonly options: {
+      intervalMs?: number;
+      staleExceptionMs?: number;
+      dispatchLeaseMs?: number;
+      pageSize?: number;
+      maxItemsPerCycle?: number;
+    } = {}
   ) {}
 
   start(): void {
@@ -60,10 +67,31 @@ export class RechargeRecoveryWorker {
 
   private async executeCycle(nowIso: string): Promise<RecoveryCycleSummary> {
     const expiredReservations = await this.database.expireStaleReservations(nowIso);
-    const pendingTxs = await this.database.getTransactions(100, undefined, { status: 'PENDING' });
-    const pendingOrders = await this.database.listPendingOrders(100);
+    const pageSize = Math.max(1, Math.min(this.options.pageSize ?? 100, 500));
+    const maxItems = Math.max(pageSize, this.options.maxItemsPerCycle ?? 500);
+    const pendingTxs: DbTransaction[] = [];
+    for (let offset = 0; offset < maxItems; offset += pageSize) {
+      const chunkSize = Math.min(pageSize, maxItems - offset);
+      const chunk = await this.database.getTransactions(chunkSize, undefined, {
+        status: 'PENDING',
+        sortOrder: 'asc',
+        offset
+      });
+      pendingTxs.push(...chunk);
+      if (chunk.length < chunkSize) break;
+    }
+
+    const pendingOrders: DbPaymentOrder[] = [];
+    for (let offset = 0; offset < maxItems; offset += pageSize) {
+      const chunkSize = Math.min(pageSize, maxItems - offset);
+      const chunk = await this.database.listPendingOrders(chunkSize, offset);
+      pendingOrders.push(...chunk);
+      if (chunk.length < chunkSize) break;
+    }
+
     const seenAgentRefs = new Set<string>();
     const staleThresholdMs = this.options.staleExceptionMs ?? 10 * 60_000;
+    const dispatchLeaseMs = this.options.dispatchLeaseMs ?? 2 * 60_000;
     const nowMs = Date.parse(nowIso);
 
     let settled = 0;
@@ -93,6 +121,35 @@ export class RechargeRecoveryWorker {
         continue;
       }
 
+      const linkedOrder = await this.database.getPaymentOrder(tx.agentReference);
+      const resolvedTx: DbTransaction = {
+        ...tx,
+        reference: recovered.reference || tx.reference,
+        status: recovered.status,
+        message: recovered.message,
+        receiptNumber: recovered.receiptNumber || tx.receiptNumber,
+        token: recovered.token || tx.token,
+        pin: recovered.pin || tx.pin,
+        pinSerial: recovered.pinSerial || tx.pinSerial,
+        kwh: recovered.kwh ?? tx.kwh
+      };
+
+      if (linkedOrder) {
+        const outcome = await this.database.finalizeOrderRecovery({
+          orderId: linkedOrder.orderId,
+          agentReference: tx.agentReference,
+          outcome: recovered.status === 'SUCCESS' ? 'SUCCESS' : 'FAILED',
+          nowIso,
+          transaction: resolvedTx,
+          reason: recovered.message || (recovered.status === 'FAILED' ? 'Refunded automatically after background upstream failure check.' : undefined),
+          idempotencyKey: completion ? 'complete:' + tx.agentReference : 'recharge:' + tx.agentReference,
+          idempotencyOwner: tx.userId
+        });
+        if (outcome.settled) settled++;
+        if (outcome.refunded) refunded++;
+        continue;
+      }
+
       const finalTx = await this.database.reconcilePendingTransaction(
         tx.agentReference,
         current => ({
@@ -111,34 +168,7 @@ export class RechargeRecoveryWorker {
           fallbackKey: 'recharge:' + tx.agentReference
         }
       );
-
-      const linkedOrder = await this.database.getPaymentOrder(tx.agentReference);
-      if (finalTx?.status === 'SUCCESS') {
-        settled++;
-        if (linkedOrder) {
-          await this.database.upsertPaymentOrder({
-            ...linkedOrder,
-            status: 'DELIVERED',
-            updatedAt: nowIso,
-            statusReason: finalTx.message
-          });
-        }
-      } else if (finalTx?.status === 'FAILED') {
-        if (linkedOrder && linkedOrder.walletDebited && !linkedOrder.walletRefunded) {
-          const outcome = await this.database.refundOrderToWallet(
-            linkedOrder.orderId,
-            finalTx.message || 'Refunded automatically after background upstream failure check.'
-          );
-          if (outcome.refunded) refunded++;
-        } else if (linkedOrder) {
-          await this.database.upsertPaymentOrder({
-            ...linkedOrder,
-            status: 'FAILED',
-            updatedAt: nowIso,
-            statusReason: finalTx.message
-          });
-        }
-      }
+      if (finalTx?.status === 'SUCCESS') settled++;
     }
 
     // Crash recovery for WALLET_DEBITED / FULFILLMENT_PENDING orders whose transaction row was interrupted before write
@@ -147,14 +177,20 @@ export class RechargeRecoveryWorker {
       if (order.status !== 'WALLET_DEBITED' && order.status !== 'FULFILLMENT_PENDING') continue;
       const existingTx = await this.database.getTransactionByReference(order.agentReference);
       if (existingTx && existingTx.status === 'SUCCESS') {
-        await this.database.upsertPaymentOrder({ ...order, status: 'DELIVERED', updatedAt: nowIso });
-        settled++;
+        const res = await this.database.finalizeOrderRecovery({
+          orderId: order.orderId,
+          agentReference: order.agentReference,
+          outcome: 'SUCCESS',
+          nowIso,
+          reason: existingTx.message
+        });
+        if (res.settled) settled++;
         continue;
       }
 
       const recovered = await this.gateway.checkTransaction(order.agentReference).catch(() => undefined);
       if (recovered?.status === 'SUCCESS') {
-        await this.database.saveTransaction({
+        const tx: DbTransaction = {
           id: 'TXN-' + order.agentReference,
           userId: order.userId,
           reference: recovered.reference || order.agentReference,
@@ -176,16 +212,21 @@ export class RechargeRecoveryWorker {
           pinSerial: recovered.pinSerial,
           kwh: recovered.kwh,
           paymentRail: order.paymentMethod
+        };
+        const res = await this.database.finalizeOrderRecovery({
+          orderId: order.orderId,
+          agentReference: order.agentReference,
+          outcome: 'SUCCESS',
+          nowIso,
+          transaction: tx,
+          reason: recovered.message,
+          idempotencyKey: 'recharge:' + order.agentReference,
+          idempotencyOwner: order.userId,
+          idempotencyResponse: { success: true, recharge: tx }
         });
-        await this.database.upsertPaymentOrder({
-          ...order,
-          status: 'DELIVERED',
-          updatedAt: nowIso,
-          statusReason: recovered.message
-        });
-        settled++;
+        if (res.settled) settled++;
       } else if (recovered?.status === 'FAILED') {
-        await this.database.saveTransaction({
+        const tx: DbTransaction = {
           id: 'TXN-' + order.agentReference,
           userId: order.userId,
           reference: recovered.reference || order.agentReference,
@@ -203,16 +244,69 @@ export class RechargeRecoveryWorker {
           message: recovered.message,
           timestamp: nowIso,
           paymentRail: order.paymentMethod
+        };
+        const res = await this.database.finalizeOrderRecovery({
+          orderId: order.orderId,
+          agentReference: order.agentReference,
+          outcome: 'FAILED',
+          nowIso,
+          transaction: tx,
+          reason: recovered.message || 'Crash recovery refund after upstream failure.',
+          idempotencyKey: 'recharge:' + order.agentReference,
+          idempotencyOwner: order.userId,
+          idempotencyResponse: { success: false, recharge: tx }
         });
-        if (order.walletDebited && !order.walletRefunded) {
-          const outcome = await this.database.refundOrderToWallet(
-            order.orderId,
-            recovered.message || 'Crash recovery refund after upstream failure.'
-          );
-          if (outcome.refunded) refunded++;
-        }
+        if (res.refunded) refunded++;
+      } else if (order.status === 'WALLET_DEBITED' && nowMs - Date.parse(order.updatedAt) >= dispatchLeaseMs) {
+        // Order never transitioned to FULFILLMENT_PENDING (crash occurred between local debit commit and dispatch arming).
+        const tx: DbTransaction = {
+          id: 'TXN-' + order.agentReference,
+          userId: order.userId,
+          reference: order.agentReference,
+          agentReference: order.agentReference,
+          productId: order.productId ?? 100,
+          productName: 'Recovered Order #' + (order.productId ?? 100),
+          target: order.target ?? '',
+          amount: order.amount,
+          currency: order.currency,
+          accountTypeId: order.accountTypeId,
+          receiptNumber: order.agentReference,
+          status: 'FAILED',
+          vatRate: 0,
+          vatAmount: 0,
+          message: 'Refunded automatically: gateway restarted before upstream dispatch began.',
+          timestamp: nowIso,
+          paymentRail: order.paymentMethod
+        };
+        const res = await this.database.finalizeOrderRecovery({
+          orderId: order.orderId,
+          agentReference: order.agentReference,
+          outcome: 'PRE_DISPATCH_REFUND',
+          nowIso,
+          transaction: tx,
+          reason: 'Refunded automatically: order remained WALLET_DEBITED past dispatch lease with no upstream record.',
+          idempotencyKey: 'recharge:' + order.agentReference,
+          idempotencyOwner: order.userId,
+          idempotencyResponse: { success: false, recharge: tx }
+        });
+        if (res.refunded) refunded++;
+        else stillPending++;
       } else {
         stillPending++;
+        if (order.status === 'FULFILLMENT_PENDING' && nowMs - Date.parse(order.createdAt) >= staleThresholdMs) {
+          await this.database.recordRecoveryException({
+            id: `EXC-TIMEOUT-${order.agentReference}`,
+            orderId: order.orderId,
+            agentReference: order.agentReference,
+            userId: order.userId,
+            category: 'UPSTREAM_TIMEOUT_PENDING',
+            amount: order.amount,
+            currency: order.currency,
+            resolved: false,
+            createdAt: nowIso,
+            detail: `Order ${order.agentReference} remains FULFILLMENT_PENDING beyond reconciliation window.`
+          });
+        }
       }
     }
 
