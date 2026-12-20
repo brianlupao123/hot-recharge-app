@@ -41,6 +41,8 @@ export interface DbTransaction {
   message?: string;
   timestamp: string;
   paymentRail?: string;
+  // Persisted with the transaction so delayed carrier failures also have an owner.
+  collection?: { eventKey: string; orderId?: string };
 }
 
 export interface DbReservation {

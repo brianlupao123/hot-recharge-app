@@ -13,3 +13,11 @@ A new claim token per attempt and ownership checks under the event lock or JSON 
 The first two gate attempts exposed demo fixture funding, a below-minimum currency fixture, and local initdb timeouts. The fixture uses synthetic live-mode configuration and an amount valid in both currencies. The runner creates one local cluster per suite and a separate database for each test, retaining the local backup and restore exercise.
 
 Gate passed with 99/99 server tests and 28/28 mobile tests. Both TypeScript checks passed. Zero skipped.
+
+BATCH-17 commit `7ef16b75beafd69dc02bd37e6d46929926c9f67c`.
+
+## BATCH-18 · FIN-005 and FIN-006
+
+Carrier PENDING remains recoverable under the original completion reference. A paid failure creates one unresolved reconciliation case in the same write as the transaction, including delayed failures. External refunds require verification by the reconciliation team. No automatic wallet conversion is assumed. Late credit requires verified pre-dispatch expiry.
+
+Gate passed with 101/101 server tests and 28/28 mobile tests. Both TypeScript checks passed. Zero skipped.

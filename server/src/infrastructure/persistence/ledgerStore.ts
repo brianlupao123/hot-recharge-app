@@ -74,6 +74,7 @@ export interface OperationalMetrics {
 }
 
 export interface IdempotentSideEffects {
+  providerClaim?: { eventKey: string; claimId: string };
   transaction?: DbTransaction;
   reservation?: DbReservation;
   reservationStatus?: { reference: string; status: DbReservation['status'] };

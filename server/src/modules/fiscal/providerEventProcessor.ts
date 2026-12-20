@@ -197,7 +197,7 @@ export class ProviderEventProcessor {
             agentReference: tx.agentReference,
             confirmed: false,
             confirmationData: `Provider reported ${rawStatus}`
-          });
+          }, { eventKey, claimId });
           await this.database.markProviderEventStatus(eventKey, 'PROCESSED', {
             claimId, nowIso,
             orderId: order?.orderId,
@@ -410,88 +410,92 @@ export class ProviderEventProcessor {
           && reservation?.status === 'RESERVED'
           && Date.parse(reservation.expiresAt) > Date.parse(nowIso);
 
-        if (isReservationLive) {
-          if (linkedOrder) {
-            await this.database.upsertPaymentOrder({
-              ...linkedOrder,
-              status: 'COLLECTION_CONFIRMED',
-              providerReference: cleanRef,
-              updatedAt: nowIso,
-              statusReason: `Confirmed via ${provider} callback ${cleanRef}.`
-            });
-          }
-          await new RechargeService(this.database, this.liveGateway, transaction.userId).complete({
+        const settlement = {
+          claimId, nowIso, userId, orderId: linkedOrder?.orderId,
+          reservationReference: transaction.agentReference, purpose: 'recharge_settlement' as const,
+          amount: validAmount, currency: validCurrency
+        };
+        const review = async (detail: string): Promise<ProviderEventProcessResult> => {
+          // The transaction write also records a definitive decline atomically. Replays
+          // and historical incomplete attempts converge on the same case identifier.
+          await this.database.recordRecoveryException({
+            id: 'EXC-COLLECTION-' + eventKey, orderId: linkedOrder?.orderId,
+            userId, agentReference: transaction.agentReference, amount: validAmount, currency: validCurrency,
+            category: 'PROVIDER_EVENT_MANUAL_REVIEW', resolved: false, createdAt: nowIso,
+            detail: detail + ' Collection ' + eventKey + ' requires reconciliation before compensation.'
+          });
+          await this.database.markProviderEventStatus(eventKey, 'MANUAL_REVIEW', { ...settlement, lastError: detail });
+          return { httpStatus: 200, duplicate: false, settled: false, responseCode: '01', message: detail };
+        };
+        if (transaction.collection && transaction.collection.eventKey !== eventKey) {
+          return review('Another collection already exists for this reservation.');
+        }
+
+        const dispatched = await this.database.hasIdempotencyKey('complete:' + transaction.agentReference);
+        let outcome = transaction.status;
+        if (isReservationLive && !dispatched) {
+          // Revalidate ownership before dispatch. The service validates it again
+          // under the same lock as the transaction and order writes.
+          await this.database.markProviderEventStatus(eventKey, 'PROCESSING', settlement);
+          const result = await new RechargeService(this.database, this.liveGateway, transaction.userId).complete({
             agentReference: transaction.agentReference,
             confirmed: true,
-            confirmationData: `${provider}:${cleanRef}`
-          });
-          await this.database.markProviderEventStatus(eventKey, 'PROCESSED', {
-            claimId, nowIso,
-            userId,
-            orderId: linkedOrder?.orderId,
-            reservationReference: transaction.agentReference,
-            purpose: 'recharge_settlement',
-            amount: validAmount,
-            currency: validCurrency,
-            lastError: null
-          });
-        } else if (transaction.status === 'SUCCESS') {
-          await this.database.markProviderEventStatus(eventKey, 'PROCESSED', {
-            claimId, nowIso,
-            userId,
-            orderId: linkedOrder?.orderId,
-            reservationReference: transaction.agentReference,
-            purpose: 'recharge_settlement',
-            amount: validAmount,
-            currency: validCurrency,
-            lastError: null
-          });
-          return {
-            httpStatus: 200,
-            duplicate: false,
-            settled: false,
-            responseCode: '00',
-            message: 'Already settled.'
-          };
-        } else {
-          // Late callback after reservation expired/cancelled/failed -> atomic wallet credit + exception + PROCESSED!
-          await this.database.completeProviderEventWithEffects({
-            claimId, eventKey,
-            nowIso,
-            userId,
-            orderId: linkedOrder?.orderId,
-            reservationReference: transaction.agentReference,
-            purpose: 'late_expiry_refund',
-            amount: validAmount,
-            currency: validCurrency,
-            balanceAdjustment: {
-              userId,
-              currency: validCurrency,
-              delta: validAmount,
-              accountTypeId: validCurrency === 'USD' ? 3 : 1
-            },
-            orderStatusUpdate: linkedOrder
-              ? {
-                  orderId: linkedOrder.orderId,
-                  status: 'REFUNDED',
-                  walletRefunded: true,
-                  statusReason: `Late ${provider} confirmation after reservation ${transaction.status}; credited to wallet.`
-                }
-              : undefined,
-            recoveryException: {
-              id: `EXC-LATE-${provider}-${cleanRef}`,
-              orderId: linkedOrder?.orderId,
-              agentReference: transaction.agentReference,
-              userId,
-              category: 'LATE_PAYMENT_AFTER_EXPIRY',
-              amount: validAmount,
-              currency: validCurrency,
-              resolved: true,
-              createdAt: nowIso,
-              detail: `Late ${provider} payment ${cleanRef} arrived after reservation status ${reservation?.status ?? transaction.status}; credited customer wallet without fulfilling expired order.`
-            }
-          });
+            confirmationData: provider + ':' + cleanRef
+          }, { eventKey, claimId });
+          outcome = result.recharge.status;
         }
+        if (outcome === 'FAILED') return review('Payment collected but carrier fulfillment failed.');
+        if (outcome === 'PENDING' || outcome === 'SUCCESS') {
+          // PROCESSED acknowledges the receipt. PENDING stays in the transaction
+          // recovery queue under the same completion reference until confirmed.
+          await this.database.markProviderEventStatus(eventKey, 'PROCESSED', { ...settlement, lastError: null });
+          const delivered = outcome === 'SUCCESS';
+          return {
+            httpStatus: 200, duplicate: false, settled: delivered, responseCode: delivered ? '00' : '01',
+            message: delivered ? 'Delivery confirmed.' : 'Payment received. Awaiting carrier confirmation.'
+          };
+        }
+        if (dispatched || reservation?.status !== 'EXPIRED' || transaction.status !== 'RESERVED' ||
+            (linkedOrder && linkedOrder.status !== 'EXPIRED')) {
+          return review('Unable to prove expiry before carrier dispatch.');
+        }
+        // Only a confirmed pre-dispatch expiry can use the late-payment credit.
+        await this.database.completeProviderEventWithEffects({
+          claimId, eventKey,
+          nowIso,
+          userId,
+          orderId: linkedOrder?.orderId,
+          reservationReference: transaction.agentReference,
+          purpose: 'late_expiry_refund',
+          amount: validAmount,
+          currency: validCurrency,
+          balanceAdjustment: {
+            userId,
+            currency: validCurrency,
+            delta: validAmount,
+            accountTypeId: validCurrency === 'USD' ? 3 : 1
+          },
+          orderStatusUpdate: linkedOrder
+            ? {
+                orderId: linkedOrder.orderId,
+                status: 'REFUNDED',
+                walletRefunded: true,
+                statusReason: `Late ${provider} confirmation after reservation ${transaction.status}; credited to wallet.`
+              }
+            : undefined,
+          recoveryException: {
+            id: `EXC-LATE-${provider}-${cleanRef}`,
+            orderId: linkedOrder?.orderId,
+            agentReference: transaction.agentReference,
+            userId,
+            category: 'LATE_PAYMENT_AFTER_EXPIRY',
+            amount: validAmount,
+            currency: validCurrency,
+            resolved: true,
+            createdAt: nowIso,
+            detail: `Late ${provider} payment ${cleanRef} arrived after reservation status ${reservation?.status ?? transaction.status}; credited customer wallet without fulfilling expired order.`
+          }
+        });
         return {
           httpStatus: 200,
           duplicate: false,
@@ -534,7 +538,7 @@ export class ProviderEventProcessor {
           : 'OneMoney webhook acknowledged'
       };
     } catch (error) {
-      if (error instanceof HttpError && error.status < 500) {
+      if (error instanceof HttpError && error.status < 500 && error.status !== 409) {
         throw error;
       }
       await this.database.markProviderEventStatus(eventKey, 'RETRY_PENDING', {
@@ -555,7 +559,7 @@ export class ProviderEventProcessor {
           transactionStatus: summary.rawStatus ?? (event.outcome === 'PAID' ? 'COMPLETED' : event.outcome),
           amount: event.amount ?? summary.amount,
           currency: event.currency ?? summary.currency,
-          clientCorrelator: event.orderId ?? summary.related,
+          clientCorrelator: summary.related ?? event.orderId,
           userId: event.userId ?? summary.userId
         }
       : {
@@ -563,7 +567,7 @@ export class ProviderEventProcessor {
           status: summary.rawStatus ?? (event.outcome === 'PAID' ? 'SUCCESS' : event.outcome),
           amount: event.amount ?? summary.amount,
           currency: event.currency ?? summary.currency,
-          agentReference: event.orderId ?? summary.related,
+          agentReference: summary.related ?? event.orderId,
           userId: event.userId ?? summary.userId
         };
 

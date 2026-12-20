@@ -1,4 +1,4 @@
-import { identityConflict, requireActiveClaim } from '../../domain/services/providerEventGuard';
+import { collectionReview, identityConflict, requireActiveClaim } from '../../domain/services/providerEventGuard';
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -344,6 +344,8 @@ export class PostgresLedgerStore implements LedgerStore {
       await client.query('SELECT id FROM hot_ledger.transactions WHERE agent_reference = $1 FOR UPDATE', [tx.agentReference])
     ).rows[0];
     const record = normalizeLedgerTransaction(tx, existing?.id);
+    const review = collectionReview(record);
+    if (review) await this.insertRecoveryException(client, review);
     const amountCents = Money.minorUnits(record.amount);
     const vatCents = Money.minorUnits(record.vatAmount);
 
@@ -950,6 +952,15 @@ export class PostgresLedgerStore implements LedgerStore {
   ): Promise<Record<string, any>> {
     await this.ensureReady();
     return this.transaction('BEGIN', async client => {
+      if (sideEffects?.providerClaim) {
+        const locked = await client.query(
+          'SELECT * FROM hot_ledger.provider_events WHERE event_key = $1 FOR UPDATE',
+          [sideEffects.providerClaim.eventKey]
+        );
+        const event = locked.rows[0] && this.hydrateProviderEventRow(locked.rows[0]);
+        if (!event) throw new Error('Missing payment claim.');
+        requireActiveClaim(event, sideEffects.providerClaim.claimId, new Date().toISOString());
+      }
       if (sideEffects?.balanceAdjustment) {
         const { userId, currency, delta, accountTypeId } = sideEffects.balanceAdjustment;
         const adjusted = await this.adjustStockAccountSql(client, userId, currency, delta, accountTypeId);
@@ -1764,27 +1775,29 @@ export class PostgresLedgerStore implements LedgerStore {
     });
   }
 
+  private async insertRecoveryException(client: SqlClient, entry: DbRecoveryException) {
+    await client.query(
+      `INSERT INTO hot_ledger.recovery_exceptions (id, order_id, agent_reference, user_id, category, amount_cents, currency, resolved, created_at, data)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        entry.id,
+        entry.orderId ?? null,
+        entry.agentReference ?? null,
+        entry.userId ?? null,
+        entry.category,
+        Money.minorUnits(entry.amount),
+        entry.currency,
+        entry.resolved,
+        entry.createdAt,
+        JSON.stringify(entry)
+      ]
+    );
+  }
+
   async recordRecoveryException(entry: DbRecoveryException): Promise<void> {
     await this.ensureReady();
-    await this.transaction('BEGIN', async client => {
-      await client.query(
-        `INSERT INTO hot_ledger.recovery_exceptions (id, order_id, agent_reference, user_id, category, amount_cents, currency, resolved, created_at, data)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
-         ON CONFLICT (id) DO NOTHING`,
-        [
-          entry.id,
-          entry.orderId ?? null,
-          entry.agentReference ?? null,
-          entry.userId ?? null,
-          entry.category,
-          Money.minorUnits(entry.amount),
-          entry.currency,
-          entry.resolved,
-          entry.createdAt,
-          JSON.stringify(entry)
-        ]
-      );
-    });
+    await this.transaction('BEGIN', client => this.insertRecoveryException(client, entry));
   }
 
   async listRecoveryExceptions(limit = 100): Promise<DbRecoveryException[]> {

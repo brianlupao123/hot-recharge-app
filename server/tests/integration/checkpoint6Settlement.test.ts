@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { readConfig } from '../../src/config';
+import { RechargeRecoveryWorker } from '../../src/modules/recharges/recoveryWorker';
 import { ProviderEventProcessor } from '../../src/modules/fiscal/providerEventProcessor';
 import type { IHotV3Gateway } from '../../src/domain/repositories/IHotV3Gateway';
 import type { DbProviderEvent } from '../../src/domain/entities/ledger';
@@ -79,6 +80,63 @@ for (const driver of ['json', 'postgres'] as const) {
       await assert.rejects(other.completeProviderEventWithEffects({ ...params, claimId: 'new' }), /claim/);
       assert.equal((await event('STALE')).status, 'MANUAL_REVIEW');
       assert.equal(await wallet(), 9);
+    });
+
+    await t.test('FIN-005/006 pending receipt replay, carrier outcomes and compensation ownership', async () => {
+      const worker = new RechargeRecoveryWorker(db, gateway, { requiredWebhookSignature: true });
+      for (const mode of ['resume', 'decline', 'late-decline', 'timeout'] as const) {
+        const ref = 'RES-' + mode;
+        const orderId = 'ORD-' + ref;
+        await db.saveTransaction({
+          id: 'TX-' + ref, userId: user.id, reference: ref, agentReference: ref, productId: 41,
+          productName: 'Test', target: '04192837461', amount: 2, currency: 'USD', accountTypeId: 4,
+          receiptNumber: 'R-' + ref, status: 'RESERVED', vatRate: 0, vatAmount: 0, timestamp: at()
+        });
+        await db.saveReservation({
+          reference: ref, productId: 41, target: '04192837461', amount: 2, currency: 'USD',
+          reservedAt: at(), expiresAt: at(900), status: 'RESERVED'
+        });
+        await db.upsertPaymentOrder({
+          orderId, agentReference: orderId, userId: user.id, purpose: 'recharge_settlement',
+          paymentMethod: 'EcoCash', amount: 2, currency: 'USD', accountTypeId: 3,
+          rechargeReference: ref, status: 'COLLECTION_PENDING', walletDebited: false,
+          walletRefunded: false, createdAt: at(), updatedAt: at()
+        });
+        let dispatched = 0;
+        const response = { reference: 'HOT-' + ref, agentReference: ref, message: 'mock',
+          amount: 2, currency: 'USD' as const, target: '04192837461', timestamp: at() };
+        gateway.checkTransaction = async () => undefined;
+        gateway.completeReservedRecharge = async () => {
+          dispatched++;
+          if (mode === 'timeout') throw new Error('lost carrier response');
+          return { ...response, status: mode === 'decline' ? 'FAILED' : 'PENDING' };
+        };
+        const mark = db.markProviderEventStatus.bind(db);
+        let interrupted = false;
+        db.markProviderEventStatus = async (key, status, opts) => {
+          if (mode === 'resume' && status === 'PROCESSED' && !interrupted) {
+            interrupted = true;
+            throw new Error('receipt write interrupted');
+          }
+          return mark(key, status, opts);
+        };
+        const callback = () => notify(mode, { clientCorrelator: orderId });
+        if (mode === 'resume') await assert.rejects(callback(), /interrupted/);
+        db.markProviderEventStatus = mark;
+        assert.equal((await callback()).settled, false);
+        assert.equal(interrupted, mode === 'resume');
+        assert.equal(await wallet(), 9);
+        gateway.checkTransaction = async () => ({ ...response, status: mode === 'late-decline' ? 'FAILED' : 'SUCCESS' });
+        await worker.runCycle();
+        await worker.runCycle();
+        assert.equal(dispatched, 1);
+        const failed = mode.includes('decline');
+        const cases = (await db.listRecoveryExceptions()).filter(r => r.agentReference === ref && !r.resolved);
+        assert.equal(cases.length, failed ? 1 : 0);
+        assert.equal((await db.getTransactionByReference(ref))?.status, failed ? 'FAILED' : 'SUCCESS');
+        assert.equal((await db.getPaymentOrder(orderId))?.status, failed ? 'FAILED' : 'DELIVERED');
+        assert.equal(await wallet(), 9);
+      }
     });
   });
 }

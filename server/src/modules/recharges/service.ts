@@ -206,7 +206,7 @@ export class RechargeService {
     });
   }
 
-  complete(body: ReturnType<typeof completeSchema>) {
+  complete(body: ReturnType<typeof completeSchema>, providerClaim?: { eventKey: string; claimId: string }) {
     const reference = body.agentReference;
     return idempotency(this.database, 'complete:' + reference, this.userId ?? '', body, async ctx => {
       ctx.markPhase('PRE_DISPATCH');
@@ -231,14 +231,23 @@ export class RechargeService {
           { ...stored, message: stored.message ?? 'Reserved recharge.' });
       } catch {
         ctx.markPhase('EXTERNAL_UNCERTAIN');
-        const recovered = await this.gateway.checkTransaction(completionReference(reference));
-        if (!recovered) throw new HttpError(502, 'Reserved settlement confirmation timed out.', { code: 'UPSTREAM_UNCERTAIN', phase: 'EXTERNAL_UNCERTAIN' });
-        recharge = recovered;
+        const recovered = await this.gateway.checkTransaction(completionReference(reference)).catch(() => undefined);
+        if (!recovered && providerClaim && body.confirmed) {
+          recharge = {
+            reference: stored.reference, agentReference: reference, currency: stored.currency, target: stored.target,
+            amount: stored.amount, status: 'PENDING', timestamp: new Date().toISOString(),
+            message: 'Collection received. Awaiting carrier confirmation.'
+          };
+        } else if (!recovered) throw new HttpError(502, 'Reserved settlement confirmation timed out.', { code: 'UPSTREAM_UNCERTAIN', phase: 'EXTERNAL_UNCERTAIN' });
+        else recharge = recovered;
       }
 
       const transaction: DbTransaction = {
         ...stored,
         ...this.reconciledFields(stored, recharge),
+        ...(providerClaim && body.confirmed
+          ? { collection: { eventKey: providerClaim.eventKey, orderId: linkedOrder?.orderId } }
+          : {}),
         timestamp: recharge.timestamp || stored.timestamp
       };
       const nextReservationStatus =
@@ -258,6 +267,7 @@ export class RechargeService {
         response: { success: !body.confirmed || recharge.status !== 'FAILED', recharge },
         sideEffects: {
           transaction,
+          providerClaim,
           reservationStatus: nextReservationStatus ? { reference, status: nextReservationStatus } : undefined,
           orderStatusUpdate: linkedOrder
             ? { orderId: linkedOrder.orderId, status: nextOrderStatus, statusReason: recharge.message }

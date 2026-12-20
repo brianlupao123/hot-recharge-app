@@ -1,4 +1,4 @@
-import { identityConflict, requireActiveClaim } from '../../domain/services/providerEventGuard';
+import { collectionReview, identityConflict, requireActiveClaim } from '../../domain/services/providerEventGuard';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
@@ -183,6 +183,8 @@ export class AtomicJsonLedgerStore implements LedgerStore {
   private saveTxInState(state: LedgerState, tx: DbTransaction): DbTransaction {
     const previous = state.transactions.find(item => item.agentReference === tx.agentReference);
     const record = normalizeLedgerTransaction(tx, previous?.id);
+    const review = collectionReview(record);
+    if (review) this.insertRecoveryException(state, review);
     state.transactions = [record, ...state.transactions.filter(item => item.agentReference !== tx.agentReference)];
     return record;
   }
@@ -534,6 +536,11 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     sideEffects?: IdempotentSideEffects
   ): Promise<Record<string, any>> {
     return this.mutate(state => {
+      if (sideEffects?.providerClaim) {
+        const event = state.providerEvents?.[sideEffects.providerClaim.eventKey];
+        if (!event) throw new Error('Missing payment claim.');
+        requireActiveClaim(event, sideEffects.providerClaim.claimId, new Date().toISOString());
+      }
       if (sideEffects?.balanceAdjustment) {
         const { userId, currency, delta, accountTypeId } = sideEffects.balanceAdjustment;
         const user = state.users.find(item => item.id === userId);
@@ -1064,13 +1071,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
           if (params.orderStatusUpdate.walletRefunded !== undefined) order.walletRefunded = params.orderStatusUpdate.walletRefunded;
         }
       }
-      if (params.recoveryException) {
-        state.recoveryExceptions ??= [];
-        if (!state.recoveryExceptions.some(item => item.id === params.recoveryException!.id)) {
-          state.recoveryExceptions.unshift(params.recoveryException);
-          if (state.recoveryExceptions.length > 2_000) state.recoveryExceptions.length = 2_000;
-        }
-      }
+      if (params.recoveryException) this.insertRecoveryException(state, params.recoveryException);
       if (params.idempotencyCommit) {
         const ic = params.idempotencyCommit;
         state.idempotency[ic.key] = { owner: ic.owner, hash: ic.hash, expiresAt: ic.expiresAt, response: ic.response };
@@ -1131,14 +1132,17 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     );
   }
 
+  private insertRecoveryException(state: LedgerState, entry: DbRecoveryException) {
+    state.recoveryExceptions ??= [];
+    if (state.recoveryExceptions.some(item => item.id === entry.id)) return;
+    state.recoveryExceptions.unshift(entry);
+    if (state.recoveryExceptions.length > 2000) {
+      state.recoveryExceptions = state.recoveryExceptions.filter((item, i) => i < 2000 || !item.resolved);
+    }
+  }
+
   recordRecoveryException(entry: DbRecoveryException): Promise<void> {
-    return this.mutate(state => {
-      state.recoveryExceptions ??= [];
-      if (!state.recoveryExceptions.some(item => item.id === entry.id)) {
-        state.recoveryExceptions.unshift(entry);
-        if (state.recoveryExceptions.length > 2_000) state.recoveryExceptions.length = 2_000;
-      }
-    });
+    return this.mutate(state => this.insertRecoveryException(state, entry));
   }
 
   listRecoveryExceptions(limit = 100): Promise<DbRecoveryException[]> {

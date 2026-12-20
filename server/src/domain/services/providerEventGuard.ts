@@ -1,4 +1,4 @@
-import type { DbProviderEvent } from '../entities/ledger';
+import type { DbProviderEvent, DbRecoveryException, DbTransaction } from '../entities/ledger';
 import { Money } from '../value-objects/Money';
 
 // Financial identity comes from the first receipt. Settlement can subsequently
@@ -27,4 +27,17 @@ export function requireActiveClaim(event: DbProviderEvent, claim: string, nowIso
       !Number.isFinite(expires) || expires <= Math.max(Date.now(), Date.parse(nowIso))) {
     throw new Error('Provider event claim expired or superseded.');
   }
+}
+
+// Manual review is the only safe outcome until the merchant refund policy is approved.
+export function collectionReview(tx: DbTransaction): DbRecoveryException | undefined {
+  if (!tx.collection || tx.status !== 'FAILED') return;
+  return {
+    id: 'EXC-COLLECTION-' + tx.collection.eventKey,
+    orderId: tx.collection.orderId, userId: tx.userId, agentReference: tx.agentReference,
+    amount: tx.amount, currency: tx.currency, createdAt: new Date().toISOString(),
+    category: 'PROVIDER_EVENT_MANUAL_REVIEW', resolved: false,
+    detail: 'Collected payment ' + tx.collection.eventKey +
+      ' failed fulfillment. Reconciliation team must verify delivery and any existing refund before compensation.'
+  };
 }
