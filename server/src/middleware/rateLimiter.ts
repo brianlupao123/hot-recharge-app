@@ -1,6 +1,5 @@
 import type { Request, RequestHandler } from 'express';
 import type { DatabaseService } from '../services/database';
-import { HttpError } from './errorHandler';
 
 export interface RateLimiterOptions {
   database?: DatabaseService;
@@ -64,7 +63,13 @@ export function rateLimiter(
         }
         return next();
       } catch {
-        // Fall back to bounded local window if the shared rate-limit store is temporarily unreachable.
+        // A fresh process-local quota would let separate replicas independently
+        // admit requests while the shared ledger is unreachable.
+        res.set('Retry-After', '5').status(503).json({
+          success: false, code: 'RATE_LIMIT_UNAVAILABLE', phase: 'PRE_DISPATCH',
+          error: 'Request checks temporarily unavailable. Please try again later.'
+        });
+        return;
       }
     }
 

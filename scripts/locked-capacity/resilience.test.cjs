@@ -1,0 +1,60 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { localOnly, signIns } = require('./resilience.cjs');
+const { userId, measure, client } = require('./traffic.cjs');
+const { populate } = require('./fixture.cjs');
+
+test('only the two named local clusters qualify for backup and cutover', () => {
+  const pg = { rootDir: 'fixture', binDir: 'tools', isExternal: false, host: '127.0.0.1', port: 34567,
+    user: 'hot_test_user', dbName: 'hot_primary', url: 'postgresql://hot_test_user@127.0.0.1:34567/hot_primary' };
+  localOnly(pg);
+  for (const bad of [{ isExternal: true }, { rootDir: null }, { host: 'external.invalid' },
+    { dbName: 'other' }, { url: pg.url + '?options=unexpected' }, { port: 5432 }]) {
+    assert.throws(() => localOnly({ ...pg, ...bad }));
+  }
+  assert.throws(() => client('test', 128, 443));
+});
+
+test('the millionth account stays distinct with bounded batches and a sparse active cohort', async () => {
+  const calls = [];
+  const fake = { query: async (sql, args) => { calls.push({ sql, args }); return { rows: [{ n: 0 }] }; } };
+  await populate(fake, 1_000_000, () => ({}), { active: 10000 });
+  const users = calls.filter(x => x.sql.includes('INSERT INTO hot_ledger.users'));
+  const history = calls.filter(x => x.sql.includes('INSERT INTO hot_ledger.transactions'));
+  assert.equal(users.length, 40);
+  assert.equal(users.at(-1).args[0], 1_000_000);
+  assert.equal(history.length, 10);
+  assert.deepEqual(history[0].args, [990001,991000]);
+  assert.deepEqual(history.at(-1).args, [999001,1000000]);
+  assert.equal(userId(1_000_000), 'TEST-1000000');
+  assert.notEqual(userId(1_000_000), userId(100000));
+  await assert.rejects(populate(fake, 1_000_001, () => ({})));
+});
+
+test('the simultaneous login test rejects a quota that resets on each gateway', async () => {
+  function gateway() {
+    let calls = 0;
+    return { http: { send: async (_path, _token, body) => ++calls > 15 ?
+      { status: 429, headers: { 'retry-after': '25' }, data: { scope: 'login' } } :
+      { status: 200, data: { user: { id: userId(Number(body.identifier.match(/\d+/)[0])) }, token: 'token' } }
+    } };
+  }
+  const single = gateway();
+  const result = await signIns([single, single], 'fixture', 100);
+  assert.equal(result.authenticated, 15);
+  assert.equal(result.throttled, 9);
+  await assert.rejects(signIns([gateway(), gateway()], 'fixture', 100), /Shared per-address/);
+});
+
+test('malformed success payloads and non-JSON responses fail the phase even below the error budget', async () => {
+  for (const malformed of [() => ({}), () => { throw new SyntaxError(); }]) {
+    const tokens = new Map([[1000000, 'fixture']]);
+    const row = await measure({ users: 1, cycles: 1, offset: 999999, label: 'bad response', burst: true, tokens,
+      stats: async () => ({ cpuMs: 0 }), send: async (_path, token) => {
+        assert.equal(token, 'fixture');
+        return { status: 200, data: { success: true, ...malformed() } };
+      } });
+    assert.equal(row.errors.invalid, 1);
+    assert.equal(row.pass, false);
+  }
+});

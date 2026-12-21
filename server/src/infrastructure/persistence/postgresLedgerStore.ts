@@ -71,13 +71,20 @@ function createDefaultPgPool(config: Config): SqlPool {
         ...(config.databaseSslCa ? { ca: config.databaseSslCa } : {})
       }
     : undefined;
-  return new Pool({
+  const pool = new Pool({
     connectionString: config.databaseUrl,
     max: Number(process.env.PG_POOL_MAX ?? 20),
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: Number(process.env.PG_CONNECT_TIMEOUT_MS ?? 5_000),
     ssl
   });
+  // pg removes broken idle clients before emitting this event. Without a
+  // listener, losing an idle socket can terminate the whole gateway. Never
+  // log the Error or client here as both may include connection details.
+  pool.on('error', () => {
+    console.warn('[Ledger] Idle PostgreSQL connection lost.');
+  });
+  return pool;
 }
 
 function hydrateUserRow(row: { data: DbUser; balances?: Record<string, string | number> | null }): DbUser {

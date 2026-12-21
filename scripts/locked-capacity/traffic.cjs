@@ -15,13 +15,14 @@ const endpoints = [
   ['estimate', '/api/v3/zesa/estimate?amount=10', data => data.amount === 10]
 ];
 
-function client(ca, cap = 128) {
+function client(ca, cap = 128, port = 34493) {
   assert.ok(cap === 128 || cap === 256);
+  assert.ok(port === 34493 || port === 34494, 'Only the two loopback test ports are allowed');
   const agent = new Agent({ keepAlive: true, maxSockets: cap, maxFreeSockets: cap, ca, rejectUnauthorized: true });
   function send(path, token, body, raw = false) {
     return new Promise((resolve, reject) => {
       const req = request(origin, {
-        path, method: body ? 'POST' : 'GET', agent, signal: AbortSignal.timeout(5000),
+        path, port, method: body ? 'POST' : 'GET', agent, signal: AbortSignal.timeout(5000),
         headers: { Origin: origin, ...(token ? { Authorization: 'Bearer ' + token } : {}),
           ...(body ? { 'Content-Type': 'application/json' } : {}) }
       }, res => {
@@ -75,14 +76,16 @@ async function measure({ users, cycles, label, tokens, send, stats, offset = 0, 
     const [, path, ok] = endpoints[route];
     starts.push(Math.max(0, performance.now() - due));
     try {
-      const { status, data } = await send(path, tokens[n]);
+      const { status, data } = await send(path, tokens instanceof Map ? tokens.get(n) : tokens[n]);
       if (status !== 200) return fail(String(status));
-      if (!data.success || !ok(data, n)) return fail('invalid');
+      try {
+        if (!data.success || !ok(data, n)) return fail('invalid');
+      } catch { return fail('invalid'); }
       const ms = performance.now() - due;
       latency.push(ms);
       timings[route].push(ms);
     } catch (error) {
-      fail(error.code || error.name);
+      fail(error instanceof SyntaxError ? 'invalid' : error.code || error.name);
     }
   }
   for (let i = 0; i < planned; i++) {

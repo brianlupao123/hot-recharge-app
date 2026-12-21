@@ -12,17 +12,22 @@ const os = require('node:os');
 const { certificates, populate, verifyLedger } = require('./fixture.cjs');
 const { userId, origin, client, measure, distribution } = require('./traffic.cjs');
 const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-const web = process.argv[2] ? resolve(process.argv[2]) : null;
+const resilience = ['--resilience', '--resilience-smoke', '--resilience-recovery'].includes(process.argv[2]);
+const web = !resilience && process.argv[2] ? resolve(process.argv[2]) : null;
 const quick = process.argv[3] === '--quick';
 const confirm = process.argv[3] === '--confirm';
 const cap = confirm ? 256 : 128;
-assert.ok(web && !process.argv[4] && (quick || confirm || !process.argv[3]), 'Usage: node scripts/locked-capacity/run.cjs WEB_EXPORT [--quick|--confirm]');
-const staticDir = join(web, '_expo/static/js/web');
-const entries = readdirSync(staticDir).filter(f => /^index-[a-f0-9]+\.js$/.test(f));
-assert.equal(entries.length, 1);
-const js = readFileSync(join(staticDir, entries[0]), 'utf8');
-assert.ok(js.includes(origin) && !js.includes('hot-recharge-v3-gateway.onrender.com'), 'Wrong API in web build. Export with --clear.');
-assert.ok(readFileSync(join(web, 'index.html'), 'utf8').includes(entries[0]));
+assert.ok(resilience ? process.argv.length === 3 : web && !process.argv[4] && (quick || confirm || !process.argv[3]),
+  'Usage: node scripts/locked-capacity/run.cjs WEB_EXPORT [--quick|--confirm] or --resilience[-smoke|-recovery]');
+let entries, js;
+if (web) {
+  const staticDir = join(web, '_expo/static/js/web');
+  entries = readdirSync(staticDir).filter(f => /^index-[a-f0-9]+\.js$/.test(f));
+  assert.equal(entries.length, 1);
+  js = readFileSync(join(staticDir, entries[0]), 'utf8');
+  assert.ok(js.includes(origin) && !js.includes('hot-recharge-v3-gateway.onrender.com'), 'Wrong API in web build. Export with --clear.');
+  assert.ok(readFileSync(join(web, 'index.html'), 'utf8').includes(entries[0]));
+}
 process.chdir(resolve(__dirname, '../../server'));
 for (const name of Object.keys(process.env)) {
   if (/^(PG(?!_BIN_DIR$)|DATABASE|HOT_|JWT_|TEST_POSTGRES|ECOCASH|ONEMONEY)/i.test(name)) delete process.env[name];
@@ -36,7 +41,7 @@ const { hashPin } = local('./dist/infrastructure/security/pinCrypto');
 const { Client } = local('pg');
 const emit = data => console.log(JSON.stringify(data));
 
-async function deployed(pg, keys, secret) {
+async function deployed(pg, keys, secret, port = 34493, initializePause = true) {
   const child = fork(join(__dirname, 'gateway.cjs'), [], {
     windowsHide: true, env: { NODE_ENV: 'production', DOTENV_CONFIG_PATH: process.env.DOTENV_CONFIG_PATH,
       PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: os.tmpdir(), TMP: os.tmpdir() }
@@ -62,7 +67,7 @@ async function deployed(pg, keys, secret) {
   }
   try {
     const response = await ask({ action: 'start', databaseUrl: pg.url, secret, ca: keys.db.ca,
-      key: keys.web.key, cert: keys.web.cert, web, revision });
+      key: keys.web.key, cert: keys.web.cert, web, revision, port, initializePause });
     assert.deepEqual(response, { ready: true, revision });
     return { stop, stats: () => ask({ action: 'stats' }) };
   } catch (error) { await stop().catch(() => {}); throw error; }
@@ -82,9 +87,12 @@ async function preflight(send, token) {
       assert.deepEqual(data.paymentRails, []);
     }
   }
-  assert.equal((await send('/', null, null, true)).status, 200);
-  assert.equal((await send('/_expo/static/js/web/' + entries[0], null, null, true)).data === js, true);
+  if (web) {
+    assert.equal((await send('/', null, null, true)).status, 200);
+    assert.equal((await send('/_expo/static/js/web/' + entries[0], null, null, true)).data === js, true);
+  }
   const methods = await send('/api/v3/payments/methods', token);
+  assert.equal(methods.status, 200, 'Methods returned ' + methods.status + ' ' + (methods.data?.code || ''));
   assert.equal(methods.data.mode, 'LOCKED');
   assert.ok(methods.data.paused && methods.data.methods.every(m => !m.available));
   const input = { productId: 100, amount: 1, currency: 'USD', target: '0770000000', agentReference: 'TEST-' + randomUUID() };
@@ -205,7 +213,7 @@ async function exercise(pg, conn, keys) {
     await verifyLedger(conn, users);
     http.close();
     await service.stop();
-    service = await deployed(pg, keys, secret);
+    service = await deployed(pg, keys, secret, 34493, false);
     http = client(keys.web.ca, cap);
     await preflight(http.send, tokens[1]);
     emit({ stage: 'verified', restart: true, firstFailure, confirmedUsers: confirmed,
@@ -217,6 +225,11 @@ async function exercise(pg, conn, keys) {
 }
 
 async function main() {
+  if (resilience) {
+    return require('./resilience.cjs').run({ smoke: process.argv[2] === '--resilience-smoke',
+      recoveryOnly: process.argv[2] === '--resilience-recovery',
+      revision, startTempPostgres, Client, hashPin, generateToken, deployed, preflight, emit });
+  }
   const pg = await startTempPostgres('hot_capacity', {
     pgOptions: '-c fsync=on -c synchronous_commit=on -c full_page_writes=on -c shared_buffers=64MB -c max_connections=48'
   });

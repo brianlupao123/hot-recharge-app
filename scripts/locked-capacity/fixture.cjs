@@ -33,24 +33,33 @@ async function certificates(pg, Client) {
 }
 
 // Only the isolated, newly created cluster from run.cjs reaches this function.
-async function populate(conn, users, hashPin) {
+async function populate(conn, users, hashPin, { active = users, progress = () => {} } = {}) {
+  assert.ok(Number.isInteger(users) && users >= 1 && users <= 1_000_000);
+  assert.ok(Number.isInteger(active) && active >= 1 && active <= users);
   assert.equal((await conn.query('SELECT count(*)::int AS n FROM hot_ledger.users')).rows[0].n, 0);
   const pin = String(randomInt(100000, 999999));
   const hash = hashPin(pin);
-  await conn.query(`
+  // Keep transactions bounded and never truncate the seventh digit of an ID.
+  for (let first = 1; first <= users; first += 25000) {
+    const last = Math.min(first + 24999, users);
+    await conn.query(`
     INSERT INTO hot_ledger.users (id,name,phone,email,pin_hash,pin_salt,pin_iterations,data)
     SELECT id,'Synthetic',phone,email,$2::text,$3::text,$4::int,
       jsonb_build_object('id',id,'name','Synthetic','phone',phone,'email',email,
         'accountType','Individuals','pinHash',$2::text,'salt',$3::text,'pinIterations',$4::int,
         'walletBalanceUsd',g / 100.0,'walletBalanceZig',0,'createdAt',now())
-    FROM (SELECT g, 'TEST-' || lpad(g::text,6,'0') AS id,
+    FROM (SELECT g, 'TEST-' || lpad(g::text,greatest(6,length(g::text)),'0') AS id,
       '000' || lpad(g::text,7,'0') AS phone, 'test' || g || '@example.invalid' AS email
-      FROM generate_series(1,$1::int) g) t`, [users, hash.pinHash, hash.salt, hash.pinIterations]);
-  await conn.query(`
+      FROM generate_series($5::int,$1::int) g) t`, [last, hash.pinHash, hash.salt, hash.pinIterations, first]);
+    await conn.query(`
     INSERT INTO hot_ledger.stock_accounts (user_id,account_type_id,currency,balance_cents)
-    SELECT id,n,CASE WHEN n<3 THEN 'ZiG' ELSE 'USD' END, CASE WHEN n=3 THEN substring(id from 6)::int ELSE 0 END
-    FROM hot_ledger.users CROSS JOIN generate_series(1,4) n`);
-  for (let first = 1; first <= users; first += 1000) {
+    SELECT 'TEST-' || lpad(g::text,greatest(6,length(g::text)),'0'),
+      n,CASE WHEN n<3 THEN 'ZiG' ELSE 'USD' END, CASE WHEN n=3 THEN g ELSE 0 END
+    FROM generate_series($1::int,$2::int) g CROSS JOIN generate_series(1,4) n`, [first, last]);
+    await progress(last);
+  }
+  // Only the active cohort has prior purchase history.
+  for (let first = users - active + 1; first <= users; first += 1000) {
     await conn.query(`
       INSERT INTO hot_ledger.transactions
       (id,user_id,reference,agent_reference,product_id,timestamp,amount_cents,currency,
@@ -59,7 +68,7 @@ async function populate(conn, users, hashPin) {
         jsonb_build_object('id',ref,'userId',uid,'reference',ref,'agentReference',ref,
           'productId',100,'productName','Test Airtime','target','0000000000','amount',2,
           'currency','USD','accountTypeId',3,'status','SUCCESS','timestamp',stamp)
-      FROM (SELECT 'TEST-' || lpad(g::text,6,'0') AS uid, 'HIST-' || g || '-' || i AS ref,
+      FROM (SELECT 'TEST-' || lpad(g::text,greatest(6,length(g::text)),'0') AS uid, 'HIST-' || g || '-' || i AS ref,
         now() - i * interval '1 day' AS stamp
         FROM generate_series($1::int,$2::int) g CROSS JOIN generate_series(1,10) i) t`,
     [first, Math.min(users, first + 999)]);
@@ -68,7 +77,7 @@ async function populate(conn, users, hashPin) {
   return pin;
 }
 
-async function verifyLedger(conn, users) {
+async function verifyLedger(conn, users, active = users) {
   const { rows: [state] } = await conn.query(`
     SELECT (SELECT count(*)::int FROM hot_ledger.users) AS users,
       (SELECT count(*)::int FROM hot_ledger.transactions) AS history,
@@ -80,7 +89,7 @@ async function verifyLedger(conn, users) {
         CASE WHEN account_type_id = 3 THEN substring(user_id from 6)::int ELSE 0 END) AS changed,
       (SELECT purchases_paused FROM hot_ledger.system_controls WHERE singleton_id=1) AS paused,
       (SELECT meta ? 'pilotRelease' FROM hot_ledger.ledger_control WHERE singleton) AS released`);
-  assert.deepEqual(state, { users, history: users * 10, accounts: users * 4,
+  assert.deepEqual(state, { users, history: active * 10, accounts: users * 4,
     orders: 0, events: 0, reservations: 0, changed: 0, paused: true, released: false });
   return state;
 }

@@ -25,8 +25,11 @@ async function main() {
       // normal connection deadline on slower disks. Keep explicit overrides.
       env.PG_CONNECT_TIMEOUT_MS ??= '30000';
     }
+    // On constrained development machines, isolate file-level database setup
+    // without changing any concurrency within a test or extending timeouts.
+    const concurrency = env.HOT_TEST_SERIAL === '1' ? 1 : 3;
     const result = spawnSync(process.execPath,
-      ['--require', './tests/setup.cjs', '--require', 'ts-node/register/transpile-only', '--test', '--test-concurrency=3', ...names],
+      ['--require', './tests/setup.cjs', '--require', 'ts-node/register/transpile-only', '--test', '--test-concurrency=' + concurrency, ...names],
       { stdio: 'inherit', env });
     if (result.error) throw result.error;
     process.exitCode = result.status ?? 1;

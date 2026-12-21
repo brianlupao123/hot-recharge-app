@@ -19,8 +19,9 @@ const stop = () => closing ??= (async () => {
   if (process.connected) process.disconnect();
 })();
 
-async function start({ databaseUrl, secret, ca, key, cert, revision, web }) {
+async function start({ databaseUrl, secret, ca, key, cert, revision, web, port, initializePause }) {
   assert.equal(new URL(databaseUrl).hostname, '127.0.0.1');
+  assert.ok(port === 34493 || port === 34494);
   const config = readConfig({
     DATABASE_URL: databaseUrl, DATABASE_SSL: 'true', DATABASE_SSL_REJECT_UNAUTHORIZED: 'true',
     DATABASE_SSL_CA: ca, NODE_ENV: 'production', STORE_DRIVER: 'postgres', HOT_RELEASE_SHA: revision,
@@ -38,7 +39,10 @@ async function start({ databaseUrl, secret, ca, key, cert, revision, web }) {
   db = app.locals.database;
   assert.equal(db, app.locals.previewDatabase);
   assert.ok((await db.checkReadiness()).ok);
-  await db.setSystemControls({ purchasesPaused: true, pauseReason: 'Isolated capacity test' });
+  // Check the actual shared quota store before exercising any routes.
+  // Report only SQLSTATE to the controller if the write fails.
+  assert.ok((await db.consumeRateLimit('test:boot:' + port, 20, 60000, Date.now())).allowed);
+  if (initializePause) await db.setSystemControls({ purchasesPaused: true, pauseReason: 'Isolated capacity test' });
   if (web) {
     const serve = local('express').static(web, { index: false, redirect: false, dotfiles: 'deny' });
     app.get('/', (_req, res) => res.sendFile(resolve(web, 'index.html')));
@@ -51,7 +55,7 @@ async function start({ databaseUrl, secret, ca, key, cert, revision, web }) {
     });
   }
   listener = createServer({ key: readFileSync(key), cert: readFileSync(cert), minVersion: 'TLSv1.2' }, app);
-  listener.listen(34493, '127.0.0.1');
+  listener.listen(port, '127.0.0.1');
   await once(listener, 'listening');
   delay.enable();
   process.send({ ready: true, revision: config.revision });
