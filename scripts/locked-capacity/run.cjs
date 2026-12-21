@@ -17,13 +17,15 @@ const confirm25 = profile && process.argv[3] === '--confirm-25';
 const soak = profile && process.argv[3] === '--soak';
 const extended = soak || confirm25;
 const smallPool = profile && process.argv[extended ? 4 : 3] === '--small-pool';
-const resilience = profile || ['--resilience', '--resilience-smoke', '--resilience-recovery'].includes(process.argv[2]);
+const confirm500 = process.argv[2] === '--capacity-confirm-500';
+const trial = confirm500 || ['--capacity-trial', '--capacity-smoke'].includes(process.argv[2]);
+const resilience = trial || profile || ['--resilience', '--resilience-smoke', '--resilience-recovery'].includes(process.argv[2]);
 const web = !resilience && process.argv[2] ? resolve(process.argv[2]) : null;
 const quick = process.argv[3] === '--quick';
 const confirm = process.argv[3] === '--confirm';
 const cap = confirm ? 256 : 128;
 assert.ok(resilience ? process.argv.length === 3 + Number(extended) + Number(smallPool) : web && !process.argv[4] && (quick || confirm || !process.argv[3]),
-  'Usage: node scripts/locked-capacity/run.cjs WEB_EXPORT [--quick|--confirm] or --resilience[-smoke|-recovery] or --local-profile [--soak|--confirm-25] [--small-pool]');
+  'Usage: node scripts/locked-capacity/run.cjs WEB_EXPORT [--quick|--confirm] or --resilience[-smoke|-recovery] or --local-profile [--soak|--confirm-25] [--small-pool] or --capacity-trial or --capacity-smoke or --capacity-confirm-500');
 let entries, js;
 if (web) {
   const staticDir = join(web, '_expo/static/js/web');
@@ -49,7 +51,7 @@ const emit = data => console.log(JSON.stringify(data));
 async function deployed(pg, keys, secret, port = 34493, initializePause = true) {
   const child = fork(join(__dirname, 'gateway.cjs'), [], {
     windowsHide: true, env: { NODE_ENV: 'production', DOTENV_CONFIG_PATH: process.env.DOTENV_CONFIG_PATH,
-      ...(smallPool ? { PG_POOL_MAX: '4' } : {}),
+      ...(trial ? { PG_POOL_MAX: '8' } : smallPool ? { PG_POOL_MAX: '4' } : {}),
       PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: os.tmpdir(), TMP: os.tmpdir() }
   });
   let ended = false;
@@ -73,7 +75,7 @@ async function deployed(pg, keys, secret, port = 34493, initializePause = true) 
   }
   try {
     const response = await ask({ action: 'start', databaseUrl: pg.url, secret, ca: keys.db.ca,
-      key: keys.web.key, cert: keys.web.cert, web, revision, port, initializePause, profile });
+      key: keys.web.key, cert: keys.web.cert, web, revision, port, initializePause, profile: profile || trial, trial });
     assert.deepEqual(response, { ready: true, revision });
     return { stop, stats: () => ask({ action: 'stats' }) };
   } catch (error) { await stop().catch(() => {}); throw error; }
@@ -232,7 +234,7 @@ async function exercise(pg, conn, keys) {
 
 async function main() {
   if (resilience) {
-    return require('./resilience.cjs').run({ smoke: process.argv[2] === '--resilience-smoke',
+    return require('./resilience.cjs').run({ smoke: ['--resilience-smoke', '--capacity-smoke'].includes(process.argv[2]), trial, confirm500,
       recoveryOnly: process.argv[2] === '--resilience-recovery', profile, soak, confirm25, smallPool,
       revision, startTempPostgres, Client, hashPin, generateToken, deployed, preflight, emit });
   }

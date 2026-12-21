@@ -1,8 +1,31 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { localOnly, signIns, localSoak } = require('./resilience.cjs');
+const { localOnly, signIns, localSoak, sustainedTrial } = require('./resilience.cjs');
 const { userId, measure, client } = require('./traffic.cjs');
 const { populate } = require('./fixture.cjs');
+
+test('private capacity requires five complete minutes for each sustained level', async () => {
+  const minutes = [];
+  const levels = await sustainedTrial(async (label, users, cycles) => {
+    if (label === 'ramp') {
+      assert.equal(cycles, 2);
+      return true;
+    }
+    assert.equal(cycles, 12);
+    minutes.push(users);
+    return !(users === 2000 && label === 'hold-5');
+  });
+  assert.deepEqual(minutes, [...Array(5).fill(1000), ...Array(5).fill(2000)]);
+  assert.deepEqual(levels, [1000]);
+  assert.deepEqual(await sustainedTrial(async () => true), [1000, 2000]);
+});
+
+test('the private trial steps down on failure without combining partial holds', async () => {
+  assert.deepEqual(await sustainedTrial(async (_, n) => n <= 500), [500]);
+  assert.deepEqual(await sustainedTrial(async (_, n) => n <= 250), [250]);
+  assert.deepEqual(await sustainedTrial(async label => label === 'ramp' || label !== 'hold-4'), []);
+  assert.deepEqual(await sustainedTrial(async label => label === 'ramp'), []);
+});
 
 test('a failed minute resets the sustain count before stepping down', async () => {
   const tried = [];

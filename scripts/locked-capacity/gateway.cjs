@@ -19,12 +19,13 @@ const stop = () => closing ??= (async () => {
   if (process.connected) process.disconnect();
 })();
 
-async function start({ databaseUrl, secret, ca, key, cert, revision, web, port, initializePause, profile }) {
+async function start({ databaseUrl, secret, ca, key, cert, revision, web, port, initializePause, profile, trial }) {
   assert.equal(new URL(databaseUrl).hostname, '127.0.0.1');
   assert.ok(port === 34493 || port === 34494);
   const config = readConfig({
     DATABASE_URL: databaseUrl, DATABASE_SSL: 'true', DATABASE_SSL_REJECT_UNAUTHORIZED: 'true',
     DATABASE_SSL_CA: ca, NODE_ENV: 'production', STORE_DRIVER: 'postgres', HOT_RELEASE_SHA: revision,
+    PG_PREPARED_LEDGER_QUERIES: trial ? 'true' : 'false',
     HOT_PILOT_ENABLED: 'false', HOT_LIVE_OPERATOR_USER_IDS: 'TEST-000001',
     JWT_SECRET: secret, CORS_ORIGIN: 'https://127.0.0.1:34493',
     HOT_RECHARGE_BASE_URL: 'https://127.0.0.1:1/', TRUST_PROXY_HOPS: '0'
@@ -39,6 +40,7 @@ async function start({ databaseUrl, secret, ca, key, cert, revision, web, port, 
   db = app.locals.database;
   assert.equal(db, app.locals.previewDatabase);
   assert.ok((await db.checkReadiness()).ok);
+  if (trial) assert.ok(db.store.prepared && db.store.pool.options.max === 8);
   if (profile) profileStats = require('./pool-profile.cjs').instrument(db.store.pool);
   // Check the actual shared quota store before exercising any routes.
   // Report only SQLSTATE to the controller if the write fails.

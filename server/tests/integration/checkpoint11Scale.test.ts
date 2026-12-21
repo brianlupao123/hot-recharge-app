@@ -110,6 +110,50 @@ test('Checkpoint 11 shared ledger under concurrent signed-in traffic', async t =
     assert.equal(empty.topMeter, 'No settled meter purchases');
   });
 
+  await t.test('Checkpoint 12 prepared statements keep data fresh and isolate all query shapes', async () => {
+    assert.equal(config.preparedLedgerQueries, false);
+    const prepared = createDatabaseService({ ...config, preparedLedgerQueries: true });
+    const pgApp = await startHttp(createApp({ config, database: prepared }));
+    try {
+      const at = Date.now() + 600000;
+      const admit = (id: string, time: number) =>
+        prepared.consumeRateLimit('global:user:' + id, 2, 60000, time, id);
+      const third = people[2];
+      assert.equal((await admit(third.id, at)).count, 1);
+      const [second, different] = await Promise.all([admit(third.id, at), admit(people[3].id, at)]);
+      assert.equal(second.count, 2);
+      assert.equal(different.count, 1);
+      assert.equal(different.sessionUser?.id, people[3].id);
+      assert.equal((await admit(third.id, at + 59999)).allowed, false);
+      assert.equal((await admit(third.id, at + 60000)).count, 1);
+      for (let i = 0; i < 8; i++) {
+        for (const subject of [first, other]) {
+          const date = '2026-11-20', timestamp = date + 'T10:00:00.000Z';
+          for (const [from, to] of [[undefined, undefined], [timestamp, undefined], [undefined, timestamp], [timestamp, timestamp]]) {
+            assert.deepEqual(await prepared.getUserAgentMetrics(subject.id, date, from, to),
+              await peer.getUserAgentMetrics(subject.id, date, from, to));
+          }
+          assert.deepEqual(await prepared.getTransactions(i+1, subject.id, { offset: i%2 }),
+            await peer.getTransactions(i+1, subject.id, { offset: i%2 }));
+        }
+      }
+      const before = await pgApp.request(path, undefined, third.headers);
+      assert.equal(before.data.accounts[2].balance, third.usd);
+      await peer.depositUserBalance(third.id, 1, 'USD');
+      const reads = await Promise.all([third, people[3]].map(person => pgApp.request(path, undefined, person.headers)));
+      assert.equal(reads[0].data.accounts[2].balance, third.usd + 1);
+      assert.equal(reads[1].data.accounts[2].balance, people[3].usd);
+      const audits = await peer.getAuditLogs(100);
+      for (const r of [before, ...reads]) {
+        assert.equal(audits.filter(x => x.correlationId === r.headers.get('x-correlation-id')).length, 1);
+      }
+      for (const purchasesPaused of [false, true]) {
+        await peer.setSystemControls({ purchasesPaused });
+        assert.equal((await prepared.getSystemControls()).purchasesPaused, purchasesPaused);
+      }
+    } finally { await pgApp.close(); }
+  });
+
   await t.test('audit retry after an ambiguous commit and graceful close persist every ID exactly once', async () => {
     const writer = createDatabaseService(config);
     const store = writer.store as unknown as { writeAuditGroup(rows: DbAuditLog[]): Promise<void[]> };

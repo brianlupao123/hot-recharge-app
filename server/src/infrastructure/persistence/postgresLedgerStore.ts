@@ -50,7 +50,7 @@ const unreviewedReceipt = `(status = 'MANUAL_REVIEW' OR (status = 'PROCESSED' AN
   AND data->'review'->>'evidenceRef' IS NULL`;
 
 export interface SqlClient {
-  query(sql: string, params?: unknown[]): Promise<{ rows: any[] }>;
+  query(sql: string | { name: string; text: string; values: unknown[] }, params?: unknown[]): Promise<{ rows: any[] }>;
 }
 
 export interface SqlPool {
@@ -115,6 +115,7 @@ export class PostgresLedgerStore implements LedgerStore {
   public readonly location: string;
   public readonly driver = 'postgres' as const;
   private readonly pool: SqlPool;
+  private readonly prepared: boolean;
   private ready: Promise<void> | null = null;
   private closed = false;
   private rejectedReads = 0;
@@ -129,6 +130,15 @@ export class PostgresLedgerStore implements LedgerStore {
   constructor(config: Config, private readonly seed: () => LedgerState, pool?: SqlPool) {
     this.location = 'postgres://configured';
     this.pool = pool ?? createDefaultPgPool(config);
+    this.prepared = config.preparedLedgerQueries && !pool;
+  }
+
+  // Bound the number of statement names to static SQL shapes. No values
+  // (including the customer ID) enter the name or survive as query results.
+  private hotQuery(client: SqlClient, name: string, text: string, values: unknown[]) {
+    return this.prepared
+      ? client.query({ name: 'ledger_v1_' + name, text, values })
+      : client.query(text, values);
   }
 
   public getFullLoadCount(): number {
@@ -432,7 +442,7 @@ export class PostgresLedgerStore implements LedgerStore {
   }
 
   private async insertAuditSql(client: SqlClient, log: DbAuditLog): Promise<void> {
-    await client.query(
+    await this.hotQuery(client, 'audit_one',
       `INSERT INTO hot_ledger.audit_logs (id, timestamp, endpoint, method, status_code, correlation_id, data)
        VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
        ON CONFLICT (id) DO NOTHING`,
@@ -664,7 +674,11 @@ export class PostgresLedgerStore implements LedgerStore {
     const sql = `SELECT data FROM hot_ledger.transactions ${whereClause} ORDER BY timestamp ${direction}, id ${direction} LIMIT $${params.length - 1} OFFSET $${params.length}`;
 
     return this.withClient(async client => {
-      const { rows } = await client.query(sql, params);
+      const simpleHistory = options.userId && !options.nullUserOnly && !options.status &&
+        !options.fromIso && !options.toIso && direction === 'DESC';
+      const { rows } = await (simpleHistory
+        ? this.hotQuery(client, 'history', sql, params)
+        : client.query(sql, params));
       return rows.map(row => row.data as DbTransaction);
     });
   }
@@ -714,7 +728,7 @@ export class PostgresLedgerStore implements LedgerStore {
       // Reuse one customer/date snapshot for totals, categories and meter.
       // Keep only the fields used by the aggregates in the working set.
       const agg = (
-        await client.query(
+        await this.hotQuery(client, 'analytics_' + Number(Boolean(fromIso)) + Number(Boolean(toIso)),
           `WITH scoped AS MATERIALIZED (
              SELECT status, timestamp, currency, product_id, amount_cents,
                     data->>'productName' AS product_name, data->>'target' AS target,
@@ -934,7 +948,7 @@ export class PostgresLedgerStore implements LedgerStore {
     await this.ensureReady();
     await this.withClient(async client => {
       if (logs.length === 1) return this.insertAuditSql(client, logs[0]);
-      await client.query(
+      await this.hotQuery(client, 'audit_group',
         `INSERT INTO hot_ledger.audit_logs (id, timestamp, endpoint, method, status_code, correlation_id, data)
          SELECT item->>'id', (item->>'timestamp')::timestamptz, item->>'endpoint',
                 item->>'method', (item->>'statusCode')::int, item->>'correlationId', item
@@ -1261,7 +1275,25 @@ export class PostgresLedgerStore implements LedgerStore {
   // statement snapshot. Lock bucket keys in a common order on all instances.
   private async admitReads(items: ReadAdmission[]): Promise<RateLimitCheckResult[]> {
     await this.ensureReady();
-    const { rows } = await this.withClient(client => client.query(
+    const first = items[0];
+    // One arrival is the common case at low load. Avoid JSON encoding,
+    // recordset expansion, sorting and joining the same input twice.
+    const { rows } = await this.withClient(client => items.length === 1
+      ? this.hotQuery(client, 'admit_one',
+        `WITH charged AS (
+           INSERT INTO hot_ledger.rate_limit_buckets AS b (bucket_key, count, window_end)
+           VALUES ($1, 1, $2)
+           ON CONFLICT (bucket_key) DO UPDATE SET
+             count = CASE WHEN b.window_end <= $3 THEN 1 ELSE b.count + 1 END,
+             window_end = CASE WHEN b.window_end <= $3 THEN EXCLUDED.window_end ELSE b.window_end END
+           RETURNING bucket_key, count, window_end
+         )
+         SELECT c.*, u.data,
+            (SELECT json_object_agg(sa.account_type_id, sa.balance_cents)
+             FROM hot_ledger.stock_accounts sa WHERE sa.user_id = u.id) AS balances
+         FROM charged c LEFT JOIN hot_ledger.users u ON u.id = $4`,
+        [first.bucket, first.now + first.windowMs, first.now, first.subject])
+      : this.hotQuery(client, 'admit_group',
       `WITH incoming AS MATERIALIZED (
          SELECT * FROM jsonb_to_recordset($1::jsonb)
            AS i(bucket text, subject text, deadline bigint)
@@ -2325,10 +2357,10 @@ export class PostgresLedgerStore implements LedgerStore {
   async getSystemControls(): Promise<SystemControls> {
     await this.ensureReady();
     return this.withClient(async client => {
-      const { rows } = await client.query(
+      const { rows } = await this.hotQuery(client, 'controls',
         `SELECT purchases_paused, pause_reason, updated_at, updated_by,
           (SELECT meta->>'pilotRelease' FROM hot_ledger.ledger_control WHERE singleton) AS release_id
-         FROM hot_ledger.system_controls WHERE singleton_id = 1`
+         FROM hot_ledger.system_controls WHERE singleton_id = 1`, []
       );
       if (rows.length === 0) {
         return { purchasesPaused: false, pauseReason: null, updatedAt: new Date().toISOString(), updatedBy: 'system' };

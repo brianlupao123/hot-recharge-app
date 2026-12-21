@@ -1,0 +1,49 @@
+name: Private five-minute confirmation
+run-name: Locked capacity trial C
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: locked-capacity-confirm-500
+  cancel-in-progress: false
+
+jobs:
+  confirm:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    env:
+      DOTENV_CONFIG_PATH: /dev/null
+      PG_BIN_DIR: /usr/lib/postgresql/16/bin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the same isolated gateway
+        run: |
+          set -euo pipefail
+          "$PG_BIN_DIR/postgres" --version
+          npm ci --prefix server --no-audit --no-fund
+          npm --prefix server run build
+          node --test scripts/locked-capacity/*.test.cjs
+      - name: Confirm 500 sessions for five consecutive minutes
+        run: |
+          set -euo pipefail
+          node scripts/locked-capacity/run.cjs --capacity-confirm-500 | tee capacity.jsonl
+          grep -q '"stage":"verified"' capacity.jsonl
+          grep -q '"stage":"closed"' capacity.jsonl
+      - name: Retain aggregate evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capacity-C
+          path: capacity.jsonl
+          retention-days: 3
+          if-no-files-found: warn

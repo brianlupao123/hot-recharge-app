@@ -142,7 +142,29 @@ async function localSoak(phase, levels) {
   return 0;
 }
 
-async function run({ smoke, recoveryOnly, profile, soak, confirm25, smallPool, revision, startTempPostgres, Client, hashPin, generateToken, deployed, preflight, emit }) {
+// Keep identical targets on independent runners. A short ramp or a partial
+// hold cannot certify capacity. Reserve time for a full restore even on a miss.
+async function sustainedTrial(phase) {
+  for (const level of [500, 1000, 2000, 3000, 4000, 5000]) {
+    await phase('ramp', level, 2);
+  }
+  let minutes = 0;
+  const passed = [];
+  async function hold(level) {
+    if (minutes + 5 > 10) return false;
+    for (let i = 1; i <= 5; i++) {
+      minutes++;
+      if (!await phase('hold-' + i, level, 12)) return false;
+    }
+    passed.push(level);
+    return true;
+  }
+  if (await hold(1000)) await hold(2000);
+  else if (!await hold(500)) await hold(250);
+  return passed;
+}
+
+async function run({ smoke, recoveryOnly, trial, profile, soak, confirm25, confirm500, smallPool, revision, startTempPostgres, Client, hashPin, generateToken, deployed, preflight, emit }) {
   const users = smoke ? 100 : profile ? 10_000 : 1_000_000;
   const active = smoke ? 50 : 10_000;
   const cap = profile ? 128 : 256;
@@ -201,7 +223,7 @@ async function run({ smoke, recoveryOnly, profile, soak, confirm25, smallPool, r
   };
 
   try {
-    record('start', { revision, smoke, recoveryOnly, profile, soak, confirm25, poolLimit: smallPool ? 4 : 20, users, active, node: process.version,
+    record('start', { revision, smoke, recoveryOnly, trial, profile, soak, confirm25, confirm500, poolLimit: trial ? 8 : smallPool ? 4 : 20, users, active, node: process.version,
       cpus: os.availableParallelism(), ramMiB: Math.round(os.totalmem() / 1048576) });
     const source = await cluster('hot_primary');
     const { conn, pg } = source;
@@ -241,7 +263,11 @@ async function run({ smoke, recoveryOnly, profile, soak, confirm25, smallPool, r
     const ids = new Set();
     async function sendRead(...args) {
       const reply = await live[slot++ % live.length].http.send(...args);
-      if (profile && reply.status === 200) ids.add(reply.headers['x-correlation-id']);
+      if ((trial || profile) && reply.status === 200) {
+        const id = reply.headers['x-correlation-id'];
+        assert.ok(id, 'Missing response ID');
+        ids.add(id);
+      }
       return reply;
     }
     const phase = async (label, count, cycles) => {
@@ -254,13 +280,28 @@ async function run({ smoke, recoveryOnly, profile, soak, confirm25, smallPool, r
       record('load', row);
       successful += row.successes;
       scheduled += row.planned;
-      assert.ok(!row.errors.invalid && !row.errors['401'] && !row.errors['403'], 'Bad session or response');
+      assert.ok(!row.errors.invalid && !row.errors.ERR_ASSERTION && !row.errors['401'] && !row.errors['403'], 'Bad session or response');
       return row.pass;
     };
 
     let sustained = 0;
     const levels = [];
-    if (confirm25) {
+    if (confirm500) {
+      // An independent fixed hold when the adaptive jobs chose different levels.
+      // Keep all original timing and correctness checks, without another restore.
+      sustained = await localSoak(phase, [500]);
+      await wait(750);
+      await verifyTraffic('confirm-500');
+      await verifyBoth();
+      record('verified', { ...await verifyLedger(conn, users, active), gateways: live.length,
+        pilotEnabled: false, debit: 403, collection: 503, webhook: 503 });
+      assert.equal(sustained, 500, 'Five consecutive passing minutes required');
+      return;
+    } else if (trial && !smoke) {
+      const passed = await sustainedTrial(phase);
+      sustained = passed.at(-1) ?? 0;
+      record('holds', { passed, sustained });
+    } else if (confirm25) {
       // A separate fresh run. Never combine minutes from different runs.
       sustained = await localSoak(phase, [25]);
     } else if (profile) {
@@ -296,22 +337,24 @@ async function run({ smoke, recoveryOnly, profile, soak, confirm25, smallPool, r
     const removed = live.pop();
     removed.http.close();
     await removed.gateway.stop();
-    await phase('one-gateway', profile ? 25 : smoke ? 5 : recoveryOnly ? 1000 : Math.min(1000, sustained), smoke || recoveryOnly ? 1 : 5);
+    const removalLevel = profile ? 25 : smoke ? 5 : recoveryOnly ? 1000 : Math.min(1000, sustained || 250);
+    await phase('one-gateway', removalLevel, smoke || recoveryOnly ? 1 : 5);
     await wait(750);
     async function verifyTraffic(segment) {
       const delta = (await audits()) - baseline;
       record('traffic', { segment, scheduled, successful, auditRows: delta, sustained });
-      if (profile) {
+      if (profile || trial) {
         assert.equal(ids.size, successful, 'Missing or duplicate response correlation ID');
         const { rows: [coverage] } = await conn.query(
           `SELECT COUNT(*)::int AS matched, COUNT(DISTINCT correlation_id)::int AS distinct_ids
-           FROM hot_ledger.audit_logs WHERE status_code=200 AND correlation_id=ANY($1::text[])`, [[...ids]]);
+           FROM hot_ledger.audit_logs JOIN unnest($1::text[]) AS expected(correlation_id) USING (correlation_id)
+           WHERE status_code=200`, [[...ids]]);
         record('coverage', { segment, ...coverage });
         assert.deepEqual(coverage, { matched: successful, distinct_ids: successful });
       }
       assert.ok(delta >= successful, 'Missing audit rows');
     }
-    await verifyTraffic(confirm25 ? 'confirm-25' : 'profile');
+    await verifyTraffic(trial ? 'trial' : confirm25 ? 'confirm-25' : 'profile');
     await open(source);
     await verifyBoth();
     await verifyLast();
@@ -376,8 +419,8 @@ async function run({ smoke, recoveryOnly, profile, soak, confirm25, smallPool, r
       gateways: 2, debit: 403, collection: 503, webhook: 503, pilotEnabled: false });
   } finally {
     try { await closeGateways(); } finally { for (const entry of clusters) await retire(entry); }
-    if (profile && !soak) record('closed', { gateways: live.length, clusters: clusters.size });
+    if (confirm500 || (profile && !soak)) record('closed', { gateways: live.length, clusters: clusters.size });
   }
   record('closed', { gateways: live.length, clusters: clusters.size });
 }
-module.exports = { run, localOnly, signIns, localSoak };
+module.exports = { run, localOnly, signIns, localSoak, sustainedTrial };

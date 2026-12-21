@@ -74,6 +74,8 @@ export function readConfig(env = process.env) {
     ecocashSecret: env.ECOCASH_WEBHOOK_SECRET,
     onemoneySecret: env.ONEMONEY_WEBHOOK_SECRET,
     databaseSsl: env.DATABASE_SSL ? env.DATABASE_SSL === 'true' : production,
+    // Enable only on direct or session-affine PostgreSQL connections.
+    preparedLedgerQueries: env.PG_PREPARED_LEDGER_QUERIES === 'true',
     databaseSslRejectUnauthorized: env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
     databaseSslCa,
     ledgerPath: env.LEDGER_PATH,

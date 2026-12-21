@@ -1,0 +1,62 @@
+name: Private capacity and recovery
+run-name: Locked capacity trial ${{ inputs.trial }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      trial:
+        type: choice
+        description: Independent trial label
+        required: true
+        options:
+          - A
+          - B
+
+permissions:
+  contents: read
+
+concurrency:
+  group: locked-capacity-${{ inputs.trial }}
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 17
+    env:
+      DOTENV_CONFIG_PATH: /dev/null
+      PG_BIN_DIR: /usr/lib/postgresql/16/bin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build isolated gateway and check the load generator
+        run: |
+          set -euo pipefail
+          if [ ! -x "$PG_BIN_DIR/pg_restore" ] || [ ! -x "$PG_BIN_DIR/initdb" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y postgresql-16 postgresql-client-16
+          fi
+          "$PG_BIN_DIR/postgres" --version
+          npm ci --prefix server --no-audit --no-fund
+          npm --prefix server run build
+          node --test scripts/locked-capacity/*.test.cjs
+      - name: Run TLS loopback workload and restore the synthetic database
+        run: |
+          set -euo pipefail
+          node scripts/locked-capacity/run.cjs --capacity-trial | tee capacity.jsonl
+          grep -q '"stage":"recovered"' capacity.jsonl
+          grep -q '"stage":"closed"' capacity.jsonl
+          grep -Eq '"stage":"holds".*"sustained":[1-9][0-9]*' capacity.jsonl
+      - name: Retain aggregate evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capacity-${{ inputs.trial }}
+          path: capacity.jsonl
+          retention-days: 3
+          if-no-files-found: warn
