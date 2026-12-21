@@ -738,6 +738,24 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     return { allowed: true, count: existing.count, retryAfterSeconds: Math.max(1, Math.ceil((existing.windowEnd - now) / 1000)) };
   }
 
+  recordSandboxCollection(order: DbPaymentOrder): Promise<'created' | 'duplicate' | 'paused'> {
+    return this.mutate(state => {
+      if (state.systemControls?.purchasesPaused) return 'paused' as const;
+      const orders = state.paymentOrders ??= {};
+      if (orders[order.orderId] || Object.values(orders).some(row => row.agentReference === order.agentReference)) {
+        return 'duplicate' as const;
+      }
+      if (order.status === 'DELIVERED') {
+        const user = state.users.find(item => item.id === order.userId);
+        if (!user || !this.applyBalanceDelta(user, order.currency, order.amount, order.accountTypeId).ok) {
+          throw new Error('Sandbox deposit rejected');
+        }
+      }
+      orders[order.orderId] = structuredClone(order);
+      return 'created' as const;
+    });
+  }
+
   upsertPaymentOrder(order: DbPaymentOrder): Promise<DbPaymentOrder> {
     return this.mutate(state => {
       state.paymentOrders ??= {};

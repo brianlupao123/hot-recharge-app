@@ -54,6 +54,10 @@ export interface SqlClient {
 }
 
 export interface SqlPool {
+  readonly options?: { max?: number };
+  readonly waitingCount?: number;
+  readonly totalCount?: number;
+  readonly idleCount?: number;
   connect(): Promise<SqlClient>;
   end(): Promise<void>;
 }
@@ -122,15 +126,22 @@ export class PostgresLedgerStore implements LedgerStore {
   private auditRetries = 0;
   private auditFailures = 0;
   private fullLoadCount = 0;
-  private readonly admissions = new PostgresBatch<ReadAdmission, RateLimitCheckResult>(
-    item => item.bucket, items => this.admitReads(items));
-  private readonly audits = new PostgresBatch<DbAuditLog, void>(
-    item => item.id, items => this.persistAudits(items));
+  private readonly admissions: PostgresBatch<ReadAdmission, RateLimitCheckResult>;
+  private readonly audits: PostgresBatch<DbAuditLog, void>;
+  private readonly ipCharges = new Map<string, { size: number; result: Promise<{ count: number; windowEnd: number }> }>();
 
   constructor(config: Config, private readonly seed: () => LedgerState, pool?: SqlPool) {
     this.location = 'postgres://configured';
     this.pool = pool ?? createDefaultPgPool(config);
     this.prepared = config.preparedLedgerQueries && !pool;
+    // At most three statements per queue on a direct, sufficiently large pool.
+    // Do not add work when other clients are already waiting for connections.
+    const max = this.pool.options?.max ?? 0;
+    const spare = this.prepared && max >= 8
+      ? () => this.pool.waitingCount === 0 && ((this.pool.idleCount ?? 0) > 0 || (this.pool.totalCount ?? max) < max)
+      : undefined;
+    this.admissions = new PostgresBatch(item => item.bucket, items => this.admitReads(items), spare);
+    this.audits = new PostgresBatch(item => item.id, items => this.persistAudits(items), spare);
   }
 
   // Bound the number of statement names to static SQL shapes. No values
@@ -523,7 +534,7 @@ export class PostgresLedgerStore implements LedgerStore {
   async getLoginAttempt(attemptKey: string, now: number): Promise<LoginAttempt | undefined> {
     await this.ensureReady();
     return this.withClient(async client => {
-      const { rows } = await client.query(
+      const { rows } = await this.hotQuery(client, 'login_attempt',
         'SELECT failed_attempts, expires_at FROM hot_ledger.login_attempts WHERE attempt_key = $1',
         [attemptKey]
       );
@@ -559,17 +570,19 @@ export class PostgresLedgerStore implements LedgerStore {
 
   async clearLoginAttempts(attemptKey: string, userId: string, lastLoginIso: string): Promise<void> {
     await this.ensureReady();
-    await this.transaction('BEGIN', async client => {
-      await client.query('DELETE FROM hot_ledger.login_attempts WHERE attempt_key = $1', [attemptKey]);
-      await client.query(
-        `UPDATE hot_ledger.users
+    // A data-modifying CTE preserves the transaction boundary in one trip.
+    await this.withClient(client => this.hotQuery(client, 'login_success',
+        `WITH cleared AS (
+           DELETE FROM hot_ledger.login_attempts WHERE attempt_key = $3 RETURNING 1
+         )
+         UPDATE hot_ledger.users
          SET failed_attempts = 0,
              locked_until = NULL,
              data = jsonb_set(jsonb_set(data - 'lockedUntil', '{failedAttempts}', '0'::jsonb), '{lastLogin}', to_jsonb($2::text))
+         FROM (SELECT COUNT(*) FROM cleared) AS prior
          WHERE id = $1`,
-        [userId, lastLoginIso]
-      );
-    });
+        [userId, lastLoginIso, attemptKey]
+    ));
   }
 
   async adjustUserBalance(
@@ -1336,48 +1349,74 @@ export class PostgresLedgerStore implements LedgerStore {
       return this.admissions.enqueue({ bucket: bucketKey, subject: readUserId, limit, now, windowMs });
     }
     await this.ensureReady();
-    const nextWindowEnd = now + windowMs;
+    // Only combine IP charges with exactly the same cutoff and deadline.
+    // A request that crosses a window boundary always gets its own charge.
+    if (this.prepared && windowMs === 60_000 &&
+        (bucketKey.startsWith('login:ip:') || bucketKey.startsWith('global:ip:'))) {
+      const id = now + ':' + bucketKey;
+      let group = this.ipCharges.get(id);
+      if (!group) {
+        const result = new Promise<void>(resolve => setImmediate(resolve)).then(() => {
+          this.ipCharges.delete(id);
+          return this.chargeBucket(bucketKey, now, windowMs, group!.size);
+        });
+        group = { size: 0, result };
+        this.ipCharges.set(id, group);
+      }
+      const index = ++group.size;
+      const { count: last, windowEnd } = await group.result;
+      const count = last - group.size + index;
+      return { count, allowed: count <= limit, retryAfterSeconds: Math.max(1, Math.ceil((windowEnd - now) / 1000)) };
+    }
+    const { count, windowEnd } = await this.chargeBucket(bucketKey, now, windowMs, 1);
+    return { count, allowed: count <= limit, retryAfterSeconds: Math.max(1, Math.ceil((windowEnd - now) / 1000)) };
+  }
+
+  private async chargeBucket(bucketKey: string, now: number, windowMs: number, size: number) {
     const { rows } = await this.withClient(client =>
-      client.query(
+      this.hotQuery(client, 'charge_bucket',
         `INSERT INTO hot_ledger.rate_limit_buckets (bucket_key, count, window_end)
-         VALUES ($1, 1, $2)
+         VALUES ($1, $4, $2)
          ON CONFLICT (bucket_key) DO UPDATE SET
            count = CASE
-             WHEN hot_ledger.rate_limit_buckets.window_end <= $3 THEN 1
-             WHEN hot_ledger.rate_limit_buckets.count < $4 THEN hot_ledger.rate_limit_buckets.count + 1
-             ELSE hot_ledger.rate_limit_buckets.count + 1
+             WHEN hot_ledger.rate_limit_buckets.window_end <= $3 THEN EXCLUDED.count
+             ELSE hot_ledger.rate_limit_buckets.count + EXCLUDED.count
            END,
            window_end = CASE
              WHEN hot_ledger.rate_limit_buckets.window_end <= $3 THEN $2
              ELSE hot_ledger.rate_limit_buckets.window_end
            END
          RETURNING count, window_end`,
-        [bucketKey, nextWindowEnd, now, limit]
+        [bucketKey, now + windowMs, now, size]
       )
     );
-    const count = Number(rows[0]?.count ?? 1);
-    const windowEnd = Number(rows[0]?.window_end ?? nextWindowEnd);
-    return {
-      allowed: count <= limit,
-      count,
-      retryAfterSeconds: Math.max(1, Math.ceil((windowEnd - now) / 1000))
-    };
+    const count = Number(rows[0]?.count);
+    const windowEnd = Number(rows[0]?.window_end);
+    if (!Number.isSafeInteger(count) || count < size || !Number.isSafeInteger(windowEnd)) {
+      throw new Error('Invalid shared quota result');
+    }
+    return { count, windowEnd };
   }
 
   private async upsertPaymentOrderSql(client: SqlClient, order: DbPaymentOrder): Promise<DbPaymentOrder> {
+    await this.writePaymentOrderSql(client, order, false);
+    return order;
+  }
+
+  private async writePaymentOrderSql(client: SqlClient, order: DbPaymentOrder, insertOnly: boolean) {
     const amountCents = Money.minorUnits(order.amount);
-    await client.query(
+    return client.query(
       `INSERT INTO hot_ledger.payment_orders
        (order_id, agent_reference, user_id, purpose, payment_method, product_id, target, amount_cents, currency, account_type_id, status, provider_reference, recharge_reference, wallet_debited, wallet_refunded, created_at, updated_at, expires_at, data)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb)
-       ON CONFLICT (order_id) DO UPDATE SET
+       ` + (insertOnly ? 'ON CONFLICT DO NOTHING RETURNING order_id' : `ON CONFLICT (order_id) DO UPDATE SET
          status = EXCLUDED.status,
          provider_reference = COALESCE(EXCLUDED.provider_reference, hot_ledger.payment_orders.provider_reference),
          recharge_reference = COALESCE(EXCLUDED.recharge_reference, hot_ledger.payment_orders.recharge_reference),
          wallet_debited = EXCLUDED.wallet_debited OR hot_ledger.payment_orders.wallet_debited,
          wallet_refunded = EXCLUDED.wallet_refunded OR hot_ledger.payment_orders.wallet_refunded,
          updated_at = EXCLUDED.updated_at,
-         data = EXCLUDED.data`,
+         data = EXCLUDED.data`),
       [
         order.orderId,
         order.agentReference,
@@ -1400,7 +1439,23 @@ export class PostgresLedgerStore implements LedgerStore {
         JSON.stringify(order)
       ]
     );
-    return order;
+  }
+
+  async recordSandboxCollection(order: DbPaymentOrder): Promise<'created' | 'duplicate' | 'paused'> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', async client => {
+      const controls = await client.query(
+        'SELECT purchases_paused FROM hot_ledger.system_controls WHERE singleton_id = 1 FOR SHARE'
+      );
+      if (!controls.rows[0] || controls.rows[0].purchases_paused) return 'paused' as const;
+      const inserted = await this.writePaymentOrderSql(client, order, true);
+      if (!inserted.rows.length) return 'duplicate' as const;
+      if (order.status === 'DELIVERED') {
+        if (!order.userId || !(await this.adjustStockAccountSql(client, order.userId, order.currency,
+          order.amount, order.accountTypeId)).ok) throw new Error('Sandbox deposit rejected');
+      }
+      return 'created' as const;
+    });
   }
 
   async upsertPaymentOrder(order: DbPaymentOrder): Promise<DbPaymentOrder> {
@@ -2525,6 +2580,7 @@ export class PostgresLedgerStore implements LedgerStore {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    await Promise.allSettled([...this.ipCharges.values()].map(group => group.result));
     await Promise.all([this.admissions.close(), this.audits.close()]);
     await this.pool.end();
   }

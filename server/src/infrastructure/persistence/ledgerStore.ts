@@ -319,6 +319,7 @@ export interface LedgerStore {
   getFiscalInvoice(receiptNumber: string): Promise<{ owner: string; invoice: FiscalInvoiceResult } | undefined>;
   consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now: number, readUserId?: string): Promise<RateLimitCheckResult>;
   upsertPaymentOrder(order: DbPaymentOrder): Promise<DbPaymentOrder>;
+  recordSandboxCollection(order: DbPaymentOrder): Promise<'created' | 'duplicate' | 'paused'>;
   getPaymentOrder(idOrRef: string): Promise<DbPaymentOrder | undefined>;
   listPendingOrders(limit?: number, offset?: number): Promise<DbPaymentOrder[]>;
   debitWalletAndCreateOrder(params: {

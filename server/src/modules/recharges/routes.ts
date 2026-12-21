@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { Money } from '../../domain/value-objects/Money';
 import { getPaymentProviderAdapter, listPaymentProviderAvailability } from '../../infrastructure/payments/paymentProviderRegistry';
@@ -152,7 +152,7 @@ export function rechargeRoutes(services: AppServices) {
     }
     const adapter = getPaymentProviderAdapter(paymentMethod);
     const availability = adapter?.getAvailability(services.config, preview);
-    if (!adapter || !availability?.available) {
+    if (!adapter || !availability?.available || availability.mode !== 'SANDBOX_SIMULATED') {
       throw new HttpError(503, availability?.reason || `${paymentMethod} is unavailable in this environment.`);
     }
 
@@ -168,6 +168,11 @@ export function rechargeRoutes(services: AppServices) {
     await database.expireStaleReservations(new Date().toISOString());
 
     const resolvedPurpose: 'deposit' | 'recharge_settlement' = rechargeReference !== undefined ? 'recharge_settlement' : 'deposit';
+    if (purpose !== undefined && purpose !== resolvedPurpose) throw new HttpError(400, 'Conflicting payment purpose.');
+    if (idempotencyKey !== undefined && (typeof idempotencyKey !== 'string' || !idempotencyKey.trim() ||
+        idempotencyKey.trim().length > 96 || idempotencyKey.includes('\0'))) {
+      throw new HttpError(400, 'Invalid payment reference.');
+    }
     if (rechargeReference !== undefined) {
       if (typeof rechargeReference !== 'string') throw new HttpError(400, 'Invalid recharge reference.');
       const [transaction, reservation] = await Promise.all([
@@ -181,11 +186,57 @@ export function rechargeRoutes(services: AppServices) {
       }
     }
 
-    const cleanKey = typeof idempotencyKey === 'string' && idempotencyKey.trim() ? idempotencyKey.trim().slice(0, 96) : undefined;
-    const paymentReference = cleanKey ? 'PAY-' + cleanKey : 'PAY-' + randomUUID();
-    const existingOrder = await database.getPaymentOrder(paymentReference);
-    if (existingOrder) {
-      if (existingOrder.userId !== req.user?.id || existingOrder.amount !== amount ||
+    const paymentReference = 'PAY-' + (idempotencyKey?.trim() || randomUUID());
+    const sandboxPayerTag = createHmac('sha256', services.sessionSecret)
+      .update(JSON.stringify([paymentReference, phoneNumber.trim(), purpose ?? null])).digest('hex');
+
+    const nowIso = new Date().toISOString();
+    const canSettleSandboxDeposit = purpose === 'deposit' && resolvedPurpose === 'deposit' && !!req.user && database === services.database;
+    const baseOrder = {
+      sandboxPayerTag,
+      orderId: paymentReference,
+      agentReference: rechargeReference ? `PAY-${rechargeReference}-${paymentReference}` : paymentReference,
+      userId: req.user?.id,
+      purpose: resolvedPurpose,
+      paymentMethod,
+      amount,
+      currency,
+      accountTypeId: (currency === 'USD' ? 3 : 1) as 1 | 3,
+      rechargeReference: typeof rechargeReference === 'string' ? rechargeReference : undefined,
+      walletDebited: false,
+      walletRefunded: false,
+      createdAt: nowIso
+    };
+    // This adapter only computes a simulated result. A real provider would
+    // require durable intent before dispatch and must never use this path.
+
+    const collection = await adapter.initiateCollection(
+      { orderId: paymentReference, amount, currency, phoneNumber: phoneNumber.trim(), purpose: resolvedPurpose },
+      services.config,
+      preview
+    );
+
+    const orderStatus = !collection.accepted || collection.status === 'FAILED'
+      ? 'FAILED'
+      : collection.status === 'SUCCESS'
+        ? (resolvedPurpose === 'deposit' ? (canSettleSandboxDeposit ? 'DELIVERED' : 'COLLECTION_PENDING') : 'COLLECTION_CONFIRMED')
+        : 'COLLECTION_PENDING';
+
+    const result = await database.recordSandboxCollection({
+      ...baseOrder,
+      status: orderStatus,
+      providerReference: collection.providerReference,
+      updatedAt: new Date().toISOString(),
+      statusReason: collection.message
+    });
+
+    if (result === 'paused') {
+      throw new HttpError(503, 'Purchases are paused.', { code: 'PURCHASES_PAUSED', retryable: true, phase: 'PRE_DISPATCH' });
+    }
+    if (result === 'duplicate') {
+      const existingOrder = await database.getPaymentOrder(paymentReference);
+      if (!existingOrder || existingOrder.orderId !== paymentReference || existingOrder.sandboxPayerTag !== sandboxPayerTag ||
+          existingOrder.userId !== req.user?.id || existingOrder.amount !== amount ||
           existingOrder.currency !== currency || existingOrder.paymentMethod !== paymentMethod ||
           existingOrder.rechargeReference !== rechargeReference || existingOrder.purpose !== resolvedPurpose) {
         throw new HttpError(409, 'Payment reference is already in use.');
@@ -201,59 +252,11 @@ export function rechargeRoutes(services: AppServices) {
       return;
     }
 
-    const nowIso = new Date().toISOString();
-    const canSettleSandboxDeposit = purpose === 'deposit' && preview && !services.config.production && req.user && database === services.database;
-    const baseOrder = {
-      orderId: paymentReference,
-      agentReference: rechargeReference ? `PAY-${rechargeReference}-${paymentReference}` : paymentReference,
-      userId: req.user?.id,
-      purpose: resolvedPurpose,
-      paymentMethod,
-      amount,
-      currency,
-      accountTypeId: (currency === 'USD' ? 3 : 1) as 1 | 3,
-      rechargeReference: typeof rechargeReference === 'string' ? rechargeReference : undefined,
-      walletDebited: false,
-      walletRefunded: false,
-      createdAt: nowIso
-    };
-    // Persist durable collection intent BEFORE external provider dispatch.
-    await database.upsertPaymentOrder({
-      ...baseOrder,
-      status: 'INITIATED',
-      updatedAt: nowIso,
-      statusReason: 'Payment collection intent persisted prior to provider dispatch.'
-    });
-
-    const collection = await adapter.initiateCollection(
-      { orderId: paymentReference, amount, currency, phoneNumber: phoneNumber.trim(), purpose: resolvedPurpose },
-      services.config,
-      preview
-    );
-
-    const orderStatus = collection.status === 'FAILED'
-      ? 'FAILED'
-      : collection.status === 'SUCCESS'
-        ? (resolvedPurpose === 'deposit' ? (canSettleSandboxDeposit ? 'DELIVERED' : 'COLLECTION_PENDING') : 'COLLECTION_CONFIRMED')
-        : 'COLLECTION_PENDING';
-
-    await database.upsertPaymentOrder({
-      ...baseOrder,
-      status: orderStatus,
-      providerReference: collection.providerReference,
-      updatedAt: new Date().toISOString(),
-      statusReason: collection.message
-    });
-
-    if (canSettleSandboxDeposit) {
-      await database.depositUserBalance(req.user!.id, amount, currency);
-    }
-
-    const immediateSuccess = preview && (resolvedPurpose !== 'deposit' || canSettleSandboxDeposit) && collection.status === 'SUCCESS';
+    const immediateSuccess = orderStatus === 'DELIVERED' || orderStatus === 'COLLECTION_CONFIRMED';
     res.json({
-      success: true,
+      success: orderStatus !== 'FAILED',
       paymentReference,
-      status: immediateSuccess ? 'SUCCESS' : 'PENDING',
+      status: immediateSuccess ? 'SUCCESS' : orderStatus === 'FAILED' ? 'FAILED' : 'PENDING',
       promptSentTo: phoneNumber,
       message: immediateSuccess
         ? `Preview payment of ${currency} ${amount.toFixed(2)} recorded.`

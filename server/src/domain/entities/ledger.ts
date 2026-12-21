@@ -82,6 +82,7 @@ export type PaymentOrderStatus =
   | 'EXCEPTION';
 
 export interface DbPaymentOrder {
+  sandboxPayerTag?: string;
   pilotApproval?: string;
   pilotRelease?: string;
   fundingRef?: string;

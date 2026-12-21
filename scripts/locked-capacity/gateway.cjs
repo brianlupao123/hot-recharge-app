@@ -76,7 +76,9 @@ process.on('message', async message => {
       const pool = db.store.pool;
       process.send({ cpuMs: (used.user + used.system) / 1000, rssMiB: Math.round(process.memoryUsage().rss / 1048576),
         loopP99Ms: Math.round(delay.percentile(99) / 1e6), poolSize: pool?.totalCount, waiting: pool?.waitingCount,
-        profile: profileStats?.() });
+        profile: profileStats?.(), overflowTotals: {
+          reads: db.store.admissions.overflowBatches, audits: db.store.audits.overflowBatches
+        } });
       delay.reset();
     }
   } catch (error) {

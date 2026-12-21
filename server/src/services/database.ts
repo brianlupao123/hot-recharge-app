@@ -238,6 +238,15 @@ export class DatabaseService implements ILedgerRepository {
     return this.store.upsertPaymentOrder(order);
   }
 
+  recordSandboxCollection(order: DbPaymentOrder) {
+    if (!order.sandboxPayerTag || order.paymentMethod === 'Wallet' || order.purpose === 'recharge' ||
+        order.walletDebited || order.walletRefunded ||
+        (order.status === 'DELIVERED' && (!order.userId || order.purpose !== 'deposit' || order.rechargeReference))) {
+      throw new Error('Invalid simulated collection');
+    }
+    return this.store.recordSandboxCollection(order);
+  }
+
   getPaymentOrder(idOrRef: string) {
     return this.store.getPaymentOrder(idOrRef);
   }

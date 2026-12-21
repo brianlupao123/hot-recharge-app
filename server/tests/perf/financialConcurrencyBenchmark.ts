@@ -43,6 +43,7 @@ async function runBenchmark() {
   const cfg = readConfig({
     NODE_ENV: 'test',
     STORE_DRIVER: 'postgres',
+    PG_PREPARED_LEDGER_QUERIES: process.env.PG_PREPARED_LEDGER_QUERIES === 'true' ? 'true' : 'false',
     DATABASE_URL: pg.url,
     DATABASE_SSL: 'true', DATABASE_SSL_REJECT_UNAUTHORIZED: 'true', DATABASE_SSL_CA: keys.db.ca,
     JWT_SECRET,
@@ -51,6 +52,9 @@ async function runBenchmark() {
   });
 
   const db = createDatabaseService(cfg);
+  const dispatches = new Map<string, number>();
+  const responses = new Map<string, { status: number; phase?: string; correlation: string | null }[]>();
+  const readFailures: Record<number, number> = {};
   const pendingTimeouts: RechargeResponse[] = [];
   const checkMap = new Map<string, RechargeResponse>();
   const gateway = {
@@ -64,6 +68,7 @@ async function runBenchmark() {
       return productId ? list.filter(p => p.productId === productId) : list;
     },
     recharge: async (req: RechargeRequest) => {
+      dispatches.set(req.agentReference, (dispatches.get(req.agentReference) ?? 0) + 1);
       if (req.agentReference.includes('DECLINE')) {
         return {
           reference: 'HOT-' + req.agentReference,
@@ -173,7 +178,10 @@ async function runBenchmark() {
           const t0 = performance.now();
           const res = await http.request(path, undefined, { Authorization: 'Bearer ' + u.token });
           readLatencies.push(performance.now() - t0);
-          if (res.status !== 200) readErrors++;
+          if (res.status !== 200) {
+            readErrors++;
+            readFailures[res.status] = (readFailures[res.status] ?? 0) + 1;
+          }
         }
       })
     );
@@ -210,6 +218,9 @@ async function runBenchmark() {
             { Authorization: 'Bearer ' + u.token }
           );
           submitLatencies.push(performance.now() - t0);
+          const history = responses.get(ref) ?? [];
+          history.push({ status: res.status, phase: res.data?.phase, correlation: res.headers.get('x-correlation-id') });
+          responses.set(ref, history);
 
           if (res.status === 200 && res.data?.recharge?.status === 'SUCCESS') {
             if (!uniqueRefsSettledExpected.has(ref)) {
@@ -312,8 +323,18 @@ async function runBenchmark() {
     }
 
     const heldDuringTimeout = pendingTimeouts.length;
+    // Only synthetic BENCH references and response metadata. A missing
+    // order must be distinguishable from a failed write after dispatch.
+    const diagnostics = [...expectedOrders.keys()].flatMap(ref => {
+      const calls = dispatches.get(ref) ?? 0;
+      const attempts = responses.get(ref) ?? [];
+      const missing = remaining.has(ref);
+      if (!missing && calls === 1 && !attempts.some(r => r.status >= 500)) return [];
+      return [{ ref, missing, calls, attempts }];
+    });
     const report = {
       tls, simulated: true, uniqueOrders: expectedOrders.size, orderMismatches,
+      prepared: cfg.preparedLedgerQueries, simulatedDispatches: dispatches.size, diagnostics, readFailures,
       concurrentWorkers: workers,
       accounts: userCount,
       totalOperations: readLatencies.length + submittedOps + whLatencies.length,
@@ -367,6 +388,8 @@ async function runBenchmark() {
     console.log(JSON.stringify(report, null, 2));
     assert.equal(expectedOrders.size, 108);
     assert.equal(orderMismatches, 0);
+    assert.equal(dispatches.size, expectedOrders.size);
+    for (const ref of expectedOrders.keys()) assert.equal(dispatches.get(ref), 1, ref);
     assert.equal(metrics.unresolvedRecoveryExceptions, 0);
     assert.equal(http5xx, 0);
     assert.equal(readErrors, 0);

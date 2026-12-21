@@ -5,29 +5,47 @@ type Entry<T, R> = { value: T; resolve: (result: R) => void; reject: (error: unk
 // Duplicate keys go into different statements (PostgreSQL ON CONFLICT rule).
 export class PostgresBatch<T, R> {
   private readonly waiting: Entry<T, R>[] = [];
-  private readonly running = new Set<Promise<void>>();
+  private readonly running = new Map<Promise<void>, Set<string>>();
   private scheduled?: ReturnType<typeof setImmediate>;
+  private overflowTimer?: ReturnType<typeof setTimeout>;
+  private overflowCount = 0;
   private closed = false;
 
   constructor(private readonly key: (value: T) => string,
-    private readonly write: (values: T[]) => Promise<R[]>) {}
+    private readonly write: (values: T[]) => Promise<R[]>,
+    private readonly canExpand?: () => boolean) {}
 
   get backlog() { return this.waiting.length; }
+  get overflowBatches() { return this.overflowCount; }
 
   enqueue(value: T): Promise<R> {
     if (this.closed) return Promise.reject(new Error('Batch is closing'));
     return new Promise<R>((resolve, reject) => {
       this.waiting.push({ value, resolve, reject });
-      if (this.waiting.length >= 64) this.pump();
-      else if (!this.scheduled && this.running.size < 2) this.scheduled = setImmediate(() => this.pump());
+      if (this.running.size >= 2) this.scheduleOverflow();
+      else if (this.waiting.length >= 64) this.pump();
+      else if (!this.scheduled) this.scheduled = setImmediate(() => this.pump());
     });
   }
 
-  private pump() {
+  // Two stalled statements should not block independent customers on a
+  // pool with spare capacity. Never race a second copy of an existing write.
+  private scheduleOverflow() {
+    if (!this.canExpand || this.overflowTimer || this.closed || this.running.size !== 2 || !this.waiting.length) return;
+    this.overflowTimer = setTimeout(() => {
+      this.overflowTimer = undefined;
+      if (this.running.size === 2 && this.canExpand?.()) this.pump(true);
+    }, 12);
+  }
+
+  private pump(overflow = false) {
     if (this.scheduled) clearImmediate(this.scheduled);
     this.scheduled = undefined;
-    while (this.running.size < 2 && this.waiting.length) {
+    if (this.overflowTimer) clearTimeout(this.overflowTimer);
+    this.overflowTimer = undefined;
+    while (this.running.size < (overflow ? 3 : 2) && this.waiting.length) {
       const distinct = new Set<string>();
+      const busy = overflow ? [...this.running.values()] : [];
       const group: Entry<T, R>[] = [];
       // A hot key must not prevent unrelated customers joining this group.
       // Compact deferred duplicates in place, keeping their original order.
@@ -35,19 +53,22 @@ export class PostgresBatch<T, R> {
       while (group.length < 64 && scanned < this.waiting.length) {
         const row = this.waiting[scanned++];
         const id = this.key(row.value);
-        if (distinct.has(id)) this.waiting[deferred++] = row;
+        if (distinct.has(id) || busy.some(keys => keys.has(id))) this.waiting[deferred++] = row;
         else {
           distinct.add(id);
           group.push(row);
         }
       }
       this.waiting.splice(deferred, scanned - deferred);
+      if (!group.length) return;
+      if (overflow) this.overflowCount++;
       const pending = this.submit(group).finally(() => {
         this.running.delete(pending);
         this.pump();
       });
-      this.running.add(pending);
+      this.running.set(pending, distinct);
     }
+    this.scheduleOverflow();
   }
 
   private async submit(group: Entry<T, R>[]) {
@@ -63,6 +84,6 @@ export class PostgresBatch<T, R> {
   async close() {
     this.closed = true;
     this.pump();
-    while (this.running.size) await Promise.all(this.running);
+    while (this.running.size) await Promise.all(this.running.keys());
   }
 }

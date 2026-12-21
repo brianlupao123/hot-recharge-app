@@ -1,8 +1,21 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { localOnly, signIns, localSoak, sustainedTrial } = require('./resilience.cjs');
+const { localOnly, signIns, localSoak, sustainedTrial, localEndurance } = require('./resilience.cjs');
 const { userId, measure, client } = require('./traffic.cjs');
 const { populate } = require('./fixture.cjs');
+
+test('local endurance requires twelve full minutes and retains every miss', async () => {
+  const attempts = [];
+  const result = await localEndurance(async (label, users, cycles) => {
+    assert.equal(users, 25);
+    assert.equal(cycles, 12);
+    attempts.push(label);
+    return !['endurance-1', 'endurance-11'].includes(label);
+  });
+  assert.equal(attempts.length, 12);
+  assert.deepEqual(result, { sustained: 0, missed: [1, 11] });
+  assert.deepEqual(await localEndurance(async () => true), { sustained: 25, missed: [] });
+});
 
 test('private capacity requires five complete minutes for each sustained level', async () => {
   const minutes = [];
@@ -82,6 +95,20 @@ test('the simultaneous login test rejects a quota that resets on each gateway', 
   assert.equal(result.authenticated, 15);
   assert.equal(result.throttled, 9);
   await assert.rejects(signIns([gateway(), gateway()], 'fixture', 100), /Shared per-address/);
+});
+
+test('endurance records sign-in timeouts without counting them as throttles or successes', async () => {
+  let calls = 0;
+  const node = { http: { send: async () => {
+    if (++calls <= 15) throw Object.assign(new Error('Timeout'), { name: 'AbortError' });
+    return { status: 429, headers: { 'retry-after': '1' }, data: { scope: 'login' } };
+  } } };
+  const result = await signIns([node, node], 'fixture', 100, true);
+  assert.equal(result.authenticated, 0);
+  assert.equal(result.throttled, 9);
+  assert.equal(result.timeouts, 15);
+  calls = 0;
+  await assert.rejects(signIns([node, node], 'fixture', 100), /Timeout/);
 });
 
 test('malformed success payloads and non-JSON responses fail the phase even below the error budget', async () => {
