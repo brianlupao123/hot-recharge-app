@@ -1,0 +1,65 @@
+name: Private locked capacity
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        type: boolean
+        description: Repeat 100-second phases with 256 in-flight slots
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  isolated:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      EXPO_NO_DOTENV: "1"
+      EXPO_NO_TELEMETRY: "1"
+      EXPO_OFFLINE: "1"
+      EXPO_PUBLIC_APP_ENV: production
+      EXPO_PUBLIC_API_URL: https://127.0.0.1:34493
+      EXPO_PUBLIC_WS_URL: wss://127.0.0.1:34493
+      DOTENV_CONFIG_PATH: /dev/null
+      PG_BIN_DIR: /usr/lib/postgresql/16/bin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check isolated runner and prerequisites
+        run: |
+          test ! -e server/.env
+          test ! -e mobile/.env
+          if [ ! -x "$PG_BIN_DIR/initdb" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y postgresql-16
+          fi
+          "$PG_BIN_DIR/postgres" --version
+          openssl version
+      - name: Build gateway and private web client
+        run: |
+          npm ci --prefix server --no-audit --no-fund
+          npm --prefix server run build
+          npm ci --prefix mobile --no-audit --no-fund
+          npm --prefix mobile run build:web
+          node --test scripts/locked-capacity/traffic.test.cjs
+      - name: Deploy, measure, restart and remove isolated services
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/locked-capacity/run.cjs mobile/dist ${{ inputs.confirm && '--confirm' || '' }} | tee capacity.jsonl
+          grep -q '"stage":"verified"' capacity.jsonl
+          grep -q '"stage":"closed"' capacity.jsonl
+      - name: Save aggregate results only
+        uses: actions/upload-artifact@v4
+        with:
+          name: locked-capacity
+          path: capacity.jsonl
+          retention-days: 3
+          if-no-files-found: error

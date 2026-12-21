@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync, statfsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -165,7 +165,10 @@ export async function startTempPostgres(dbName = 'hot_test', options?: TempPostg
   const logFile = join(rootDir, 'postgres.log');
   const port = await getFreePort();
   const user = 'hot_test_user';
-  const extraOpts = options?.pgOptions ? ` ${options.pgOptions}` : '';
+  // Packaged PostgreSQL on Linux may default to a privileged socket directory.
+  // The disposable cluster and all of its clients use the loopback TCP port.
+  const socketOpts = process.platform === 'win32' ? '' : ' -c unix_socket_directories=';
+  const extraOpts = socketOpts + (options?.pgOptions ? ` ${options.pgOptions}` : '');
 
   let started = false;
   try {
@@ -195,6 +198,11 @@ export async function startTempPostgres(dbName = 'hot_test', options?: TempPostg
       await runPgBinary(createdb, ['-h', '127.0.0.1', '-p', String(port), '-U', user, dbName], 60_000);
     }
   } catch (error) {
+    if (!isResuming && !started) {
+      const log = await readFile(logFile, 'utf8').catch(() => '');
+      const fatal = log.split(/\r?\n/).find(line => /FATAL:|PANIC:/.test(line));
+      if (fatal) console.error('Temporary PostgreSQL startup failure', fatal.slice(0, 300));
+    }
     if (started) {
       await runPgBinary(pgCtl, ['-D', dataDir, '-m', 'immediate', 'stop'], 30_000).catch(() => undefined);
     }

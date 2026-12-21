@@ -7,7 +7,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "build:web": "expo export -p web",
+    "build:web": "expo export -p web --clear",
+    "postbuild:web": "node scripts/verify-web-origin.cjs",
     "test": "node tests/run.mjs"
   },
   "dependencies": {
