@@ -29,6 +29,9 @@ export default function WalletScreen({ navigation }: any) {
         />
 
         <DepositFormCard
+          methods={vm.deposits}
+          message={vm.capabilities.message}
+          refresh={vm.capabilities.refresh}
           currency={vm.currency}
           onSetCurrency={vm.setCurrency}
           depositAmount={vm.depositAmount}

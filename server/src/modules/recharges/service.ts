@@ -75,6 +75,10 @@ export class RechargeService {
             { code: 'PURCHASES_PAUSED', retryable: true, phase: 'PRE_DISPATCH' }
           );
         }
+        if (debitResult.kind === 'pilot_blocked') {
+          throw new HttpError(403, 'Pilot approval, recovery review or spending limit prevents this purchase.',
+            { code: 'PILOT_BLOCKED', phase: 'PRE_DISPATCH' });
+        }
         if (debitResult.kind === 'duplicate_reference') {
           throw new HttpError(409, 'Agent reference is already in use.', { phase: 'PRE_DISPATCH' });
         }

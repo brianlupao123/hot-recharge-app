@@ -34,7 +34,7 @@ export function createApp(options: { config?: Config; database?: DatabaseService
   app.use(correlationId, securityHeaders);
   const origins = config.corsOrigin?.split(',').map(origin => origin.trim()).filter(Boolean);
   app.use(cors({
-    origin: !origins?.length || origins.includes('*') ? '*' : origins,
+    origin: !origins?.length || origins.includes('*') ? (config.restricted ? false : '*') : origins,
     exposedHeaders: ['X-Correlation-Id', 'Retry-After']
   }));
   const sessionSecret = config.jwtSecret ?? localSecret;

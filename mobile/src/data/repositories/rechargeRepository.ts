@@ -1,3 +1,4 @@
+import { paymentCapabilities } from '../../domain/services/paymentCapabilities';
 import { randomUUID } from 'expo-crypto';
 import { hotV3 as defaultHotV3 } from '../datasources/hotV3RemoteDataSource';
 import { DEFAULT_STOCK_ACCOUNTS, FALLBACK_BUNDLES, FALLBACK_PRODUCTS, FALLBACK_STOCK_BY_PRODUCT } from '../datasources/v3CatalogSeed';
@@ -185,6 +186,10 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
 
   const service = {
     isSandboxPreview,
+    async paymentMethods() {
+      try { return paymentCapabilities(await hotV3.methods()); }
+      catch { return paymentCapabilities(undefined); }
+    },
 
     async getStockAccounts(): Promise<StockAccountItem[]> {
       const scope = await identity();
@@ -410,6 +415,28 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
             break;
           }
           try {
+            if (hotV3.statusOnlyOutbox) {
+              // Device queues may predate approval or a change of environment.
+              // Background synchronization can retrieve a receipt, never initiate payment.
+              let result: RechargeResult;
+              try {
+                result = await hotV3.transaction(item.id);
+              } catch (error) {
+                if (error instanceof HttpError && error.status === 401) break;
+                if (!(error instanceof HttpError || error instanceof TransportError)) throw error;
+                const after = error instanceof HttpError ? error.retryAfter : null;
+                await updateLocal<QueuedTransaction[]>(outboxKey(scope), [], queue => queue.map(row =>
+                  row.id !== item.id ? row : { ...row, retryCount: row.retryCount + 1, lastAttemptAt: now(),
+                    nextAttemptAt: nextPaymentAttempt(after, row.retryCount, now()),
+                    lastError: 'Status unconfirmed. Check the reference before making a purchase.' }));
+                continue;
+              }
+              if (result?.agentReference !== item.id || !['SUCCESS', 'FAILED'].includes(result.status)) continue;
+              await vaultStorage(scope).save(toVault(result, item.payload, false, true));
+              await finish(scope, item.id, result);
+              synced++;
+              continue;
+            }
             const result = await submit(scope, item.payload, item.uncertain === true);
             await finish(scope, item.id, result);
             await vaultStorage(scope).save(toVault(result, item.payload, false, true)).catch(() => undefined);

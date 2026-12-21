@@ -63,7 +63,7 @@ export class RechargeRecoveryWorker {
     const jitter = Math.round(Math.random() * 5_000);
     this.timer = setTimeout(() => {
       void this.runCycle()
-        .catch(() => undefined)
+        .catch(() => console.error('[Recovery] Cycle failed. Inspect the ledger and worker health.'))
         .finally(() => this.scheduleNext());
     }, base + jitter);
     this.timer.unref?.();
@@ -334,7 +334,8 @@ export class RechargeRecoveryWorker {
     }
 
     // Recover durable provider callbacks stuck in RECEIVED / RETRY_PENDING / expired PROCESSING leases
-    for (const evt of recoverableEvents) {
+    // A suspended merchant integration must not redispatch via the background worker.
+    for (const evt of this.options.config?.restricted ? [] : recoverableEvents) {
       try {
         const applied = await this.eventProcessor.recoverEvent(evt, nowIso);
         if (applied) eventsRecovered++;

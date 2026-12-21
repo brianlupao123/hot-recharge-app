@@ -12,12 +12,12 @@ declare global {
   }
 }
 
-export function authenticate(database: DatabaseService, secret: string): RequestHandler {
+export function authenticate(database: DatabaseService, secret: string, maxAgeSeconds?: number): RequestHandler {
   return asyncHandler(async (req, _res, next) => {
     const header = req.get('Authorization');
     if (!header) return next();
     const token = /^Bearer ([^\s]+)$/i.exec(header)?.[1];
-    const id = token && verifyToken(token, secret);
+    const id = token && verifyToken(token, secret, maxAgeSeconds);
     if (!id) throw new HttpError(401, 'Invalid or expired session token.');
     const user = await database.getUserById(id);
     if (!user) throw new HttpError(401, 'Invalid or expired session token.');

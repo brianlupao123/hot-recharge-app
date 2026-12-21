@@ -5,6 +5,7 @@ import { getPaymentProviderAdapter, listPaymentProviderAvailability } from '../.
 import { validate } from '../../middleware/validate';
 import { asyncHandler, HttpError } from '../../middleware/errorHandler';
 import { AppServices, requestGateway, requestDatabase } from '../serviceContext';
+import { authorizeRecharge, pilotAvailable } from './pilot';
 import { batchSchema, completeSchema, rechargeSchema } from './schema';
 import { RechargeService } from './service';
 
@@ -15,15 +16,19 @@ export function rechargeRoutes(services: AppServices) {
   );
 
   router.post('/recharge', validate(rechargeSchema), asyncHandler(async (req, res) => {
+    authorizeRecharge(services, req, res.locals.input);
     res.json(await serviceFor(req, true).submit(res.locals.input));
   }));
   router.post('/recharge/reserve', validate(rechargeSchema), asyncHandler(async (req, res) => {
+    authorizeRecharge(services, req);
     res.json(await serviceFor(req, true).submit(res.locals.input, true));
   }));
   router.post('/recharge/complete', validate(completeSchema), asyncHandler(async (req, res) => {
+    authorizeRecharge(services, req);
     res.json(await serviceFor(req, true).complete(res.locals.input));
   }));
   router.post('/recharge/batch', validate(batchSchema), asyncHandler(async (req, res) => {
+    authorizeRecharge(services, req);
     const service = serviceFor(req, true);
     const results = [];
     for (const input of res.locals.input) {
@@ -112,14 +117,22 @@ export function rechargeRoutes(services: AppServices) {
     };
     res.json(req.path === '/analytics' ? { success: true, analytics: metrics } : { success: true, metrics });
   }));
-  router.get('/payments/methods', (_req, res) => {
+  router.get('/payments/methods', asyncHandler(async (req, res) => {
     const preview = !services.config.production && services.liveGateway.getAuthStatus().mode === 'SANDBOX_FALLBACK';
+    const methods = listPaymentProviderAvailability(services.config, preview);
+    const { purchasesPaused: paused, pilotRelease } = await services.database.getSystemControls();
+    const open = pilotAvailable(services, req, pilotRelease);
+    if (services.config.restricted && open) {
+      Object.assign(methods.find(row => row.method === 'Wallet')!, { available: true, mode: 'LIVE_PROVIDER', reason: undefined });
+    }
+    if (paused) {
+      for (const row of methods) { row.available = false; row.reason = 'Purchases are paused.'; }
+    }
     res.json({
-      success: true,
-      mode: preview ? 'SANDBOX_FALLBACK' : 'LIVE_HOT_V3',
-      methods: listPaymentProviderAvailability(services.config, preview)
+      success: true, paused, methods,
+      mode: services.config.restricted ? (open ? 'WALLET_PILOT' : 'LOCKED') : preview ? 'SANDBOX_FALLBACK' : 'LIVE_HOT_V3'
     });
-  });
+  }));
 
   router.post('/payments/initiate', asyncHandler(async (req, res) => {
     const { amount, currency, phoneNumber, paymentMethod, rechargeReference, purpose, idempotencyKey } = req.body ?? {};
@@ -131,6 +144,10 @@ export function rechargeRoutes(services: AppServices) {
     }
 
     const preview = !services.config.production && services.liveGateway.getAuthStatus().mode === 'SANDBOX_FALLBACK';
+    if (!preview || paymentMethod === 'Wallet') {
+      throw new HttpError(503, 'External collections are unavailable. No collection was initiated.',
+        { code: 'COLLECTION_UNAVAILABLE', phase: 'PRE_DISPATCH', retryable: false });
+    }
     const adapter = getPaymentProviderAdapter(paymentMethod);
     const availability = adapter?.getAvailability(services.config, preview);
     if (!adapter || !availability?.available) {
@@ -166,6 +183,11 @@ export function rechargeRoutes(services: AppServices) {
     const paymentReference = cleanKey ? 'PAY-' + cleanKey : 'PAY-' + randomUUID();
     const existingOrder = await database.getPaymentOrder(paymentReference);
     if (existingOrder) {
+      if (existingOrder.userId !== req.user?.id || existingOrder.amount !== amount ||
+          existingOrder.currency !== currency || existingOrder.paymentMethod !== paymentMethod ||
+          existingOrder.rechargeReference !== rechargeReference || existingOrder.purpose !== resolvedPurpose) {
+        throw new HttpError(409, 'Payment reference is already in use.');
+      }
       res.json({
         success: existingOrder.status !== 'FAILED' && existingOrder.status !== 'EXPIRED',
         idempotent: true,

@@ -12,15 +12,17 @@ const liveGateway = new HotRechargeV3Adapter(config.hot);
 const app = createApp({ config, gateway: liveGateway });
 const database: DatabaseService = app.locals.database;
 const previewDatabase: DatabaseService = app.locals.previewDatabase;
-const recoveryWorker = new RechargeRecoveryWorker(database, liveGateway);
+const recoveryWorker = new RechargeRecoveryWorker(database, liveGateway, { config });
 const server = createServer(app);
 export const wss = new WebSocketServer({ server });
 
 wss.on('connection', (socket: WebSocket) => {
+  if (config.restricted) { socket.close(1008, 'Use authenticated transaction polling.'); return; }
   socket.send(JSON.stringify({ type: 'CONNECTED', message: 'Connected to HOT Recharge Push Gateway' }));
 });
 
 export function broadcastEvent(event: { type: string; payload: unknown }) {
+  if (config.restricted) return;
   const data = JSON.stringify(event);
   for (const client of wss.clients) {
     if (client.readyState === WebSocket.OPEN) client.send(data);
@@ -53,7 +55,7 @@ async function start() {
   const readiness = await database.checkReadiness();
   if (!readiness.ok) throw new Error('Database readiness check failed.');
   if (!shuttingDown) {
-    recoveryWorker.start();
+    if (!config.restricted || liveGateway.getAuthStatus().mode === 'LIVE_HOT_V3') recoveryWorker.start();
     server.listen(config.port, () => console.log('HOT Recharge gateway listening on port ' + config.port));
   }
 }

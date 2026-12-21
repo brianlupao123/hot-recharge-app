@@ -1,3 +1,5 @@
+import { inPilotWindow } from '../../config/pilot';
+import { Money } from '../../domain/value-objects/Money';
 import axios, { AxiosInstance } from 'axios';
 import { Config, readConfig } from '../../config';
 import { createHash } from 'node:crypto';
@@ -104,6 +106,8 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
   private refreshToken?: string;
   private tokenExpiresAt: number = 0;
   private isMockMode: boolean;
+  private readonly pilot: Config['pilot'];
+  private readonly usesNetwork: boolean;
   private transactionStore: Map<string, RechargeResponse> = new Map();
   private stockAccounts: StockAccountBalance[] = STOCK_ACCOUNTS_DEFAULT.map((s) => ({ ...s }));
   private readonly httpClient: AxiosInstance;
@@ -142,6 +146,8 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
   }
 
   constructor(hot: Config['hot'] = readConfig().hot, transport?: AxiosInstance, private readonly now = Date.now) {
+    this.pilot = hot.pilot;
+    this.usesNetwork = !transport;
     this.baseUrl = hot.baseUrl;
     this.accessCode = hot.accessCode;
     this.password = hot.password;
@@ -153,6 +159,7 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
 
     this.httpClient = transport ?? axios.create({
       baseURL: this.baseUrl,
+      maxRedirects: 0,
       timeout: 15000,
       headers: {
         'Content-Type': 'application/json',
@@ -359,9 +366,11 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
           return this.remember(this.catalogCache, key, products, 5 * 60_000);
         }
       } catch {
+        if (this.pilot) return [];
         const previous = this.catalogCache.get(key)?.value;
         if (previous) return previous;
       }
+      if (this.pilot) return [];
     }
     if (productId) {
       return PRODUCTS.filter((p) => p.productId === fallbackProductId(productId));
@@ -395,9 +404,11 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
           return this.remember(this.stockCache, productId, stock, 2 * 60_000);
         }
       } catch {
+        if (this.pilot) return [];
         const previous = this.stockCache.get(productId)?.value;
         if (previous) return previous;
       }
+      if (this.pilot) return [];
     }
 
     return PRODUCT_STOCK_CATALOG[productId] || [];
@@ -535,6 +546,12 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
    * Executes a direct or reserved recharge via POST /products/recharge
    */
   public async recharge(req: RechargeRequest): Promise<RechargeResponse> {
+    if (!this.isMockMode && this.usesNetwork && (!this.pilot || !inPilotWindow(this.pilot) ||
+        !this.pilot.productIds.includes(req.productId) || !this.pilot.targets.includes(req.target) ||
+        this.pilot.currency !== req.currency || !req.agentReference || req.rechargeOptions?.makeReservation ||
+        Money.recharge(req.amount, req.currency).cents > this.pilot.perOrderCents)) {
+      throw new Error('Network recharge outside the approved pilot.');
+    }
     const reference = `HOT-${Date.now()}-${Math.floor(Math.random() * 9000 + 1000)}`;
 
     if (!this.isMockMode) {
@@ -760,6 +777,7 @@ export class HotRechargeV3Adapter implements IHotV3Gateway {
     confirmationData?: string,
     persisted?: RechargeResponse
   ): Promise<RechargeResponse> {
+    if (!this.isMockMode && this.usesNetwork) throw new Error('Reservation settlement is disabled for wallet-only deployments.');
     if (!this.isMockMode) {
       try {
         const response = await this.withBearerRetry((token) =>

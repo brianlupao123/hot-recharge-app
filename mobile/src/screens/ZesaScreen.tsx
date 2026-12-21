@@ -47,6 +47,7 @@ export default function ZesaScreen({ route }: any) {
         />
 
         <PaymentRailSelector
+          {...vm.capabilities}
           selectedRail={vm.paymentMethod}
           onSelectRail={vm.setPaymentMethod}
         />
@@ -54,7 +55,7 @@ export default function ZesaScreen({ route }: any) {
         <Button
           variant="primary"
           size="lg"
-          disabled={!vm.meterNumber.trim() || !vm.amount.trim() || vm.validating}
+          disabled={!vm.capabilities.methods.includes(vm.paymentMethod) || !vm.meterNumber.trim() || !vm.amount.trim() || vm.validating}
           onPress={vm.handleStartPurchase}
         >
           Review {vm.currency === 'USD' ? `$${vm.amount || '0.00'}` : `${vm.amount || '0'} ZiG`} ZETDC Purchase

@@ -9,30 +9,43 @@ export interface DepositFormCardProps {
   onSetCurrency: (curr: CurrencyType) => void;
   depositAmount: string;
   onAmountChange: (val: string) => void;
+  methods: string[];
+  message: string;
+  refresh: () => void;
   paymentRail: string;
   onSelectRail: (rail: string) => void;
   loading: boolean;
   onSubmitDeposit: () => void;
 }
 
-const DEPOSIT_RAILS = ['EcoCash', 'OneMoney', 'InnBucks', 'ZimSwitch Card'];
-
 export function DepositFormCard({
   currency,
   onSetCurrency,
   depositAmount,
   onAmountChange,
+  methods, message, refresh,
   paymentRail,
   onSelectRail,
   loading,
   onSubmitDeposit
 }: DepositFormCardProps) {
   const walletStyles = useWalletStyles();
+  if (!methods.length) return (
+    <Card style={walletStyles.sectionCard}>
+      <Card.Header>
+        <Card.Title>Wallet funding</Card.Title>
+        <Card.Description>{message}</Card.Description>
+      </Card.Header>
+      <Card.Content>
+        <Button variant="primary" size="lg" onPress={refresh}>Refresh payment methods</Button>
+      </Card.Content>
+    </Card>
+  );
   return (
     <Card style={walletStyles.sectionCard}>
       <Card.Header>
         <Card.Title>Top Up In-App Balance</Card.Title>
-        <Card.Description>Fund via EcoCash, OneMoney, InnBucks, or ZimSwitch</Card.Description>
+        <Card.Description>{message}</Card.Description>
       </Card.Header>
       <Card.Content>
         {/* Currency Choice */}
@@ -60,9 +73,9 @@ export function DepositFormCard({
         />
 
         {/* Payment Rails */}
-        <Text style={walletStyles.methodLabel}>Deposit Rail:</Text>
+        <Text style={walletStyles.methodLabel}>Payment method</Text>
         <View style={walletStyles.methodsRow}>
-          {DEPOSIT_RAILS.map((method) => (
+          {methods.map((method) => (
             <TouchableOpacity
               key={method}
               style={[walletStyles.methodChip, paymentRail === method && walletStyles.methodChipActive]}

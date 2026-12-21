@@ -1,3 +1,4 @@
+import { inPilotWindow } from '../../config/pilot';
 import { Router } from 'express';
 import { requireSession } from '../../middleware/authenticate';
 import { asyncHandler, HttpError } from '../../middleware/errorHandler';
@@ -5,7 +6,7 @@ import type { DatabaseReadiness } from '../../infrastructure/persistence/ledgerS
 import { AppServices, isReconciler } from '../serviceContext';
 import { reconciliationReport } from './controller';
 
-export function healthRoutes(checkReadiness?: () => Promise<DatabaseReadiness>) {
+export function healthRoutes(checkReadiness?: () => Promise<DatabaseReadiness>, restricted = true) {
   const router = Router();
   router.get('/health', (_req, res) => {
     res.json({
@@ -16,8 +17,8 @@ export function healthRoutes(checkReadiness?: () => Promise<DatabaseReadiness>) 
       uptimeSeconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
       supportedProviders: ['ZETDC', 'Econet', 'NetOne', 'Telecel', 'TelOne', 'Nyaradzo'],
-      paymentRails: ['EcoCash', 'OneMoney', 'InnBucks', 'Card', 'Wallet'],
-      environment: process.env.NODE_ENV || 'production'
+      paymentRails: restricted ? [] : ['EcoCash', 'OneMoney', 'InnBucks', 'Card', 'Wallet'],
+      environment: restricted ? 'RESTRICTED' : 'SANDBOX'
     });
   });
 
@@ -46,7 +47,7 @@ export function healthRoutes(checkReadiness?: () => Promise<DatabaseReadiness>) 
 export function adminRoutes(services: AppServices) {
   const router = Router();
   router.use(
-    ['/admin/reconciliation', '/admin/controls', '/admin/controls/purchases', '/admin/metrics', '/database/stats', '/database/audit'],
+    ['/admin/pilot', '/admin/reconciliation', '/admin/controls', '/admin/controls/purchases', '/admin/metrics', '/database/stats', '/database/audit'],
     requireSession,
     (req, _res, next) => {
       if (!isReconciler(req, services)) throw new HttpError(403, 'Finance reconciliation access required.');
@@ -55,6 +56,32 @@ export function adminRoutes(services: AppServices) {
   );
   router.get('/admin/reconciliation', asyncHandler(async (_req, res) => {
     res.json({ success: true, ...await reconciliationReport(services) });
+  }));
+  router.get('/admin/pilot', asyncHandler(async (_req, res) => {
+    const { pilot } = services.config;
+    const [controls, queue, metrics] = await Promise.all([
+      services.database.getSystemControls(), services.database.store.reviewQueue(), services.database.getOperationalMetrics()
+    ]);
+    res.json({
+      success: true, controls, queue, metrics,
+      policy: pilot ? {
+        startsAt: pilot.startsAt, endsAt: pilot.endsAt, currency: pilot.currency, perOrderCents: pilot.perOrderCents,
+        perOperatorCents: pilot.perOperatorCents, totalCents: pilot.totalCents,
+        releaseId: pilot.releaseId, withinWindow: inPilotWindow(pilot),
+        released: controls.pilotRelease === pilot.releaseId && !controls.purchasesPaused
+      } : null
+    });
+  }));
+  router.post('/admin/pilot/review', asyncHandler(async (req, res) => {
+    const { kind, id, action, result, evidenceRef } = req.body ?? {};
+    if (!['receipt', 'exception'].includes(kind) || !['claim', 'resolve'].includes(action) ||
+        typeof id !== 'string' || !id || id.length > 512 ||
+        (action === 'resolve' && (typeof result !== 'string' || typeof evidenceRef !== 'string'))) {
+      throw new HttpError(400, 'A valid case, action and resolution evidence are required.');
+    }
+    const changed = await services.database.store.reviewCase({ kind, id, action, result, evidenceRef, actor: req.user!.id });
+    if (!changed) throw new HttpError(409, 'Check ownership, evidence and case status.');
+    res.json({ success: true });
   }));
   router.get('/admin/controls', asyncHandler(async (_req, res) => {
     const controls = await services.database.getSystemControls();
@@ -69,7 +96,21 @@ export function adminRoutes(services: AppServices) {
       throw new HttpError(400, 'reason must be a string when supplied.');
     }
     const cleanReason = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 240) : null;
+    const { pilot, restricted } = services.config;
+    if (!purchasesPaused && restricted) {
+      if (!pilot || !inPilotWindow(pilot) || pilot.approvalRef !== req.body.approvalRef ||
+          pilot.fundingRef !== req.body.fundingRef) {
+        throw new HttpError(403, 'Active pilot and matching approval and funding references required.');
+      }
+      const metrics = await services.database.getOperationalMetrics();
+      const queue = await services.database.store.reviewQueue();
+      if (metrics.unresolvedRecoveryExceptions || metrics.pendingTransactions || queue.outstandingOrders ||
+          metrics.activeReservations || metrics.pendingProviderEvents || queue.receipts.length) {
+        throw new HttpError(409, 'Reconcile outstanding payments before opening the pilot.');
+      }
+    }
     const controls = await services.database.setSystemControls({
+      pilotRelease: purchasesPaused ? undefined : pilot?.releaseId,
       purchasesPaused,
       pauseReason: purchasesPaused ? cleanReason : null,
       updatedBy: req.user?.id ?? 'reconciler'

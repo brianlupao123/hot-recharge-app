@@ -1,5 +1,7 @@
 # HOT Recharge Next-Gen Mobile Application & API Gateway
 
+> **Checkpoint 7 · Real-money pilot on hold.** The restricted gateway defaults to locked purchases. Only an approved, prefunded wallet pilot is supported. External collections and demo fiscal issuance are unavailable in production. See the [pilot runbook and verification results](Competition-Tracking-Hub/19_CODEX_CHECKPOINT_7_CONTROLLED_PILOT.md).
+
 <div align="center">
 
 ![HOT Recharge](https://img.shields.io/badge/HOT_Recharge-V3_API-E51937?style=for-the-badge&logo=fire&logoColor=white)
@@ -134,7 +136,7 @@ docker compose up --build
 ```
 * Mobile web: `http://localhost:8080`
 * Gateway health: `http://localhost:5000/api/health`
-* Production Compose (`docker compose --file docker-compose.prod.yml up --build -d`) requires `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DATABASE_URL`, and `JWT_SECRET` in the host environment.
+* Production Compose requires `DATABASE_URL` for an external PostgreSQL service with verified TLS and a dedicated `JWT_SECRET`. The gateway binds to loopback behind an HTTPS proxy. Keep the pilot disabled while validating the deployment.
 
 ### 4. PostgreSQL 16 National-Scale Benchmark & Disaster Recovery
 * **Isolated PG16 Benchmark (`scaleBenchmark.ts`):** Verified progressively up to **1,000,001 registered accounts** and **10,000,002 transaction records** (`7,925.08 MB`): `2.24 ms` login, `1.83 ms` reference lookup, `14.08 ms` pagination, `410.03 ms` full-history analytics, `52.06 TPS` across 24 workers (`0%` error rate), and exact `$20 = $20` idempotency protection.
@@ -192,7 +194,7 @@ hot-recharge-app/
 │
 ├── .github/workflows/              # Path-filtered server and mobile CI
 ├── docker-compose.yml              # PostgreSQL 16, gateway, and mobile-web services
-├── docker-compose.prod.yml         # Production PostgreSQL 16 and API gateway stack
+├── docker-compose.prod.yml         # Gateway with externally managed PostgreSQL
 ├── Competition-Tracking-Hub/       # Baseline docs (00-12), readiness ledger & guides (13-16)
 └── docs/                           # Canonical specifications, dossier, and execution register
 ```

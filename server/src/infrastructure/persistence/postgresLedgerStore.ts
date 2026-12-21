@@ -1,3 +1,6 @@
+import { nextReview, receiptForReview, type ReviewInput, type ReviewQueue } from '../../domain/services/review';
+import { inPilotWindow, type PilotPolicy } from '../../config/pilot';
+import { withinBudget } from './pilotBudget';
 import { checkSettlementOrder, collectionReview, conflictingOutcome, identityConflict, requireActiveClaim } from '../../domain/services/providerEventGuard';
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
@@ -40,6 +43,10 @@ import {
   SystemControls,
   transactionStockAccount
 } from './ledgerStore';
+
+// Migration 005 defaulted old receipts to PROCESSED without completion evidence.
+const unreviewedReceipt = `(status = 'MANUAL_REVIEW' OR (status = 'PROCESSED' AND processed_at IS NULL))
+  AND data->'review'->>'evidenceRef' IS NULL`;
 
 export interface SqlClient {
   query(sql: string, params?: unknown[]): Promise<{ rows: any[] }>;
@@ -1316,15 +1323,18 @@ export class PostgresLedgerStore implements LedgerStore {
   }
 
   async debitWalletAndCreateOrder(params: {
+    pilot?: PilotPolicy;
     order: DbPaymentOrder;
     checkNotPaused?: boolean;
   }): Promise<AtomicWalletOrderResult> {
     await this.ensureReady();
     return this.transaction('BEGIN', async client => {
-      if (params.checkNotPaused) {
+      if (params.checkNotPaused || params.pilot) {
         const ctrl = await client.query(
-          'SELECT purchases_paused, pause_reason FROM hot_ledger.system_controls WHERE singleton_id = 1 FOR SHARE'
+          'SELECT purchases_paused, pause_reason FROM hot_ledger.system_controls WHERE singleton_id = 1 ' +
+          (params.pilot ? 'FOR UPDATE' : 'FOR SHARE')
         );
+        if (params.pilot && !ctrl.rows[0]) return { kind: 'pilot_blocked' as const };
         if (ctrl.rows[0]?.purchases_paused) {
           return {
             kind: 'paused' as const,
@@ -1346,6 +1356,24 @@ export class PostgresLedgerStore implements LedgerStore {
       }
 
       if (!params.order.userId) return { kind: 'not_found' as const };
+      if (params.pilot) {
+        // The singleton is locked before this query, so concurrent workers see
+        // each prior reservation before admitting the next debit.
+        const usage = await client.query(
+          `SELECT
+             (SELECT meta->>'pilotRelease' FROM hot_ledger.ledger_control WHERE singleton) AS release_id,
+             EXISTS (SELECT 1 FROM hot_ledger.recovery_exceptions WHERE NOT resolved) AS review,
+             COALESCE(sum(amount_cents), 0) AS total,
+             COALESCE(sum(amount_cents) FILTER (WHERE user_id = $1), 0) AS personal
+           FROM hot_ledger.payment_orders
+           WHERE wallet_debited AND currency = $2 AND (created_at >= $3 OR data->>'pilotApproval' = $4)`,
+          [params.order.userId, params.pilot.currency, params.pilot.startsAt, params.pilot.approvalRef]
+        );
+        const row = usage.rows[0];
+        if (row.review || !withinBudget(params.pilot, params.order, row.release_id, Number(row.total), Number(row.personal))) {
+          return { kind: 'pilot_blocked' as const };
+        }
+      }
       const adjusted = await this.adjustStockAccountSql(
         client,
         params.order.userId,
@@ -1357,6 +1385,8 @@ export class PostgresLedgerStore implements LedgerStore {
 
       const persistedOrder: DbPaymentOrder = {
         ...params.order,
+        ...(params.pilot ? { pilotApproval: params.pilot.approvalRef, pilotRelease: params.pilot.releaseId,
+          fundingRef: params.pilot.fundingRef } : {}),
         status: 'WALLET_DEBITED',
         walletDebited: true,
         walletRefunded: false
@@ -1393,9 +1423,16 @@ export class PostgresLedgerStore implements LedgerStore {
     });
   }
 
-  async transitionOrderToDispatching(orderId: string, nowIso = new Date().toISOString()): Promise<boolean> {
+  async transitionOrderToDispatching(orderId: string, nowIso = new Date().toISOString(), pilot?: PilotPolicy): Promise<boolean> {
     await this.ensureReady();
     return this.transaction('BEGIN', async client => {
+      if (pilot) {
+        const ctrl = await client.query(
+          'SELECT purchases_paused FROM hot_ledger.system_controls WHERE singleton_id = 1 FOR SHARE'
+        );
+        const release = await client.query(`SELECT meta->>'pilotRelease' AS id FROM hot_ledger.ledger_control WHERE singleton`);
+        if (ctrl.rows[0]?.purchases_paused !== false || release.rows[0]?.id !== pilot.releaseId || !inPilotWindow(pilot)) return false;
+      }
       const res = await client.query(
         `UPDATE hot_ledger.payment_orders
          SET status = 'FULFILLMENT_PENDING',
@@ -1854,6 +1891,50 @@ export class PostgresLedgerStore implements LedgerStore {
     await this.transaction('BEGIN', client => this.insertRecoveryException(client, entry));
   }
 
+  async reviewQueue(): Promise<ReviewQueue> {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const receipts = await client.query(
+        `SELECT * FROM hot_ledger.provider_events WHERE ${unreviewedReceipt} ORDER BY received_at, event_key LIMIT 100`
+      );
+      const exceptions = await client.query(
+        'SELECT data FROM hot_ledger.recovery_exceptions WHERE NOT resolved ORDER BY created_at, id LIMIT 100'
+      );
+      const orders = await client.query(
+        `SELECT count(*) AS count FROM hot_ledger.payment_orders
+         WHERE status IN ('INITIATED','COLLECTION_PENDING','COLLECTION_CONFIRMED','WALLET_DEBITED','FULFILLMENT_PENDING','EXCEPTION')`
+      );
+      return { receipts: receipts.rows.map(r => receiptForReview(this.hydrateProviderEventRow(r))),
+        exceptions: exceptions.rows.map(r => r.data), outstandingOrders: Number(orders.rows[0].count) };
+    });
+  }
+
+  async reviewCase(input: ReviewInput): Promise<boolean> {
+    await this.ensureReady();
+    return this.transaction('BEGIN', async client => {
+      const receipt = input.kind === 'receipt';
+      const result = await client.query(receipt
+        ? `SELECT data FROM hot_ledger.provider_events WHERE event_key = $1 AND ${unreviewedReceipt} FOR UPDATE`
+        : 'SELECT data FROM hot_ledger.recovery_exceptions WHERE id = $1 AND NOT resolved FOR UPDATE', [input.id]);
+      if (!result.rows.length) return false;
+      const review = nextReview(result.rows[0].data.review, input);
+      if (!review) return false;
+      if (receipt) {
+        await client.query(
+          `UPDATE hot_ledger.provider_events SET data = jsonb_set(data, '{review}', $2::jsonb) WHERE event_key = $1`,
+          [input.id, JSON.stringify(review)]
+        );
+      } else {
+        const resolved = Boolean(review.evidenceRef);
+        await client.query(
+          'UPDATE hot_ledger.recovery_exceptions SET data = data || $2::jsonb, resolved = $3 WHERE id = $1',
+          [input.id, JSON.stringify({ review, resolved }), resolved]
+        );
+      }
+      return true;
+    });
+  }
+
   async listRecoveryExceptions(limit = 100): Promise<DbRecoveryException[]> {
     await this.ensureReady();
     const safeLimit = Math.max(1, Math.min(Math.trunc(limit), 500));
@@ -2161,13 +2242,16 @@ export class PostgresLedgerStore implements LedgerStore {
     await this.ensureReady();
     return this.withClient(async client => {
       const { rows } = await client.query(
-        'SELECT purchases_paused, pause_reason, updated_at, updated_by FROM hot_ledger.system_controls WHERE singleton_id = 1'
+        `SELECT purchases_paused, pause_reason, updated_at, updated_by,
+          (SELECT meta->>'pilotRelease' FROM hot_ledger.ledger_control WHERE singleton) AS release_id
+         FROM hot_ledger.system_controls WHERE singleton_id = 1`
       );
       if (rows.length === 0) {
         return { purchasesPaused: false, pauseReason: null, updatedAt: new Date().toISOString(), updatedBy: 'system' };
       }
       const row = rows[0];
       return {
+        pilotRelease: row.release_id ?? undefined,
         purchasesPaused: Boolean(row.purchases_paused),
         pauseReason: row.pause_reason ? String(row.pause_reason) : null,
         updatedAt: new Date(row.updated_at).toISOString(),
@@ -2177,6 +2261,7 @@ export class PostgresLedgerStore implements LedgerStore {
   }
 
   async setSystemControls(input: {
+    pilotRelease?: string;
     purchasesPaused: boolean;
     pauseReason?: string | null;
     updatedBy?: string | null;
@@ -2185,6 +2270,13 @@ export class PostgresLedgerStore implements LedgerStore {
     return this.transaction('BEGIN', async client => {
       await client.query('SELECT singleton_id FROM hot_ledger.system_controls WHERE singleton_id = 1 FOR UPDATE');
       const now = new Date().toISOString();
+      const release = input.purchasesPaused ? null : input.pilotRelease ?? null;
+      await client.query(
+        `UPDATE hot_ledger.ledger_control SET meta =
+           CASE WHEN $1::text IS NULL THEN meta - 'pilotRelease'
+                ELSE jsonb_set(meta, '{pilotRelease}', to_jsonb($1::text)) END
+         WHERE singleton`, [release]
+      );
       const { rows } = await client.query(
         `INSERT INTO hot_ledger.system_controls (singleton_id, purchases_paused, pause_reason, updated_at, updated_by)
          VALUES (1, $1, $2, $3::timestamptz, $4)
@@ -2206,6 +2298,7 @@ export class PostgresLedgerStore implements LedgerStore {
       });
       const row = rows[0];
       return {
+        pilotRelease: release ?? undefined,
         purchasesPaused: Boolean(row.purchases_paused),
         pauseReason: row.pause_reason ? String(row.pause_reason) : null,
         updatedAt: new Date(row.updated_at).toISOString(),

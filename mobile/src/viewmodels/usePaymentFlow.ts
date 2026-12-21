@@ -33,6 +33,11 @@ export function usePaymentFlow(onSuccess: (result: RechargeResult) => void) {
     const show = (message: string, running = false) => setState({ visible: true, running, message });
     let pendingReference: string | undefined;
     try {
+      const latest = await ApiService.paymentMethods();
+      if (!latest.methods.some(method => method === order.paymentMethod)) {
+        show(latest.message);
+        return;
+      }
       let result: RechargeResult;
       if (order.paymentMethod === 'Wallet') {
         result = await rechargeRepository.recharge(input);

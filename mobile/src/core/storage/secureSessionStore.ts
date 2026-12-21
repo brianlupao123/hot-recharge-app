@@ -1,3 +1,4 @@
+import { productionBuild } from '../config/endpoints';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
@@ -34,6 +35,16 @@ const listeners = new Set<(session: Session) => void>();
 
 async function loadSession(): Promise<Session> {
   try {
+    // Release sessions persist only in native secure storage. Never revive
+    // legacy web or unprotected bearer tokens on a shared device.
+    if (productionBuild) {
+      if (isWebStorage()) {
+        [SESSION_KEY, ...LEGACY_KEYS].forEach(key => localStorage.removeItem(key));
+      } else await AsyncStorage.multiRemove([SESSION_KEY, ...LEGACY_KEYS]);
+      if (!await hasSecureStore()) return emptySession;
+      const saved = await SecureStore.getItemAsync(SESSION_KEY);
+      return saved ? JSON.parse(saved) : emptySession;
+    }
     const saved = await readPrivate(SESSION_KEY);
     if (saved) return JSON.parse(saved);
     const [user, token, , signedOut] = await Promise.all(LEGACY_KEYS.map(key =>
@@ -55,7 +66,9 @@ export function setSession(session: Session) {
   current = session;
   for (const listener of listeners) listener(session);
   const write = writes.then(async () => {
-    await writePrivate(SESSION_KEY, JSON.stringify(session));
+    if (productionBuild) {
+      if (await hasSecureStore()) await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(session));
+    } else await writePrivate(SESSION_KEY, JSON.stringify(session));
     if (isWebStorage()) LEGACY_KEYS.forEach(key => localStorage.removeItem(key));
     else await AsyncStorage.multiRemove(LEGACY_KEYS);
   });

@@ -1,3 +1,6 @@
+import { needsReview, nextReview, receiptForReview, type ReviewInput, type ReviewQueue } from '../../domain/services/review';
+import { inPilotWindow, type PilotPolicy } from '../../config/pilot';
+import { withinBudget } from './pilotBudget';
 import { checkSettlementOrder, collectionReview, conflictingOutcome, identityConflict, requireActiveClaim } from '../../domain/services/providerEventGuard';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
@@ -768,6 +771,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
   }
 
   debitWalletAndCreateOrder(params: {
+    pilot?: PilotPolicy;
     order: DbPaymentOrder;
     checkNotPaused?: boolean;
   }): Promise<AtomicWalletOrderResult> {
@@ -786,6 +790,21 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       }
       if (!params.order.userId) return { kind: 'not_found' as const };
 
+      if (params.pilot) {
+        const pilot = params.pilot;
+        let total = 0;
+        let personal = 0;
+        for (const row of Object.values(orders)) {
+          if (!row.walletDebited || row.currency !== pilot.currency ||
+              (Date.parse(row.createdAt) < Date.parse(pilot.startsAt) && row.pilotApproval !== pilot.approvalRef)) continue;
+          total += Money.minorUnits(row.amount);
+          if (row.userId === params.order.userId) personal += Money.minorUnits(row.amount);
+        }
+        if (state.recoveryExceptions?.some(item => !item.resolved) ||
+            !withinBudget(pilot, params.order, state.systemControls?.pilotRelease, total, personal)) {
+          return { kind: 'pilot_blocked' as const };
+        }
+      }
       const working = structuredClone(state);
       const user = working.users.find(item => item.id === params.order.userId);
       if (!user) return { kind: 'not_found' as const };
@@ -794,6 +813,8 @@ export class AtomicJsonLedgerStore implements LedgerStore {
 
       const persistedOrder: DbPaymentOrder = {
         ...params.order,
+        ...(params.pilot ? { pilotApproval: params.pilot.approvalRef, pilotRelease: params.pilot.releaseId,
+          fundingRef: params.pilot.fundingRef } : {}),
         status: 'WALLET_DEBITED',
         walletDebited: true,
         walletRefunded: false
@@ -807,9 +828,11 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     });
   }
 
-  transitionOrderToDispatching(orderId: string, nowIso = new Date().toISOString()): Promise<boolean> {
+  transitionOrderToDispatching(orderId: string, nowIso = new Date().toISOString(), pilot?: PilotPolicy): Promise<boolean> {
     return this.enqueue(async () => {
       const state = await this.load();
+      if (pilot && (state.systemControls?.purchasesPaused || state.systemControls?.pilotRelease !== pilot.releaseId ||
+          !inPilotWindow(pilot))) return false;
       const current = state.paymentOrders?.[orderId];
       if (!current || current.status !== 'WALLET_DEBITED') return false;
       const working = structuredClone(state);
@@ -1198,6 +1221,29 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     return this.mutate(state => this.insertRecoveryException(state, entry));
   }
 
+  reviewQueue(): Promise<ReviewQueue> {
+    return this.read(state => structuredClone({
+      receipts: Object.values(state.providerEvents ?? {}).filter(needsReview).slice(0, 100).map(receiptForReview),
+      exceptions: (state.recoveryExceptions ?? []).filter(e => !e.resolved).slice(0, 100),
+      outstandingOrders: Object.values(state.paymentOrders ?? {}).filter(o =>
+        ['INITIATED','COLLECTION_PENDING','COLLECTION_CONFIRMED','WALLET_DEBITED','FULFILLMENT_PENDING','EXCEPTION'].includes(o.status)).length
+    }));
+  }
+
+  reviewCase(input: ReviewInput): Promise<boolean> {
+    return this.mutate(state => {
+      const row = input.kind === 'receipt'
+        ? Object.values(state.providerEvents ?? {}).find(e => e.eventKey === input.id && needsReview(e))
+        : state.recoveryExceptions?.find(e => e.id === input.id && !e.resolved);
+      if (!row) return false;
+      const review = nextReview(row.review, input);
+      if (!review) return false;
+      row.review = review;
+      if ('resolved' in row) row.resolved = Boolean(review.evidenceRef);
+      return true;
+    });
+  }
+
   listRecoveryExceptions(limit = 100): Promise<DbRecoveryException[]> {
     return this.read(state => structuredClone((state.recoveryExceptions ?? []).slice(0, limit)));
   }
@@ -1237,6 +1283,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
 
   getSystemControls(): Promise<SystemControls> {
     return this.read(state => ({
+      pilotRelease: state.systemControls?.pilotRelease,
       purchasesPaused: state.systemControls?.purchasesPaused ?? false,
       pauseReason: state.systemControls?.pauseReason ?? null,
       updatedAt: state.systemControls?.updatedAt ?? state.meta.initializedAt,
@@ -1244,10 +1291,11 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     }));
   }
 
-  setSystemControls(input: { purchasesPaused: boolean; pauseReason?: string | null; updatedBy?: string | null }): Promise<SystemControls> {
+  setSystemControls(input: { pilotRelease?: string; purchasesPaused: boolean; pauseReason?: string | null; updatedBy?: string | null }): Promise<SystemControls> {
     return this.mutate(state => {
       const now = new Date().toISOString();
       const next: SystemControls = {
+        pilotRelease: input.purchasesPaused ? undefined : input.pilotRelease,
         purchasesPaused: input.purchasesPaused,
         pauseReason: input.pauseReason ?? null,
         updatedAt: now,

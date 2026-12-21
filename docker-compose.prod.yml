@@ -1,43 +1,25 @@
 name: hot-recharge
 
+# Production uses an externally managed, certificate-verified PostgreSQL endpoint.
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: hot-recharge-postgres
-    restart: always
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB}
-    ports:
-      - "5432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-      - ./server/migrations/001_initial_fintech_ledger.sql:/docker-entrypoint-initdb.d/001_initial_fintech_ledger.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   api-gateway:
     build:
       context: ./server
       dockerfile: Dockerfile
     container_name: hot-recharge-api-gateway
     restart: always
-    depends_on:
-      postgres:
-        condition: service_healthy
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     environment:
       NODE_ENV: production
       PORT: 5000
       STORE_DRIVER: postgres
-      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL to the postgres service URL}
-      DATABASE_SSL: ${DATABASE_SSL:-false}
-      DATABASE_SSL_REJECT_UNAUTHORIZED: ${DATABASE_SSL_REJECT_UNAUTHORIZED:-true}
+      DATABASE_URL: ${DATABASE_URL:?Set the verified PostgreSQL endpoint}
+      DATABASE_SSL: "true"
+      DATABASE_SSL_REJECT_UNAUTHORIZED: "true"
+      DATABASE_SSL_CA: ${DATABASE_SSL_CA:-}
+      HOT_PILOT_ENABLED: ${HOT_PILOT_ENABLED:-false}
+      HOT_PILOT_POLICY: ${HOT_PILOT_POLICY:-}
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
       CORS_ORIGIN: ${CORS_ORIGIN:-https://hot-recharge-zimbabwe.vercel.app}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the environment}
@@ -51,10 +33,7 @@ services:
       ONEMONEY_API_URL: ${ONEMONEY_API_URL:-}
       ONEMONEY_WEBHOOK_SECRET: ${ONEMONEY_WEBHOOK_SECRET:-}
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 3
-
-volumes:
-  pgdata:

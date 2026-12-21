@@ -40,7 +40,8 @@ export function saveLedgerTransaction(state: LedgerState, tx: DbTransaction): Db
 export class DatabaseService implements ILedgerRepository {
   private readonly seedDemoRegistrationFloat: boolean;
 
-  constructor(public readonly store: LedgerStore, options?: { seedDemoRegistrationFloat?: boolean }) {
+  constructor(public readonly store: LedgerStore, options?: { seedDemoRegistrationFloat?: boolean },
+    public readonly pilot?: Config['pilot']) {
     this.seedDemoRegistrationFloat = options?.seedDemoRegistrationFloat ?? true;
   }
 
@@ -246,11 +247,11 @@ export class DatabaseService implements ILedgerRepository {
   }
 
   debitWalletAndCreateOrder(params: { order: DbPaymentOrder; checkNotPaused?: boolean }) {
-    return this.store.debitWalletAndCreateOrder(params);
+    return this.store.debitWalletAndCreateOrder({ ...params, pilot: this.pilot });
   }
 
   transitionOrderToDispatching(orderId: string, nowIso?: string) {
-    return this.store.transitionOrderToDispatching(orderId, nowIso);
+    return this.store.transitionOrderToDispatching(orderId, nowIso, this.pilot);
   }
 
   finalizeOrderRecovery(params: {
@@ -340,7 +341,7 @@ export class DatabaseService implements ILedgerRepository {
     return this.store.getSystemControls();
   }
 
-  setSystemControls(input: { purchasesPaused: boolean; pauseReason?: string | null; updatedBy?: string | null }) {
+  setSystemControls(input: { pilotRelease?: string; purchasesPaused: boolean; pauseReason?: string | null; updatedBy?: string | null }) {
     return this.store.setSystemControls(input);
   }
 
@@ -351,9 +352,9 @@ export class DatabaseService implements ILedgerRepository {
 
 export function createDatabaseService(config: Config) {
   const seedDemoRegistrationFloat = !config.production && !(config.hot.apiToken || config.hot.accessCode);
-  return new DatabaseService(configuredLedgerStore(config, () => ledgerSeed(!config.production)), {
+  return new DatabaseService(configuredLedgerStore(config, () => ledgerSeed(!config.restricted)), {
     seedDemoRegistrationFloat
-  });
+  }, config.pilot);
 }
 
 export const createDatabase = createDatabaseService;

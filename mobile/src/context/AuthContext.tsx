@@ -33,7 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const initAuth = async () => {
     try {
       const session = await AuthService.getSession();
-      if (session.user) {
+      if (session.user && !session.tokenExpired) {
         setUser(session.user);
         setToken(session.token);
       }
@@ -46,9 +46,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const unsubscribe = subscribeToSession(session => {
-      setUser(session.user);
+      setUser(session.tokenExpired ? null : session.user);
       setToken(session.token);
-      if (session.signedOut) setSessionReset(previous => previous + 1);
+      if (session.signedOut || session.tokenExpired) setSessionReset(previous => previous + 1);
     });
     void initAuth();
     return unsubscribe;

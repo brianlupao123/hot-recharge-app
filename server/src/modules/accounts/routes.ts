@@ -9,6 +9,16 @@ export function accountRoutes(services: AppServices) {
     if (![0, 1, 2, 3, 4].includes(id)) throw new HttpError(400, 'Invalid StockAccount type.');
     const serverIsLive = services.config.production || services.liveGateway.getAuthStatus().mode === 'LIVE_HOT_V3';
     const isOperator = isLiveOperator(req, services);
+    if (services.config.restricted) {
+      if (!req.user) throw new HttpError(401, 'Sign in to see your wallet.');
+      const accounts = ([1, 2, 3, 4] as const).filter(n => !id || id === n).map(n => ({
+        accountTypeId: n, currency: n < 3 ? 'ZiG' : 'USD', isUtility: n === 2 || n === 4,
+        taxRule: 'Customer wallet', name: n < 3 ? 'ZiG wallet' : 'USD wallet',
+        balance: n === 1 ? req.user!.walletBalanceZig : n === 3 ? req.user!.walletBalanceUsd : 0
+      }));
+      res.json({ success: true, balanceSource: 'CUSTOMER_WALLET', accounts });
+      return;
+    }
     const gateway = requestGateway(req, services);
     const balances = await gateway.getStockAccounts(id);
 

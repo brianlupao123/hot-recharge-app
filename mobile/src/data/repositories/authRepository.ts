@@ -1,3 +1,4 @@
+import { productionBuild } from '../../core/config/endpoints';
 import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 import { authApi, HttpError, TransportError } from '../../core/http/apiClient';
@@ -120,10 +121,10 @@ export const AuthService: IAuthRepository & {
     try {
       const { data } = await authApi.post<AuthResponse>('/login', { identifier: cleanId, pin: cleanPin }, false);
       if (!data?.user || !data.token) throw new Error('The gateway returned no session.');
-      await saveLocalAccount(await localRecord(data.user, cleanPin), true).catch(() => undefined);
+      if (!productionBuild) await saveLocalAccount(await localRecord(data.user, cleanPin), true).catch(() => undefined);
       return await useVerifiedSession(data.user, data.token, 'authenticated', false);
     } catch (error) {
-      if (!(error instanceof TransportError)) throw error;
+      if (productionBuild || !(error instanceof TransportError)) throw error;
       return loginOffline(cleanId, cleanPin);
     }
   },
@@ -133,10 +134,10 @@ export const AuthService: IAuthRepository & {
     try {
       const { data } = await authApi.post<AuthResponse>('/register', fields, false);
       if (!data?.user || !data.token) throw new Error('The gateway returned no session.');
-      await saveLocalAccount(await localRecord(data.user, fields.pin), true).catch(() => undefined);
+      if (!productionBuild) await saveLocalAccount(await localRecord(data.user, fields.pin), true).catch(() => undefined);
       return await useVerifiedSession(data.user, data.token, 'authenticated', false);
     } catch (error) {
-      if (!(error instanceof TransportError)) throw error;
+      if (productionBuild || !(error instanceof TransportError)) throw error;
       if (!fields.name || !/^07\d{8}$/.test(fields.phone) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email)
         || !/^\d{4,12}$/.test(fields.pin) || !/^\d{2}-\d{5,8}-[A-Z]-\d{2}$/i.test(fields.nationalId ?? '')
         || !fields.termsAccepted || fields.captchaAnswer !== '7') throw new Error('Complete the registration fields and verification.');

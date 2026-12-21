@@ -1,3 +1,5 @@
+import type { ReviewInput, ReviewQueue } from '../../domain/services/review';
+import type { PilotPolicy } from '../../config/pilot';
 import type { FiscalInvoiceResult } from '../../domain/entities/fiscal';
 import type {
   DbAuditLog,
@@ -34,6 +36,7 @@ export interface RecoveryBatch {
 export type RecoveryPositions = Partial<Record<keyof RecoveryBatch, RecoveryCursor>>;
 
 export interface LedgerMeta {
+  pilotRelease?: string;
   recoveryPositions?: RecoveryPositions;
   initializedAt: string;
   lastUpdated: string;
@@ -64,6 +67,7 @@ export interface LedgerState {
 }
 
 export interface SystemControls {
+  pilotRelease?: string;
   purchasesPaused: boolean;
   pauseReason: string | null;
   updatedAt: string;
@@ -121,6 +125,7 @@ export type AtomicWalletOrderResult =
   | { kind: 'paused'; pauseReason: string | null }
   | { kind: 'duplicate_reference' }
   | { kind: 'not_found' }
+  | { kind: 'pilot_blocked' }
   | { kind: 'insufficient_funds' };
 
 export interface TransactionQueryOptions {
@@ -308,10 +313,11 @@ export interface LedgerStore {
   getPaymentOrder(idOrRef: string): Promise<DbPaymentOrder | undefined>;
   listPendingOrders(limit?: number, offset?: number): Promise<DbPaymentOrder[]>;
   debitWalletAndCreateOrder(params: {
+    pilot?: PilotPolicy;
     order: DbPaymentOrder;
     checkNotPaused?: boolean;
   }): Promise<AtomicWalletOrderResult>;
-  transitionOrderToDispatching(orderId: string, nowIso?: string): Promise<boolean>;
+  transitionOrderToDispatching(orderId: string, nowIso?: string, pilot?: PilotPolicy): Promise<boolean>;
   finalizeOrderRecovery(params: {
     orderId: string;
     agentReference: string;
@@ -364,11 +370,13 @@ export interface LedgerStore {
   listRecoverableProviderEvents(nowIso: string, limit?: number, offset?: number): Promise<DbProviderEvent[]>;
   listProviderEventsByReference(provider: DbProviderEvent['provider'], providerReference: string): Promise<DbProviderEvent[]>;
   recordRecoveryException(entry: DbRecoveryException): Promise<void>;
+  reviewQueue(): Promise<ReviewQueue>;
+  reviewCase(input: ReviewInput): Promise<boolean>;
   listRecoveryExceptions(limit?: number): Promise<DbRecoveryException[]>;
   expireStaleReservations(nowIso: string): Promise<number>;
   refundOrderToWallet(orderId: string, reason: string, exceptionId?: string): Promise<{ refunded: boolean; alreadyRefunded: boolean }>;
   getSystemControls(): Promise<SystemControls>;
-  setSystemControls(input: { purchasesPaused: boolean; pauseReason?: string | null; updatedBy?: string | null }): Promise<SystemControls>;
+  setSystemControls(input: { pilotRelease?: string; purchasesPaused: boolean; pauseReason?: string | null; updatedBy?: string | null }): Promise<SystemControls>;
   getOperationalMetrics(nowIso?: string): Promise<OperationalMetrics>;
   close(): Promise<void>;
 }

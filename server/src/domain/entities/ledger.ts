@@ -82,6 +82,9 @@ export type PaymentOrderStatus =
   | 'EXCEPTION';
 
 export interface DbPaymentOrder {
+  pilotApproval?: string;
+  pilotRelease?: string;
+  fundingRef?: string;
   orderId: string;
   agentReference: string;
   userId?: string;
@@ -111,7 +114,16 @@ export type ProviderEventStatus =
   | 'FAILED'
   | 'MANUAL_REVIEW';
 
+export interface Review {
+  owner: string;
+  claimedAt: string;
+  evidenceRef?: string;
+  result?: 'DELIVERY_VERIFIED' | 'REFUND_VERIFIED' | 'NO_ADJUSTMENT_VERIFIED';
+  resolvedAt?: string;
+}
+
 export interface DbProviderEvent {
+  review?: Review;
   eventKey: string;
   provider: 'ecocash' | 'onemoney' | 'innbucks' | 'card';
   providerReference: string;
@@ -143,6 +155,7 @@ export type RecoveryCategory =
   | 'PRE_DISPATCH_CRASH_REFUND';
 
 export interface DbRecoveryException {
+  review?: Review;
   id: string;
   orderId?: string;
   agentReference?: string;
