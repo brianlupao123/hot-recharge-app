@@ -1,8 +1,23 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { localOnly, signIns } = require('./resilience.cjs');
+const { localOnly, signIns, localSoak } = require('./resilience.cjs');
 const { userId, measure, client } = require('./traffic.cjs');
 const { populate } = require('./fixture.cjs');
+
+test('a failed minute resets the sustain count before stepping down', async () => {
+  const tried = [];
+  const sustained = await localSoak(async (label, level, cycles) => {
+    assert.equal(cycles, 12);
+    tried.push(level);
+    return label !== 'soak-2';
+  }, [250, 500]);
+  assert.deepEqual(tried, [500, 500, 250, 250, 250, 250, 250]);
+  assert.equal(sustained, 250);
+  assert.equal(await localSoak(async () => true, [25]), 25);
+  assert.equal(await localSoak(async label => label !== 'soak-5', [25]), 0);
+  assert.equal(await localSoak(async label => label !== 'soak-4', [250, 500]), 0);
+  assert.equal(await localSoak(async () => false, [25, 100]), 0);
+});
 
 test('only the two named local clusters qualify for backup and cutover', () => {
   const pg = { rootDir: 'fixture', binDir: 'tools', isExternal: false, host: '127.0.0.1', port: 34567,

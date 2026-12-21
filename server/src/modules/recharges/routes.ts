@@ -9,6 +9,8 @@ import { authorizeRecharge, pilotAvailable } from './pilot';
 import { batchSchema, completeSchema, rechargeSchema } from './schema';
 import { RechargeService } from './service';
 
+const harareDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Harare' });
+
 export function rechargeRoutes(services: AppServices) {
   const router = Router();
   const serviceFor = (req: Parameters<typeof requestGateway>[0], debit = false) => new RechargeService(
@@ -70,7 +72,7 @@ export function rechargeRoutes(services: AppServices) {
     res.json({ success: true, count: meters.length, meters });
   }));
   router.get(['/analytics', '/agent/metrics'], asyncHandler(async (req, res) => {
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Harare' }).format(new Date());
+    const today = harareDay.format(new Date());
     const fromIso = typeof req.query.from === 'string' && Number.isFinite(Date.parse(req.query.from)) ? new Date(req.query.from).toISOString() : undefined;
     const toIso = typeof req.query.to === 'string' && Number.isFinite(Date.parse(req.query.to)) ? new Date(req.query.to).toISOString() : undefined;
     const agg = req.user

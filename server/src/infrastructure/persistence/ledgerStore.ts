@@ -81,6 +81,13 @@ export interface OperationalAlert {
 }
 
 export interface OperationalMetrics {
+  instanceQueues?: {
+    waitingReads: number;
+    waitingAudits: number;
+    rejectedReads: number;
+    auditRetries: number;
+    auditFailures: number;
+  };
   purchasesPaused: boolean;
   pauseReason: string | null;
   pendingTransactions: number;
@@ -209,6 +216,8 @@ export interface RateLimitCheckResult {
   allowed: boolean;
   count: number;
   retryAfterSeconds: number;
+  // Only populated by the PostgreSQL read path, scoped to this request.
+  sessionUser?: DbUser | null;
 }
 
 export const CANDIDATE_IDENTIFIERS = new Set(['brianlupao98@gmail.com', 'lupaobrian98@gmail.com', 'lupaob@africau.edu']);
@@ -308,7 +317,7 @@ export interface LedgerStore {
     buildDirectInvoice?: (counter: number) => { receiptKey: string; invoice: FiscalInvoiceResult };
   }): Promise<IssueFiscalResult>;
   getFiscalInvoice(receiptNumber: string): Promise<{ owner: string; invoice: FiscalInvoiceResult } | undefined>;
-  consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now: number): Promise<RateLimitCheckResult>;
+  consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now: number, readUserId?: string): Promise<RateLimitCheckResult>;
   upsertPaymentOrder(order: DbPaymentOrder): Promise<DbPaymentOrder>;
   getPaymentOrder(idOrRef: string): Promise<DbPaymentOrder | undefined>;
   listPendingOrders(limit?: number, offset?: number): Promise<DbPaymentOrder[]>;

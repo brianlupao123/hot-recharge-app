@@ -51,7 +51,9 @@ export function rateLimiter(
 
     if (options.database?.store.driver === 'postgres') {
       try {
-        const result = await options.database.consumeRateLimit(key, maxRequests, windowMs, now);
+        const readUserId = bucket === 'global' && req.method === 'GET' && identity.startsWith('user:')
+          ? identity.slice(5) : undefined;
+        const result = await options.database.consumeRateLimit(key, maxRequests, windowMs, now, readUserId);
         if (!result.allowed) {
           res.set('Retry-After', String(result.retryAfterSeconds)).status(429).json({
             success: false,
@@ -60,6 +62,9 @@ export function rateLimiter(
             retryAfter: result.retryAfterSeconds
           });
           return;
+        }
+        if (readUserId && result.sessionUser !== undefined) {
+          req.sessionLookup = { id: readUserId, user: result.sessionUser };
         }
         return next();
       } catch {

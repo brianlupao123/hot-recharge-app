@@ -41,8 +41,9 @@ export function createApp(options: { config?: Config; database?: DatabaseService
   const isProbePath = (path: string) => path === '/health' || path === '/ready';
   const resolveCustomerKey = (req: express.Request) => {
     const auth = req.headers.authorization;
-    if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
-      const userId = verifyToken(auth.slice(7).trim(), sessionSecret);
+    const bearer = typeof auth === 'string' && /^Bearer ([^\s]+)$/i.exec(auth);
+    if (bearer) {
+      const userId = verifyToken(bearer[1], sessionSecret, config.restricted ? 15 * 60 : undefined);
       if (userId) return `user:${userId}`;
     }
     return `ip:${req.ip || 'unknown'}`;

@@ -126,10 +126,26 @@ async function signIns(nodes, pin, last) {
     loginLatencyMs: distribution(timings) };
 }
 
-async function run({ smoke, recoveryOnly, revision, startTempPostgres, Client, hashPin, generateToken, deployed, preflight, emit }) {
-  const users = smoke ? 100 : 1_000_000;
+// Only claim a sustained level after five consecutive passing minutes.
+// Step down on a miss. Bound the total time under test on slow machines.
+async function localSoak(phase, levels) {
+  let consecutive = 0;
+  for (let minute = 1; minute <= 8 && levels.length; minute++) {
+    const level = levels[levels.length - 1];
+    if (await phase('soak-' + minute, level, 12)) {
+      if (++consecutive === 5) return level;
+    } else {
+      consecutive = 0;
+      levels.pop();
+    }
+  }
+  return 0;
+}
+
+async function run({ smoke, recoveryOnly, profile, soak, confirm25, smallPool, revision, startTempPostgres, Client, hashPin, generateToken, deployed, preflight, emit }) {
+  const users = smoke ? 100 : profile ? 10_000 : 1_000_000;
   const active = smoke ? 50 : 10_000;
-  const cap = 256;
+  const cap = profile ? 128 : 256;
   const secret = randomUUID();
   const clusters = new Set();
   const live = [];
@@ -185,7 +201,7 @@ async function run({ smoke, recoveryOnly, revision, startTempPostgres, Client, h
   };
 
   try {
-    record('start', { revision, smoke, recoveryOnly, users, active, node: process.version,
+    record('start', { revision, smoke, recoveryOnly, profile, soak, confirm25, poolLimit: smallPool ? 4 : 20, users, active, node: process.version,
       cpus: os.availableParallelism(), ramMiB: Math.round(os.totalmem() / 1048576) });
     const source = await cluster('hot_primary');
     const { conn, pg } = source;
@@ -218,17 +234,23 @@ async function run({ smoke, recoveryOnly, revision, startTempPostgres, Client, h
     await verifyLast();
     const audits = async () => (await conn.query('SELECT count(*)::int AS n FROM hot_ledger.audit_logs')).rows[0].n;
     await wait(750);
-    const baseline = await audits();
+    let baseline = await audits();
     let successful = 0;
     let scheduled = 0;
     let slot = 0;
+    const ids = new Set();
+    async function sendRead(...args) {
+      const reply = await live[slot++ % live.length].http.send(...args);
+      if (profile && reply.status === 200) ids.add(reply.headers['x-correlation-id']);
+      return reply;
+    }
     const phase = async (label, count, cycles) => {
       const stats = async () => {
         const gateways = await Promise.all(live.map(node => node.gateway.stats()));
         return { cpuMs: gateways.reduce((sum, x) => sum + x.cpuMs, 0), gateways };
       };
       const row = await measure({ users: count, cycles, label, tokens, cap, offset: users - count, stats,
-        send: (...args) => live[slot++ % live.length].http.send(...args) });
+        send: sendRead });
       record('load', row);
       successful += row.successes;
       scheduled += row.planned;
@@ -237,7 +259,22 @@ async function run({ smoke, recoveryOnly, revision, startTempPostgres, Client, h
     };
 
     let sustained = 0;
-    if (smoke) {
+    const levels = [];
+    if (confirm25) {
+      // A separate fresh run. Never combine minutes from different runs.
+      sustained = await localSoak(phase, [25]);
+    } else if (profile) {
+      // Fixed load levels for before/after comparisons on the same workstation.
+      // The last five samples are single five-second arrival windows only.
+      for (const n of [25, 100, 250, 500]) {
+        if (await phase('ramp', n, 5)) levels.push(n);
+      }
+      await phase('hold', 100, 12);
+      for (const n of [1000, 2000, 4000, 5000, 10000]) {
+        await wait(1500);
+        await phase('pressure', n, 1);
+      }
+    } else if (smoke) {
       await phase('smoke', 10, 2);
     } else if (recoveryOnly) {
       // Repeat the previously variable ramp points before the restore drill.
@@ -259,15 +296,42 @@ async function run({ smoke, recoveryOnly, revision, startTempPostgres, Client, h
     const removed = live.pop();
     removed.http.close();
     await removed.gateway.stop();
-    await phase('one-gateway', smoke ? 5 : recoveryOnly ? 1000 : Math.min(1000, sustained), smoke || recoveryOnly ? 1 : 5);
+    await phase('one-gateway', profile ? 25 : smoke ? 5 : recoveryOnly ? 1000 : Math.min(1000, sustained), smoke || recoveryOnly ? 1 : 5);
     await wait(750);
-    const delta = (await audits()) - baseline;
-    assert.ok(delta >= successful, 'Missing audit rows');
-    record('traffic', { scheduled, successful, auditRows: delta, sustained });
+    async function verifyTraffic(segment) {
+      const delta = (await audits()) - baseline;
+      record('traffic', { segment, scheduled, successful, auditRows: delta, sustained });
+      if (profile) {
+        assert.equal(ids.size, successful, 'Missing or duplicate response correlation ID');
+        const { rows: [coverage] } = await conn.query(
+          `SELECT COUNT(*)::int AS matched, COUNT(DISTINCT correlation_id)::int AS distinct_ids
+           FROM hot_ledger.audit_logs WHERE status_code=200 AND correlation_id=ANY($1::text[])`, [[...ids]]);
+        record('coverage', { segment, ...coverage });
+        assert.deepEqual(coverage, { matched: successful, distinct_ids: successful });
+      }
+      assert.ok(delta >= successful, 'Missing audit rows');
+    }
+    await verifyTraffic(confirm25 ? 'confirm-25' : 'profile');
     await open(source);
     await verifyBoth();
     await verifyLast();
     await wait(750);
+    if (profile) {
+      record('verified', { ...await verifyLedger(conn, users, active), gateways: live.length,
+        pilotEnabled: false, debit: 403, restart: true });
+      if (confirm25) assert.equal(sustained, 25, 'Five consecutive passing minutes required');
+      if (!soak) return;
+      ids.clear();
+      scheduled = successful = 0;
+      baseline = await audits();
+      // Refresh only the synthetic test sessions between separate exercises.
+      for (const n of tokens.keys()) tokens.set(n, generateToken(userId(n), secret, 900));
+      sustained = await localSoak(phase, levels);
+      await wait(750);
+      await verifyTraffic('soak');
+      await verifyBoth();
+      await wait(750);
+    }
     const original = await inventory(conn);
     await verifyLedger(conn, users, active);
 
@@ -312,7 +376,8 @@ async function run({ smoke, recoveryOnly, revision, startTempPostgres, Client, h
       gateways: 2, debit: 403, collection: 503, webhook: 503, pilotEnabled: false });
   } finally {
     try { await closeGateways(); } finally { for (const entry of clusters) await retire(entry); }
+    if (profile && !soak) record('closed', { gateways: live.length, clusters: clusters.size });
   }
   record('closed', { gateways: live.length, clusters: clusters.size });
 }
-module.exports = { run, localOnly, signIns };
+module.exports = { run, localOnly, signIns, localSoak };

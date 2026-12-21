@@ -8,6 +8,7 @@ declare global {
   namespace Express {
     interface Request {
       user?: DbUser;
+      sessionLookup?: { id: string; user: DbUser | null };
     }
   }
 }
@@ -19,8 +20,10 @@ export function authenticate(database: DatabaseService, secret: string, maxAgeSe
     const token = /^Bearer ([^\s]+)$/i.exec(header)?.[1];
     const id = token && verifyToken(token, secret, maxAgeSeconds);
     if (!id) throw new HttpError(401, 'Invalid or expired session token.');
-    const user = await database.getUserById(id);
-    if (!user) throw new HttpError(401, 'Invalid or expired session token.');
+    // Never bypass signature or expiry checks. Only reuse a lookup made for
+    // this subject on this request, never a previous request's wallet.
+    const user = req.sessionLookup?.id === id ? req.sessionLookup.user : await database.getUserById(id);
+    if (!user || user.id !== id) throw new HttpError(401, 'Invalid or expired session token.');
     req.user = user;
     next();
   });

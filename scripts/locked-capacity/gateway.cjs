@@ -10,7 +10,7 @@ const { monitorEventLoopDelay } = require('node:perf_hooks');
 const local = createRequire(resolve('package.json'));
 const { readConfig } = local('./dist/config');
 
-let listener, db, closing;
+let listener, db, closing, profileStats;
 const delay = monitorEventLoopDelay({ resolution: 10 });
 let cpu = process.cpuUsage();
 const stop = () => closing ??= (async () => {
@@ -19,7 +19,7 @@ const stop = () => closing ??= (async () => {
   if (process.connected) process.disconnect();
 })();
 
-async function start({ databaseUrl, secret, ca, key, cert, revision, web, port, initializePause }) {
+async function start({ databaseUrl, secret, ca, key, cert, revision, web, port, initializePause, profile }) {
   assert.equal(new URL(databaseUrl).hostname, '127.0.0.1');
   assert.ok(port === 34493 || port === 34494);
   const config = readConfig({
@@ -39,6 +39,7 @@ async function start({ databaseUrl, secret, ca, key, cert, revision, web, port, 
   db = app.locals.database;
   assert.equal(db, app.locals.previewDatabase);
   assert.ok((await db.checkReadiness()).ok);
+  if (profile) profileStats = require('./pool-profile.cjs').instrument(db.store.pool);
   // Check the actual shared quota store before exercising any routes.
   // Report only SQLSTATE to the controller if the write fails.
   assert.ok((await db.consumeRateLimit('test:boot:' + port, 20, 60000, Date.now())).allowed);
@@ -72,7 +73,8 @@ process.on('message', async message => {
       cpu = process.cpuUsage();
       const pool = db.store.pool;
       process.send({ cpuMs: (used.user + used.system) / 1000, rssMiB: Math.round(process.memoryUsage().rss / 1048576),
-        loopP99Ms: Math.round(delay.percentile(99) / 1e6), poolSize: pool?.totalCount, waiting: pool?.waitingCount });
+        loopP99Ms: Math.round(delay.percentile(99) / 1e6), poolSize: pool?.totalCount, waiting: pool?.waitingCount,
+        profile: profileStats?.() });
       delay.reset();
     }
   } catch (error) {

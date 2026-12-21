@@ -1,6 +1,7 @@
 import { nextReview, receiptForReview, type ReviewInput, type ReviewQueue } from '../../domain/services/review';
 import { inPilotWindow, type PilotPolicy } from '../../config/pilot';
 import { withinBudget } from './pilotBudget';
+import { PostgresBatch } from './postgresBatch';
 import { checkSettlementOrder, collectionReview, conflictingOutcome, identityConflict, requireActiveClaim } from '../../domain/services/providerEventGuard';
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
@@ -102,13 +103,28 @@ function hydrateUserRow(row: { data: DbUser; balances?: Record<string, string | 
   };
 }
 
+interface ReadAdmission {
+  bucket: string;
+  subject: string;
+  limit: number;
+  now: number;
+  windowMs: number;
+}
+
 export class PostgresLedgerStore implements LedgerStore {
   public readonly location: string;
   public readonly driver = 'postgres' as const;
   private readonly pool: SqlPool;
   private ready: Promise<void> | null = null;
   private closed = false;
+  private rejectedReads = 0;
+  private auditRetries = 0;
+  private auditFailures = 0;
   private fullLoadCount = 0;
+  private readonly admissions = new PostgresBatch<ReadAdmission, RateLimitCheckResult>(
+    item => item.bucket, items => this.admitReads(items));
+  private readonly audits = new PostgresBatch<DbAuditLog, void>(
+    item => item.id, items => this.persistAudits(items));
 
   constructor(config: Config, private readonly seed: () => LedgerState, pool?: SqlPool) {
     this.location = 'postgres://configured';
@@ -695,9 +711,26 @@ export class PostgresLedgerStore implements LedgerStore {
         rangeSql += ` AND timestamp <= $${params.length}::timestamptz`;
       }
 
+      // Reuse one customer/date snapshot for totals, categories and meter.
+      // Keep only the fields used by the aggregates in the working set.
       const agg = (
         await client.query(
-          `SELECT
+          `WITH scoped AS MATERIALIZED (
+             SELECT status, timestamp, currency, product_id, amount_cents,
+                    data->>'productName' AS product_name, data->>'target' AS target,
+                    data->>'productCode' AS code, data->>'kwh' AS kwh
+             FROM hot_ledger.transactions WHERE user_id = $1${rangeSql}
+           ), categories AS (
+             SELECT product_id, COALESCE(MAX(product_name), 'Product ' || product_id) AS product_name,
+                    currency, COUNT(*)::int AS cnt, SUM(amount_cents)::bigint AS total_cents
+             FROM scoped WHERE status = 'SUCCESS'
+             GROUP BY product_id, currency ORDER BY total_cents DESC, product_id, currency LIMIT 20
+           )
+           SELECT
+             (SELECT json_agg(c ORDER BY total_cents DESC, product_id, currency) FROM categories c) AS categories,
+             (SELECT target FROM scoped WHERE status = 'SUCCESS' AND product_id IN (24, 41)
+                AND COALESCE(target, '') <> ''
+              GROUP BY target ORDER BY COUNT(*) DESC, MAX(timestamp) DESC, target LIMIT 1) AS top_meter,
              COUNT(*)::int AS total_count,
              COUNT(*) FILTER (WHERE status = 'SUCCESS')::int AS success_count,
              COUNT(*) FILTER (WHERE status IN ('PENDING', 'RESERVED'))::int AS pending_count,
@@ -709,19 +742,19 @@ export class PostgresLedgerStore implements LedgerStore {
              COALESCE(SUM(amount_cents) FILTER (
                WHERE status = 'SUCCESS' AND currency = 'USD'
                  AND (product_id IN (16, 35, 47, 111)
-                   OR (product_id NOT IN (15, 24, 30, 31, 32, 33, 40, 41, 42) AND COALESCE(data->>'productCode', '') <> ''))
+                   OR (product_id NOT IN (15, 24, 30, 31, 32, 33, 40, 41, 42) AND COALESCE(code, '') <> ''))
              ), 0)::bigint AS bundles_usd_cents,
              COALESCE(SUM(amount_cents) FILTER (
                WHERE status = 'SUCCESS' AND currency = 'USD'
                  AND product_id NOT IN (15, 16, 24, 30, 31, 32, 33, 35, 40, 41, 42, 47, 111)
-                 AND COALESCE(data->>'productCode', '') = ''
+                 AND COALESCE(code, '') = ''
              ), 0)::bigint AS airtime_usd_cents,
              COALESCE(SUM(amount_cents) FILTER (WHERE status = 'SUCCESS' AND currency = 'USD' AND product_id IN (30, 31, 32, 33, 40)), 0)::bigint AS telone_usd_cents,
              COALESCE(SUM(amount_cents) FILTER (WHERE status = 'SUCCESS' AND currency = 'ZiG' AND product_id IN (30, 31, 32, 33, 40)), 0)::bigint AS telone_zig_cents,
              COALESCE(SUM(amount_cents) FILTER (WHERE status = 'SUCCESS' AND currency = 'USD' AND product_id IN (15, 42)), 0)::bigint AS nyaradzo_usd_cents,
              COALESCE(SUM(amount_cents) FILTER (WHERE status = 'SUCCESS' AND currency = 'ZiG' AND product_id IN (15, 42)), 0)::bigint AS nyaradzo_zig_cents,
              COALESCE(SUM(GREATEST(0,
-               ROUND((CASE WHEN COALESCE(data->>'kwh', '') ~ '^[0-9]+(\.[0-9]+)?$' THEN (data->>'kwh')::numeric ELSE 0 END) * 12) - amount_cents
+               ROUND((CASE WHEN COALESCE(kwh, '') ~ '^[0-9]+([.][0-9]+)?$' THEN kwh::numeric ELSE 0 END) * 12) - amount_cents
              )) FILTER (
                WHERE status = 'SUCCESS' AND currency = 'USD' AND product_id IN (24, 41)
                  AND to_char(timestamp AT TIME ZONE 'Africa/Harare', 'YYYY-MM') = to_char($2::date, 'YYYY-MM')
@@ -732,49 +765,12 @@ export class PostgresLedgerStore implements LedgerStore {
              COALESCE(SUM(CASE WHEN status = 'SUCCESS' AND currency = 'ZiG'
                THEN ROUND(amount_cents::numeric * (CASE WHEN product_id IN (24, 41) THEN 150 WHEN product_id IN (30, 31, 32, 33, 40) THEN 200 WHEN product_id IN (15, 42) THEN 0 ELSE 250 END) / 10000.0)
                ELSE 0 END), 0)::bigint AS comm_zig_cents
-           FROM hot_ledger.transactions
-           WHERE user_id = $1${rangeSql}`,
+           FROM scoped`,
           params
         )
       ).rows[0];
 
-      const catParams: unknown[] = [userId];
-      let catRange = '';
-      if (fromIso) {
-        catParams.push(fromIso);
-        catRange += ` AND timestamp >= $${catParams.length}::timestamptz`;
-      }
-      if (toIso) {
-        catParams.push(toIso);
-        catRange += ` AND timestamp <= $${catParams.length}::timestamptz`;
-      }
-
-      const catRows = (
-        await client.query(
-          `SELECT
-             product_id,
-             COALESCE(MAX(data->>'productName'), 'Product ' || product_id) AS product_name,
-             currency,
-             COUNT(*)::int AS cnt,
-             COALESCE(SUM(amount_cents), 0)::bigint AS total_cents
-           FROM hot_ledger.transactions
-           WHERE user_id = $1 AND status = 'SUCCESS'${catRange}
-           GROUP BY product_id, currency
-           ORDER BY total_cents DESC
-           LIMIT 20`,
-          catParams
-        )
-      ).rows;
-
-      const topMeterRes = await client.query(
-        `SELECT data->>'target' AS target
-         FROM hot_ledger.transactions
-         WHERE user_id = $1 AND status = 'SUCCESS' AND product_id IN (24, 41) AND COALESCE(data->>'target', '') <> ''${catRange}
-         GROUP BY data->>'target'
-         ORDER BY COUNT(*) DESC, MAX(timestamp) DESC
-         LIMIT 1`,
-        catParams
-      );
+      const catRows: Record<string, unknown>[] = agg.categories ?? [];
 
       return {
         transactionCount: Number(agg?.total_count ?? 0),
@@ -798,7 +794,7 @@ export class PostgresLedgerStore implements LedgerStore {
           ZiG: Number(agg?.nyaradzo_zig_cents ?? 0) / 100
         },
         monthlySavingsLifeline: Number(agg?.lifeline_savings_cents ?? 0) / 100,
-        topMeter: topMeterRes.rows[0]?.target ? String(topMeterRes.rows[0].target) : 'No settled meter purchases',
+        topMeter: agg.top_meter ? String(agg.top_meter) : 'No settled meter purchases',
         byCategory: catRows.map(row => ({
           productId: Number(row.product_id),
           productName: String(row.product_name),
@@ -912,8 +908,43 @@ export class PostgresLedgerStore implements LedgerStore {
   }
 
   async appendAuditLog(log: DbAuditLog): Promise<void> {
+    if (this.closed) throw new Error('Ledger is closing');
+    try {
+      if (this.audits.backlog >= 2048) throw new Error('Audit queue full');
+      await this.audits.enqueue(log);
+    } catch (error) {
+      this.auditFailures++;
+      throw error;
+    }
+  }
+
+  private async persistAudits(logs: DbAuditLog[]): Promise<void[]> {
+    try {
+      return await this.writeAuditGroup(logs);
+    } catch {
+      // INSERT ON CONFLICT by the original audit IDs is safe even when a
+      // disconnect hides the commit result. Never retry a quota or purchase.
+      this.auditRetries += logs.length;
+      await new Promise(resolve => setTimeout(resolve, 50));
+      return this.writeAuditGroup(logs);
+    }
+  }
+
+  private async writeAuditGroup(logs: DbAuditLog[]): Promise<void[]> {
     await this.ensureReady();
-    await this.withClient(client => this.insertAuditSql(client, log));
+    await this.withClient(async client => {
+      if (logs.length === 1) return this.insertAuditSql(client, logs[0]);
+      await client.query(
+        `INSERT INTO hot_ledger.audit_logs (id, timestamp, endpoint, method, status_code, correlation_id, data)
+         SELECT item->>'id', (item->>'timestamp')::timestamptz, item->>'endpoint',
+                item->>'method', (item->>'statusCode')::int, item->>'correlationId', item
+         FROM jsonb_array_elements($1::jsonb) AS item
+         ORDER BY item->>'id'
+         ON CONFLICT (id) DO NOTHING`,
+        [JSON.stringify(logs)]
+      );
+    });
+    return logs.map(() => undefined);
   }
 
   async getAuditLogs(limit = 50): Promise<DbAuditLog[]> {
@@ -1225,7 +1256,53 @@ export class PostgresLedgerStore implements LedgerStore {
     });
   }
 
-  async consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now: number): Promise<RateLimitCheckResult> {
+  // Only signed-in GETs share this path. Quotas are still committed in
+  // PostgreSQL before admission. The user and balances come from the same
+  // statement snapshot. Lock bucket keys in a common order on all instances.
+  private async admitReads(items: ReadAdmission[]): Promise<RateLimitCheckResult[]> {
+    await this.ensureReady();
+    const { rows } = await this.withClient(client => client.query(
+      `WITH incoming AS MATERIALIZED (
+         SELECT * FROM jsonb_to_recordset($1::jsonb)
+           AS i(bucket text, subject text, deadline bigint)
+       ), charged AS (
+         INSERT INTO hot_ledger.rate_limit_buckets AS b (bucket_key, count, window_end)
+         SELECT bucket, 1, deadline FROM incoming ORDER BY bucket COLLATE "C"
+         ON CONFLICT (bucket_key) DO UPDATE SET
+           count = CASE WHEN b.window_end <= EXCLUDED.window_end - $2::bigint
+             THEN 1 ELSE b.count + 1 END,
+           window_end = CASE WHEN b.window_end <= EXCLUDED.window_end - $2::bigint
+             THEN EXCLUDED.window_end ELSE b.window_end END
+         RETURNING bucket_key, count, window_end
+       )
+       SELECT c.*, u.data,
+          (SELECT json_object_agg(sa.account_type_id, sa.balance_cents)
+           FROM hot_ledger.stock_accounts sa WHERE sa.user_id = u.id) AS balances
+       FROM charged c JOIN incoming i ON i.bucket = c.bucket_key
+       LEFT JOIN hot_ledger.users u ON u.id = i.subject`,
+      [JSON.stringify(items.map(({ bucket, subject, now, windowMs }) =>
+        ({ bucket, subject, deadline: now + windowMs }))), items[0].windowMs]
+    ));
+    const byKey = new Map(rows.map(row => [row.bucket_key, row]));
+    return items.map(item => {
+      const row = byKey.get(item.bucket);
+      if (!row || (row.data && row.data.id !== item.subject)) throw new Error('Invalid admission result');
+      const count = Number(row.count);
+      return { count, allowed: count <= item.limit,
+        retryAfterSeconds: Math.max(1, Math.ceil((Number(row.window_end) - item.now) / 1000)),
+        sessionUser: row.data ? hydrateUserRow(row) : null };
+    });
+  }
+
+  async consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now: number, readUserId?: string): Promise<RateLimitCheckResult> {
+    if (this.closed) throw new Error('Ledger is closing');
+    if (readUserId && windowMs === 60_000 && bucketKey === 'global:user:' + readUserId) {
+      if (this.admissions.backlog >= 512 || this.audits.backlog >= 512) {
+        this.rejectedReads++;
+        throw new Error('Ledger read backlog full');
+      }
+      return this.admissions.enqueue({ bucket: bucketKey, subject: readUserId, limit, now, windowMs });
+    }
     await this.ensureReady();
     const nextWindowEnd = now + windowMs;
     const { rows } = await this.withClient(client =>
@@ -2325,20 +2402,20 @@ export class PostgresLedgerStore implements LedgerStore {
         `SELECT
            COUNT(*) FILTER (WHERE status = 'PENDING')::int AS pending_cnt,
            COUNT(*) FILTER (WHERE status = 'PENDING' AND timestamp <= $1::timestamptz)::int AS stale_cnt
-         FROM hot_ledger.transactions`,
+         FROM hot_ledger.transactions WHERE status = 'PENDING'`,
         [staleCutoff]
       );
       const resRes = await client.query(
-        `SELECT COUNT(*) FILTER (WHERE status = 'RESERVED')::int AS active_res_cnt FROM hot_ledger.reservations`
+        `SELECT COUNT(*)::int AS active_res_cnt FROM hot_ledger.reservations WHERE status = 'RESERVED'`
       );
       const excRes = await client.query(
-        `SELECT COUNT(*) FILTER (WHERE resolved = false)::int AS unresolved_exc_cnt FROM hot_ledger.recovery_exceptions`
+        `SELECT COUNT(*)::int AS unresolved_exc_cnt FROM hot_ledger.recovery_exceptions WHERE resolved = false`
       );
       const evtRes = await client.query(
         `SELECT
            COUNT(*) FILTER (WHERE status IN ('RECEIVED', 'PROCESSING', 'RETRY_PENDING'))::int AS pending_evt_cnt,
            COUNT(*) FILTER (WHERE status = 'MANUAL_REVIEW')::int AS manual_evt_cnt
-         FROM hot_ledger.provider_events`
+         FROM hot_ledger.provider_events WHERE status IN ('RECEIVED','PROCESSING','RETRY_PENDING','MANUAL_REVIEW')`
       );
 
       const purchasesPaused = Boolean(ctrlRes.rows[0]?.purchases_paused ?? false);
@@ -2351,6 +2428,14 @@ export class PostgresLedgerStore implements LedgerStore {
       const manualReviewProviderEvents = Number(evtRes.rows[0]?.manual_evt_cnt ?? 0);
 
       const alerts: OperationalAlert[] = [];
+      if (this.auditFailures) {
+        alerts.push({ code: 'AUDIT_WRITE_FAILURE', severity: 'CRITICAL',
+          message: `${this.auditFailures} audit write(s) failed on this instance since startup. Reconcile request logs.` });
+      }
+      if (this.rejectedReads || this.audits.backlog >= 512) {
+        alerts.push({ code: 'LEDGER_READ_PRESSURE', severity: 'WARN',
+          message: `${this.rejectedReads} signed-in read(s) shed on this instance since startup. Review database latency.` });
+      }
       if (purchasesPaused) {
         alerts.push({
           code: 'PURCHASES_PAUSED',
@@ -2396,6 +2481,10 @@ export class PostgresLedgerStore implements LedgerStore {
         unresolvedRecoveryExceptions,
         pendingProviderEvents,
         manualReviewProviderEvents,
+        instanceQueues: {
+          waitingReads: this.admissions.backlog, waitingAudits: this.audits.backlog,
+          rejectedReads: this.rejectedReads, auditRetries: this.auditRetries, auditFailures: this.auditFailures
+        },
         alerts
       };
     });
@@ -2404,6 +2493,7 @@ export class PostgresLedgerStore implements LedgerStore {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    await Promise.all([this.admissions.close(), this.audits.close()]);
     await this.pool.end();
   }
 }

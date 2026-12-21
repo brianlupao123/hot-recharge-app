@@ -230,8 +230,8 @@ export class DatabaseService implements ILedgerRepository {
     return this.store.getFiscalInvoice(receiptNumber);
   }
 
-  consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now = Date.now()) {
-    return this.store.consumeRateLimit(bucketKey, limit, windowMs, now);
+  consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now = Date.now(), readUserId?: string) {
+    return this.store.consumeRateLimit(bucketKey, limit, windowMs, now, readUserId);
   }
 
   upsertPaymentOrder(order: DbPaymentOrder) {
