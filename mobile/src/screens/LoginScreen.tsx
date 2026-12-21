@@ -57,7 +57,7 @@ export default function LoginScreen({ navigation, route }: any) {
             <Text style={styles.featureEmoji}>⚡</Text>
             <View style={styles.featureText}>
               <Text style={styles.featureTitle}>Direct HOT V3 Gateway</Text>
-              <Text style={styles.featureDesc}>30-min JWT refresh, 20-digit tokens & 16-digit PINs</Text>
+              <Text style={styles.featureDesc}>Sign in again when your session expires.</Text>
             </View>
           </View>
 
@@ -80,7 +80,7 @@ export default function LoginScreen({ navigation, route }: any) {
       </View>
 
       <View style={styles.panelFooter}>
-        <Badge variant="brand">HOT Recharge V3 API Certified • MVVM</Badge>
+        <Badge variant="brand">HOT Recharge V3</Badge>
       </View>
     </View>
   );
@@ -100,7 +100,7 @@ export default function LoginScreen({ navigation, route }: any) {
         {vm.activeTab === 'signin' ? (
           <View style={styles.formContainer}>
             <Card.Title>Sign in to your account</Card.Title>
-            <Card.Description>Enter your mobile number or email and 4-digit security PIN.</Card.Description>
+            <Card.Description>Enter your mobile number or email and your security PIN.</Card.Description>
 
             <View style={styles.inputsBlock}>
               <Input
@@ -108,7 +108,7 @@ export default function LoginScreen({ navigation, route }: any) {
                 required
                 error={vm.signInProblem("identifier")}
                 helperText="Use your registered mobile number or email address."
-                placeholder="e.g. 0784529134 or lupaob@africau.edu"
+                placeholder="Mobile number or email"
                 value={vm.signInIdentifier}
                 onChangeText={vm.setSignInIdentifier}
                 keyboardType="email-address"
@@ -177,7 +177,7 @@ export default function LoginScreen({ navigation, route }: any) {
                 required
                 error={vm.signUpProblem("name")}
                 helperText="Enter your personal or registered business name."
-                placeholder="e.g. Brian Lupao"
+                placeholder="Full name or registered business"
                 value={vm.signUpName}
                 onChangeText={vm.setSignUpName}
               />
@@ -186,8 +186,8 @@ export default function LoginScreen({ navigation, route }: any) {
                 label="National ID"
                 required
                 error={vm.signUpProblem("nationalId")}
-                helperText="Format 63-2019482-F-42."
-                placeholder="e.g. 63-2019482-F-42"
+                helperText="Enter your ID as printed on your document."
+                placeholder="XX-XXXXXXX-X-XX"
                 value={vm.nationalId}
                 onChangeText={vm.setNationalId}
                 autoCapitalize="characters"
@@ -198,7 +198,7 @@ export default function LoginScreen({ navigation, route }: any) {
                 required
                 error={vm.signUpProblem("phone")}
                 helperText="Enter a Zimbabwean mobile number."
-                placeholder="e.g. 0784529134"
+                placeholder="07XX XXX XXX"
                 value={vm.signUpPhone}
                 onChangeText={vm.setSignUpPhone}
                 keyboardType="phone-pad"
@@ -209,7 +209,7 @@ export default function LoginScreen({ navigation, route }: any) {
                 required
                 error={vm.signUpProblem("email")}
                 helperText="Use an email address you can access."
-                placeholder="e.g. lupaobrian98@gmail.com"
+                placeholder="name@example.com"
                 value={vm.signUpEmail}
                 onChangeText={vm.setSignUpEmail}
                 keyboardType="email-address"

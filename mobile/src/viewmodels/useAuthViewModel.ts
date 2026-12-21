@@ -17,7 +17,7 @@ export function useAuthViewModel(initialTab?: string, onAuthenticated?: () => vo
   );
 
   // Sign In Form State
-  const [signInIdentifier, setSignInIdentifier] = useState('0784529134');
+  const [signInIdentifier, setSignInIdentifier] = useState('');
   const [signInPin, setSignInPin] = useState('');
   const [signInLoading, setSignInLoading] = useState(false);
   const [signInError, setSignInError] = useState('');

@@ -27,8 +27,8 @@ export function validateSignUp(form: {
 }) {
   const issues: Problems<keyof typeof form> = {};
   if (!form.name.trim() || form.name.trim().length > 150) issues.name = 'Enter your account name.';
-  if (!/^\d{2}-\d{5,8}-[A-Z]-\d{2}$/i.test(form.nationalId.trim())) issues.nationalId = 'Use the format 63-2019482-F-42.';
-  if (!mobile.test(form.phone.trim())) issues.phone = 'Enter a Zimbabwean mobile number such as 0784529134.';
+  if (!/^\d{2}-\d{5,8}-[A-Z]-\d{2}$/i.test(form.nationalId.trim())) issues.nationalId = 'Use two digits, five to eight digits, one letter and two digits separated by hyphens.';
+  if (!mobile.test(form.phone.trim())) issues.phone = 'Enter a Zimbabwean mobile number starting with 07 or +2637.';
   if (!email.test(form.email.trim())) issues.email = 'Enter a valid email address.';
   if (!pinFormat.test(form.pin)) issues.pin = 'Choose a PIN of 4 to 12 digits.';
   if (!form.confirmation || form.pin !== form.confirmation) issues.confirmation = 'Enter the same PIN again.';

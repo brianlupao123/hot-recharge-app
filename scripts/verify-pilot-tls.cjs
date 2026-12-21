@@ -18,6 +18,44 @@ const { readConfig } = local('./src/config');
 const { createDatabaseService } = local('./src/services/database');
 const { Client } = local('pg');
 
+// --rehearse also exercises the compiled gateway, with no HOT credentials.
+async function rehearse(env) {
+  const { once } = require('node:events');
+  const { createApp } = local('./dist/app');
+  const { readConfig: builtConfig } = local('./dist/config');
+  const { verifyLockedGateway, origin } = require('./verify-locked-gateway.cjs');
+  const revision = '1a'.repeat(20);
+  for (let boot = 1; boot <= 2; boot++) {
+    const config = builtConfig({ ...env, RENDER_GIT_COMMIT: revision,
+      CORS_ORIGIN: origin, HOT_PILOT_ENABLED: 'false' });
+    const app = createApp({ config });
+    const listener = app.listen(0, '127.0.0.1');
+    try {
+      await once(listener, 'listening');
+      const base = 'http://127.0.0.1:' + listener.address().port;
+      await verifyLockedGateway(base, revision);
+      await assert.rejects(verifyLockedGateway(base, '2b'.repeat(20)), /mismatched revision/);
+      const response = await fetch(base + '/api/ready', { headers: { Origin: 'https://invalid.example' } });
+      assert.equal(response.headers.get('access-control-allow-origin'), null);
+      assert.equal((await fetch(base + '/api/v3/recharge', { method: 'POST' })).status, 401);
+      for (const rail of ['ecocash', 'onemoney']) {
+        const notice = await fetch(base + '/api/webhooks/' + rail, { method: 'POST' });
+        assert.equal(notice.status, 503);
+      }
+      // Simulate storage failure after startup. Liveness must remain distinct.
+      app.locals.database.checkReadiness = async () => ({ ok: false, driver: 'postgres', latencyMs: 0 });
+      assert.equal((await fetch(base + '/api/ready')).status, 503);
+      assert.equal((await fetch(base + '/api/health')).status, 200);
+      await assert.rejects(verifyLockedGateway(base, revision), /ready unavailable/);
+    } finally {
+      await new Promise(resolve => listener.close(resolve));
+      await app.locals.database.store.close();
+    }
+  }
+  console.log(JSON.stringify({ compiled: true, lockedBoots: 2, revisionMismatchRejected: true,
+    invalidOriginDenied: true, anonymousRechargeBlocked: true, collectionsBlocked: true, degradedRejected: true }));
+}
+
 async function verify() {
   const pg = await startTempPostgres('hot_pilot_tls');
   assert.ok(pg && !pg.isExternal && pg.rootDir && new URL(pg.url).hostname === '127.0.0.1');
@@ -59,6 +97,7 @@ async function verify() {
         assert.equal(tables[1].rows[0].release_recorded, false);
         assert.ok(Object.values(tables[2].rows[0]).every(v => Number(v) === 0));
       } finally { await reader.end(); }
+      if (process.argv.includes('--rehearse')) await rehearse({ ...env, DATABASE_SSL_CA: ca });
       console.log(JSON.stringify({ readinessReports: 5, local: true, version: (await fixture.query('SHOW server_version')).rows[0].server_version,
         untrustedRejected: true, trustedReady: true, tls: secure.rows[0].version }));
     } finally { await trusted.store.close(); }

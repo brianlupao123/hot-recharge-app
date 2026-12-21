@@ -11,10 +11,10 @@ type AuthResponse = { user: UserSession; token: string };
 const REGISTRY = 'hot_recharge_accounts_v2';
 const LEGACY_REGISTRY = 'registered_users';
 const PREVIEW_USER: UserSession = {
-  id: 'USR-AU-001', name: 'Brian Lupao', phone: '0784529134', email: 'lupaobrian98@gmail.com',
+  id: 'USR-AU-001', name: 'Demo account', phone: '', email: 'preview@example.invalid',
   walletBalanceUsd: 142.5, walletBalanceZig: 2850
 };
-const previewAliases = new Set(['0784529134', 'brianlupao98@gmail.com', 'lupaobrian98@gmail.com', 'lupaob@africau.edu', 'brian']);
+const previewAliases = new Set([PREVIEW_USER.email, 'preview']);
 const attempts = new Map<string, { count: number; until: number }>();
 let accountWrites = Promise.resolve();
 

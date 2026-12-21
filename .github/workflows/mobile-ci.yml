@@ -23,17 +23,22 @@ concurrency:
 jobs:
   verify-mobile:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    env:
+      EXPO_NO_DOTENV: "1"
+      EXPO_PUBLIC_APP_ENV: production
+      EXPO_PUBLIC_API_URL: https://hot-recharge-v3-gateway.onrender.com
+      EXPO_PUBLIC_WS_URL: wss://hot-recharge-v3-gateway.onrender.com
     defaults:
       run:
         working-directory: mobile
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       - name: Install locked dependencies
@@ -42,13 +47,15 @@ jobs:
         run: npx tsc --noEmit
       - name: Run MVVM and accessibility guards
         run: npm test
+      - name: Export Android and verify the native configuration
+        run: |
+          npx expo export --platform android --output-dir dist-android
+          node scripts/verify-release.cjs dist-android
       - name: Export Expo web application
         run: npm run build:web
-        env:
-          EXPO_PUBLIC_API_URL: http://127.0.0.1:5000
       - name: Build mobile-web container
         working-directory: .
-        run: docker build --file mobile/Dockerfile --build-arg EXPO_PUBLIC_API_URL=http://127.0.0.1:5000 --tag hot-recharge-mobile-web:ci mobile
+        run: docker build --file mobile/Dockerfile --build-arg EXPO_PUBLIC_API_URL --build-arg EXPO_PUBLIC_WS_URL --tag hot-recharge-mobile-web:ci mobile
       - name: Validate local Compose stack
         working-directory: .
         run: docker compose --file docker-compose.yml config --quiet

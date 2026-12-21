@@ -1,3 +1,4 @@
+import { productionBuild } from '../core/config/endpoints';
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { UserProfile } from '../types';
 import { AuthService } from '../data/repositories/authRepository';
@@ -33,6 +34,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const initAuth = async () => {
     try {
       const session = await AuthService.getSession();
+      if (productionBuild && session.user && (session.mode !== 'authenticated' || !session.token)) {
+        await AuthService.logout();
+        return;
+      }
       if (session.user && !session.tokenExpired) {
         setUser(session.user);
         setToken(session.token);

@@ -1,113 +1,33 @@
-# Production Operations, Hosting Audit & Disaster Recovery Runbook
-**System:** HOT Recharge V3 Financial Gateway & Mobile Ledger (`hot-recharge-app`)  
-**Scope:** CSZ Hackathon Round 1 -> National Production Transition Architecture  
+# Gateway operations and disaster recovery
 
----
+**Keep live purchases closed.** Follow the [deployment and device checklist](../Competition-Tracking-Hub/20_CODEX_CHECKPOINT_8_DEPLOYMENT_READINESS.md) and the [controlled pilot policy](../Competition-Tracking-Hub/19_CODEX_CHECKPOINT_7_CONTROLLED_PILOT.md). These instructions cover a locked deployment and incident response. They confer no release authority.
 
-## 1. Render Free-Plan Hosting Audit (Do Not Use for Persistent Money Ledgers)
+## Hosting and identity
 
-Current [`render.yaml`](../render.yaml) configures:
-- **`hot-recharge-ledger-db`** (`plan: free`)
-- **`hot-recharge-v3-gateway`** (`plan: free`, `DATABASE_SSL_REJECT_UNAUTHORIZED: "false"`)
+- The [Render blueprint](../render.yaml) requests free plans, manual deployment, PostgreSQL with certificate verification and a disabled pilot. Check actual service settings independently. Free web services can sleep and free PostgreSQL has no backups. Use an always-on gateway with monitored recovery and managed database backups with point-in-time recovery for a money pilot. [Render free plan limits](https://render.com/docs/free)
+- Isolate the rehearsal database, network and secrets from production. Deny carrier egress and omit live credentials. The recovery worker can reconcile existing work independently of new purchase admission. Never point a rehearsal at a live ledger.
+- Use an HTTPS origin allowlist, a dedicated high-entropy session secret, verified proxy hop count, least-privileged service accounts, and a PostgreSQL URL with no query options. Keep `DATABASE_SSL=true` and `DATABASE_SSL_REJECT_UNAUTHORIZED=true`. Use the platform trust store, an inline PEM via `DATABASE_SSL_CA`, or a mounted file via `DATABASE_SSL_CA_FILE` or `PGSSLROOTCERT`. Resolve hostname or chain errors with the database provider before proceeding.
+- Capture the approved Git SHA and artifact digest in the change record. Render provides [RENDER_GIT_COMMIT](https://render.com/docs/environment-variables). For Compose, supply `HOT_RELEASE_SHA` at deployment from the reviewed build. Compare the service record and image provenance independently. The public probes report configuration and cannot authenticate the build by themselves.
+- Use `/api/ready` to admit traffic. A successful `/api/health` only establishes process liveness. Keep the Compose port behind a verified HTTPS reverse proxy and check the actual forwarding chain.
 
-| Risk Area | Current Free-Plan Behavior | Impact on Live Financial Ledger | Required Production Remediation |
-| :--- | :--- | :--- | :--- |
-| **PostgreSQL Data Expiry & Disk Cap** | Render Free PostgreSQL databases expire and are **deleted after 30 days** unless upgraded, and are capped at **1 GB storage** with **no automated PITR backups**. | Customer balances, StockAccount ledgers, `audit_logs`, and idempotency keys are permanently lost upon expiry. `1M` users / `10M` transactions require multi-GB disk headroom. | Upgrade to a paid Managed PostgreSQL plan with daily automated snapshots + WAL Point-In-Time Recovery (PITR) and >= 50 GB auto-expanding SSD storage. |
-| **Gateway Idle Spin-Down** | Render Free Web Services spin down after 15 minutes of inactivity. | Halts the in-process `RechargeRecoveryWorker`, delaying expiry of 15-minute reservations, pending recharge resolution, and failed-order auto-refunds; creates 30s+ cold starts. | Run at least 2 always-on Web Service instances (paid tier) behind HTTPS load balancer + external cron/worker process for `RechargeRecoveryWorker`. |
-| **PostgreSQL TLS Certificate Verification** | `DATABASE_SSL_REJECT_UNAUTHORIZED: "false"` disables PostgreSQL CA verification. | Exposes internal database traffic (PIN hashes, session JWT metadata, payment records) to active MITM attacks on shared cloud networks. | Supply the provider's root CA via `DATABASE_SSL_CA` or `PGSSLROOTCERT` / `DATABASE_SSL_CA_FILE` and enforce `DATABASE_SSL_REJECT_UNAUTHORIZED=true`. |
+## Migration and recovery rehearsal
 
----
+1. Agree recovery time and maximum acceptable data loss with finance before selecting a backup plan. Confirm backup retention, encryption, restore permissions, key availability and an on-call owner. Record the most recent successful recovery point.
+2. Restore a provider backup to an isolated target. Separately restore to a specified point in time. Record timestamps, elapsed time, lost interval and any missing records. A local logical export alone cannot demonstrate managed point-in-time recovery.
+3. Capture the schema history and account totals before migration. Test startup against the copy with external network access denied. Check `hot_ledger.schema_migrations` for [migrations 001 through 005](../server/migrations). Verify historical receipts with no processing time against independent records. Preserve idempotency keys, provider references and audit history.
+4. Run [the read-only inventory](../server/ops/pilot-readiness.sql) with a certificate-verifying read-only connection. Require encryption, no existing release and zero unresolved work. Reconcile each currency and account type separately, including stock, wallet liabilities, pending debit exposure, refunds and actual deliveries. Investigate every unexplained difference.
+5. Confirm access controls and audit immutability on the restored copy. Rehearse startup, a second application instance, manual pause, worker failure, recovery, alert delivery and rollback with synthetic data. Verify that pending work is neither lost nor dispatched twice. Compare the measured results to the agreed objectives.
+6. Roll back to a compatible application image with purchases paused. Preserve newer ledger entries. Do not apply a down migration, delete migration history or replace a live database with an earlier copy as a routine rollback. If the ledger is impaired, isolate writes and have operations and finance reconcile all changes since the recovery point before deciding on cutover.
 
-## 2. Database TLS Certificate Pinning
+## Emergency response
 
-The gateway config (`server/src/config/index.ts`) supports verified PostgreSQL TLS certificates through:
-1. Inline PEM string via `DATABASE_SSL_CA`
-2. Mounted CA file path via `PGSSLROOTCERT` or `DATABASE_SSL_CA_FILE`
+Pause immediately for an ambiguous outcome, duplicate dispatch, unexplained balance change, recovery failure, client restart that sends a new purchase, stale monitoring or suspected credential exposure.
 
-Required production settings:
-```bash
-DATABASE_SSL=true
-DATABASE_SSL_REJECT_UNAUTHORIZED=true
-PGSSLROOTCERT=/etc/ssl/certs/managed-pg-ca.crt
-```
+1. An authorized reconciler uses the authenticated operations client to send `POST /api/v3/admin/controls/purchases` with `{"purchasesPaused":true,"reason":"Incident review"}`. Preserve the incident ID and time in the secure operations system. Confirm the pause and cleared release on every instance via `GET /api/v3/admin/pilot`. Keep the deployment switch off during recovery.
+2. Check `GET /api/v3/admin/metrics`, readiness, worker alerts, provider status and open orders. A dispatched request may still complete. Preserve the original reference and use status lookup. Never resend an uncertain payment under a fresh reference.
+3. Claim ambiguous receipts and recovery exceptions for independent review. Verify actual delivery or refund and the corresponding ledger entries before recording evidence. Review records alone do not transfer money. Keep credentials, identification documents, payment details, numbers, balances and tokens out of public logs.
+4. Keep purchases paused through the post-incident review. A future wallet pilot needs a separate approval, matching policy and finance release. Merchant collection, webhooks, local fiscal simulation, batches and reservations are outside this scope. No generic resume command is safe.
 
----
+## Records to retain
 
-## 3. Database Migration & Rollback Procedures
-
-Migrations live in `server/migrations/` and run in lexicographical order under PostgreSQL advisory transaction lock `pg_advisory_xact_lock(948201)` tracked by `hot_ledger.schema_migrations`:
-
-| Migration | Up Script | Rollback Script | Scope |
-| :--- | :--- | :--- | :--- |
-| `001` | `001_initial_fintech_ledger.sql` | N/A (destructive drop schema) | Core `hot_ledger` schema, `users`, `stock_accounts`, `transactions`, `reservations`, `login_attempts`, immutable `audit_logs`, `idempotency`, `fiscal_invoices`. |
-| `002` | `002_scoped_concurrency_and_orders.sql` | `002_scoped_concurrency_and_orders.down.sql` | Functional/composite scale indexes, `fiscal_invoice_seq`, `rate_limit_buckets`. |
-| `003` | `003_payment_orders_and_recovery.sql` | `003_payment_orders_and_recovery.down.sql` | `payment_orders`, `provider_events`, `recovery_exceptions`. |
-| `004` | `004_operational_controls_and_metrics.sql` | `004_operational_controls_and_metrics.down.sql` | Singleton `system_controls` purchase kill-switch table. |
-
-To rollback migration `004` on PostgreSQL:
-```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f server/migrations/004_operational_controls_and_metrics.down.sql
-DELETE FROM hot_ledger.schema_migrations WHERE id = '004_operational_controls_and_metrics.sql';
-```
-
----
-
-## 4. Backup & Point-in-Time Restoration Runbook
-
-### Logical Backup (`pg_dump`)
-```bash
-pg_dump "$DATABASE_URL" --schema=hot_ledger --no-owner --no-privileges -F p -f "hot_ledger_backup_$(date -u +%Y%m%dT%H%M%SZ).sql"
-```
-
-### Restore & Verification Procedure (`psql`)
-1. Create clean target database: `createdb hot_dr_restored`
-2. Apply dump with strict error halt:
-   ```bash
-   psql "postgresql://.../hot_dr_restored" -v ON_ERROR_STOP=1 -f hot_ledger_backup_<timestamp>.sql
-   ```
-3. Verify post-restore invariants before switching traffic:
-   - Check `/api/ready` returns HTTP `200 READY`.
-   - Reconcile total `stock_accounts` `SUM(balance_cents)` by currency against pre-incident snapshot.
-   - Verify fiscal invoice signatures via `/api/v3/fiscal/verify/:receiptNumber`.
-   - Confirm append-only `audit_logs` trigger (`audit_log_immutable`) blocks `UPDATE` / `DELETE` / `TRUNCATE`.
-
----
-
-## 5. Emergency Incident Response & Purchase Kill-Switch SOP
-
-When upstream HOT V3 errors spike, a mobile money rail degrades, or ledger anomalies trigger alerts, operators in `RECONCILIATION_USER_IDS` can immediately pause **new purchases** while keeping **in-flight reconciliation, status queries, webhooks, and automatic wallet refunds** active:
-
-### Pause New Purchases
-```bash
-curl -X POST https://<gateway-host>/api/v3/admin/controls/purchases \
-  -H "Authorization: Bearer <RECONCILER_JWT>" \
-  -H "Content-Type: application/json" \
-  -d '{"purchasesPaused": true, "reason": "Upstream ZETDC outage — new orders paused during reconciliation"}'
-```
-Expected behavior while paused:
-- `POST /api/v3/recharge`, `/recharge/reserve`, `/recharge/batch`, and `/payments/initiate` return **HTTP `503`** cleanly before debiting customer wallets.
-- `GET /api/v3/transactions/*`, `/webhooks/*`, `RechargeRecoveryWorker`, `/admin/reconciliation`, and `/admin/metrics` remain **fully operational**.
-
-### Inspect Operational Health & Alerts
-- `GET /api/health` -> process liveness (`200 HEALTHY`).
-- `GET /api/ready` -> database connectivity (`200 READY` or `503 DEGRADED`).
-- `GET /api/v3/admin/metrics` (reconciler JWT) -> counts `pendingTransactions`, `stalePendingOver5m`, `activeReservations`, `unresolvedRecoveryExceptions`, and structured alerts (`DATABASE_DEGRADED`, `PURCHASES_PAUSED`, `UNRESOLVED_RECOVERY_EXCEPTIONS`, `STALE_PENDING_TRANSACTIONS`).
-
-### Resume Purchases
-```bash
-curl -X POST https://<gateway-host>/api/v3/admin/controls/purchases \
-  -H "Authorization: Bearer <RECONCILER_JWT>" \
-  -H "Content-Type: application/json" \
-  -d '{"purchasesPaused": false}'
-```
-
----
-
-## 6. Outstanding External Dependencies for Public Production
-
-The codebase implements all gateway interfaces, concurrency controls, and sandbox contract tests, while real-money production cutover still requires the following external counterparty credentials and agreements:
-1. **HOT Recharge V3 Live Operator Float & KYC Settlement:** Funded master StockAccounts (`1..4`) and production SLA/callback verification.
-2. **EcoCash Live Merchant API:** Production base URL (`ECOCASH_API_URL`), merchant API credentials, and live webhook signing secret (`ECOCASH_WEBHOOK_SECRET`).
-3. **OneMoney Live Merchant API:** Production base URL (`ONEMONEY_API_URL`), merchant credentials, and live webhook signing secret (`ONEMONEY_WEBHOOK_SECRET`).
-4. **InnBucks & ZimSwitch / Card Payment Gateways:** Approved REST/ISO merchant specifications, settlement webhook verification secrets, and PCI-DSS/3DS tokenization endpoints (`InnBucks` and `Card` intentionally return `503` when live rails are unconfigured).
-5. **ZIMRA FDMS Live Fiscal Device Registration:** Live ZIMRA FDMS API endpoint (`ZIMRA_FDMS_ENDPOINT`), device serial (`ZIMRA_DEVICE_ID`), and Tax Authority client certificate/key pair (`ZIMRA_PRIVATE_KEY`) — until supplied, invoices are honestly flagged `GATEWAY_SIGNED_LOCAL_RECEIPT`.
+Keep redacted deployment provenance, backup and restore results, database inventory, incident drills, alert delivery, QA evidence, operator approvals and closeout reconciliation in the authorized operations system. Document who reviewed each item and when. Reassess after any code, configuration, signing, policy or infrastructure change.

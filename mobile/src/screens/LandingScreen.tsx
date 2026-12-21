@@ -1,3 +1,4 @@
+import { productionBuild } from '../core/config/endpoints';
 import { useMemo } from 'react';
 import type { HotPalette } from '../theme/sunlightVendorTheme';
 import { useHotTheme } from '../context/ThemeContext';
@@ -34,7 +35,7 @@ export default function LandingScreen({ navigation }: any) {
           onSignUpPress={() => navigation.navigate('Login', { initialTab: 'signup' })}
           onDownloadApkPress={() => setQrVisible(true)}
         />
-        <Button onPress={() => { void preview().then(() => navigation.replace("MainTabs")); }}>Open demo preview</Button>
+        {!productionBuild && <Button onPress={() => { void preview().then(() => navigation.replace("MainTabs")); }}>Open demo preview</Button>}
         <LandingServiceGrid
           onServiceSelect={() => navigation.navigate('Login')}
         />

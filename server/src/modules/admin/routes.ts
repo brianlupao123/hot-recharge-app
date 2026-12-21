@@ -6,10 +6,12 @@ import type { DatabaseReadiness } from '../../infrastructure/persistence/ledgerS
 import { AppServices, isReconciler } from '../serviceContext';
 import { reconciliationReport } from './controller';
 
-export function healthRoutes(checkReadiness?: () => Promise<DatabaseReadiness>, restricted = true) {
+export function healthRoutes(checkReadiness: () => Promise<DatabaseReadiness>, restricted: boolean,
+  release: { revision: string | null; production: boolean; pilotEnabled: boolean }) {
   const router = Router();
   router.get('/health', (_req, res) => {
     res.json({
+      release,
       status: 'HEALTHY',
       service: 'HOT Recharge V3 API Gateway & Simulator',
       competition: 'Computer Society of Zimbabwe (CSZ) Hackathon 2026',
@@ -23,17 +25,9 @@ export function healthRoutes(checkReadiness?: () => Promise<DatabaseReadiness>, 
   });
 
   router.get('/ready', asyncHandler(async (_req, res) => {
-    if (!checkReadiness) {
-      res.json({
-        success: true,
-        status: 'READY',
-        database: { ok: true, driver: 'unknown', latencyMs: 0 },
-        timestamp: new Date().toISOString()
-      });
-      return;
-    }
     const readiness = await checkReadiness();
     res.status(readiness.ok ? 200 : 503).json({
+      release,
       success: readiness.ok,
       status: readiness.ok ? 'READY' : 'DEGRADED',
       database: readiness,

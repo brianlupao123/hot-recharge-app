@@ -12,6 +12,7 @@ services:
       - "127.0.0.1:5000:5000"
     environment:
       NODE_ENV: production
+      HOT_RELEASE_SHA: ${HOT_RELEASE_SHA:?Set the reviewed full Git SHA}
       PORT: 5000
       STORE_DRIVER: postgres
       DATABASE_URL: ${DATABASE_URL:?Set the verified PostgreSQL endpoint}

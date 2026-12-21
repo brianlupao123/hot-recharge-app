@@ -63,8 +63,11 @@ export function readConfig(env = process.env) {
   const reconciliationUsers = identifiers(env.RECONCILIATION_USER_IDS);
   const pilot = readPilotPolicy(env, liveOperatorUsers, reconciliationUsers, hotUrl, Boolean(accessCode || apiToken));
   const restricted = production || (env.NODE_ENV !== 'test' && Boolean(accessCode || apiToken));
+  // Never echo arbitrary environment strings on public probes.
+  const commit = env.RENDER_GIT_COMMIT || env.HOT_RELEASE_SHA || '';
+  const revision = /^[a-f0-9]{40}$/i.test(commit) ? commit.toLowerCase() : null;
   return Object.freeze({
-    restricted, pilot, liveOperatorUsers, reconciliationUsers,
+    revision, restricted, pilot, liveOperatorUsers, reconciliationUsers,
     port, production, storeDriver, databaseUrl, trustProxyHops,
     ecocashApiUrl: env.ECOCASH_API_URL,
     onemoneyApiUrl: env.ONEMONEY_API_URL,

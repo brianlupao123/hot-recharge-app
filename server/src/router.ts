@@ -17,7 +17,11 @@ export function apiRouter(services: AppServices) {
   const router = Router();
   const lifetime = services.config.restricted ? 15 * 60 : undefined;
 
-  router.use(healthRoutes(() => services.database.checkReadiness(), services.config.restricted));
+  router.use(healthRoutes(() => services.database.checkReadiness(), services.config.restricted, {
+    revision: services.config.revision,
+    production: services.config.production,
+    pilotEnabled: Boolean(services.config.pilot)
+  }));
   router.use(piiAuditLogger(services.database));
   router.use('/auth', publicAuthRoutes(services.database, services.sessionSecret, lifetime));
   router.use('/webhooks', webhookRoutes(services));
