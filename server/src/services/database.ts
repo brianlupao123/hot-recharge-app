@@ -22,6 +22,7 @@ import {
   transactionStockAccount,
   TransactionQueryOptions
 } from '../infrastructure/persistence/ledgerStore';
+import type { WalletClaim } from '../infrastructure/persistence/ledgerStore';
 import { sanitizeLog } from '../infrastructure/security/piiMasker';
 import { hashPinAsync, verifyPinAsync } from '../infrastructure/security/pinCrypto';
 
@@ -255,7 +256,9 @@ export class DatabaseService implements ILedgerRepository {
     return this.store.listPendingOrders(limit, offset);
   }
 
-  debitWalletAndCreateOrder(params: { order: DbPaymentOrder; checkNotPaused?: boolean }) {
+  debitWalletAndCreateOrder(params: { order: DbPaymentOrder; checkNotPaused?: boolean; claim?: WalletClaim }) {
+    if (params.claim && (params.claim.owner !== params.order.userId ||
+        params.claim.key !== 'recharge:' + params.order.agentReference)) throw new Error('Invalid wallet claim');
     return this.store.debitWalletAndCreateOrder({ ...params, pilot: this.pilot });
   }
 

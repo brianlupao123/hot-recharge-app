@@ -41,7 +41,8 @@ async function start({ databaseUrl, secret, ca, key, cert, revision, web, port, 
   assert.equal(db, app.locals.previewDatabase);
   assert.ok((await db.checkReadiness()).ok);
   if (trial) assert.ok(db.store.prepared && db.store.pool.options.max === 8);
-  if (profile) profileStats = require('./pool-profile.cjs').instrument(db.store.pool);
+  // Measure the entire wait, including time queued before pg.connect().
+  if (profile) profileStats = require('./pool-profile.cjs').instrument(db.store.checkouts ?? db.store.pool);
   // Check the actual shared quota store before exercising any routes.
   // Report only SQLSTATE to the controller if the write fails.
   assert.ok((await db.consumeRateLimit('test:boot:' + port, 20, 60000, Date.now())).allowed);
@@ -75,7 +76,8 @@ process.on('message', async message => {
       cpu = process.cpuUsage();
       const pool = db.store.pool;
       process.send({ cpuMs: (used.user + used.system) / 1000, rssMiB: Math.round(process.memoryUsage().rss / 1048576),
-        loopP99Ms: Math.round(delay.percentile(99) / 1e6), poolSize: pool?.totalCount, waiting: pool?.waitingCount,
+        loopP99Ms: Math.round(delay.percentile(99) / 1e6), poolSize: pool?.totalCount,
+        waiting: db.store.checkouts?.waiting ?? pool?.waitingCount, checkout: db.store.checkouts?.metrics,
         profile: profileStats?.(), overflowTotals: {
           reads: db.store.admissions.overflowBatches, audits: db.store.audits.overflowBatches
         } });

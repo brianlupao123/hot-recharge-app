@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { IdempotentSideEffects } from '../infrastructure/persistence/ledgerStore';
+import { LedgerCheckoutError, type WalletClaim, type IdempotentSideEffects } from '../infrastructure/persistence/ledgerStore';
 import type { DatabaseService } from '../services/database';
 import { HttpError, type FinancialExecutionPhase } from './errorHandler';
 
@@ -19,6 +19,7 @@ export type JsonResult = Record<string, any>;
 export type Commit = { response: JsonResult; sideEffects?: IdempotentSideEffects };
 
 export interface IdempotencyContext {
+  readonly walletClaim?: WalletClaim;
   readonly phase: FinancialExecutionPhase | 'UNSPECIFIED';
   markPhase(phase: FinancialExecutionPhase): void;
 }
@@ -42,7 +43,8 @@ export async function idempotency(
   key: string,
   owner: string,
   payload: unknown,
-  execute: (ctx: IdempotencyContext) => Promise<Commit>
+  execute: (ctx: IdempotencyContext) => Promise<Commit>,
+  claimWithDebit = false
 ): Promise<JsonResult> {
   const hash = payloadDigest(payload);
   const locks = locksFor(database);
@@ -53,20 +55,28 @@ export async function idempotency(
 
   const run = (async () => {
     const now = Date.now();
-    const claim = await database.claimIdempotency(key, owner, hash, now, REPLAY_MS);
-    if (claim.kind === 'replay') return claim.response;
-    if (claim.kind === 'conflict') {
-      const message =
-        claim.reason === 'mismatch'
-          ? 'Agent reference is already in use.'
-          : claim.reason === 'expired'
-            ? 'Agent reference has already been used.'
-            : 'Transaction confirmation is pending.';
-      throw new HttpError(409, message);
+    // A read permits replay even while paused. Only the atomic wallet write
+    // below can win a new reference, so there is no separate claim to clean up.
+    if (claimWithDebit) {
+      const existing = await database.store.lookupIdempotency(key);
+      if (existing) {
+        if (existing.owner !== owner || existing.hash !== hash) throw new HttpError(409, 'Agent reference is already in use.');
+        if (!existing.response) throw new HttpError(409, 'Transaction confirmation is pending.');
+        if (!(existing.expiresAt >= now)) throw new HttpError(409, 'Agent reference has already been used.');
+        return { ...existing.response, idempotent: true };
+      }
+    } else {
+      const claim = await database.claimIdempotency(key, owner, hash, now, REPLAY_MS);
+      if (claim.kind === 'replay') return claim.response;
+      if (claim.kind === 'conflict') {
+        throw new HttpError(409, claim.reason === 'mismatch' ? 'Agent reference is already in use.'
+          : claim.reason === 'expired' ? 'Agent reference has already been used.' : 'Transaction confirmation is pending.');
+      }
     }
 
     const state: { phase: FinancialExecutionPhase | 'UNSPECIFIED' } = { phase: 'UNSPECIFIED' };
     const ctx: IdempotencyContext = {
+      walletClaim: claimWithDebit ? { key, owner, hash, expiresAt: now + REPLAY_MS } : undefined,
       get phase() {
         return state.phase;
       },
@@ -79,7 +89,14 @@ export async function idempotency(
     try {
       result = await execute(ctx);
     } catch (error) {
-      if (state.phase === 'VALIDATION' || state.phase === 'PRE_DISPATCH') {
+      if (claimWithDebit) {
+        // A failed COMMIT acknowledgement could still have persisted both
+        // changes. Do not erase a claim on any wallet error.
+        if (error instanceof LedgerCheckoutError && !error.certificateFailure && state.phase === 'PRE_DISPATCH') {
+          throw new HttpError(503, 'Ledger busy. Retry with the same reference.',
+            { phase: 'PRE_DISPATCH', code: 'LEDGER_BUSY', retryable: true });
+        }
+      } else if (state.phase === 'VALIDATION' || state.phase === 'PRE_DISPATCH') {
         await database.releaseIdempotency(key);
       } else if (state.phase === 'UNSPECIFIED' && error instanceof HttpError && error.status < 500) {
         await database.releaseIdempotency(key);

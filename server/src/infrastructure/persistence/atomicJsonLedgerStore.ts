@@ -20,6 +20,7 @@ import type {
 import { Money } from '../../domain/value-objects/Money';
 import {
   AtomicWalletOrderResult,
+  WalletClaim,
   CANDIDATE_IDENTIFIERS,
   ClaimIdempotencyResult,
   ClaimProviderEventResult,
@@ -52,6 +53,7 @@ function harareDayOf(iso: string): string {
   }
 }
 
+type WriteKind = 'audit' | 'debit' | 'arm' | 'delivery';
 const pathQueues = new Map<string, Promise<unknown>>();
 const pathVersions = new Map<string, number>();
 
@@ -78,15 +80,50 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     return run;
   }
 
+  private pendingWrite?: {
+    kind: WriteKind;
+    edits: Array<(state: LedgerState, changed: () => void) => void>;
+    tail: Promise<unknown>;
+    committed: Promise<void>;
+  };
+
+  // Share one snapshot and rename for adjacent, synchronous operations of
+  // the same kind. A read, a different write or another store on this path
+  // creates a barrier. Nothing joins a group once it starts. All callers wait
+  // for the rename and a thrown error discards the entire working snapshot.
+  private groupedWrite<T>(kind: WriteKind,
+    edit: (state: LedgerState, changed: () => void) => T): Promise<T> {
+    let batch = this.pendingWrite;
+    if (!batch || batch.kind !== kind || batch.edits.length >= 32 || batch.tail !== pathQueues.get(this.resolvedLocation)) {
+      const edits: Array<(state: LedgerState, changed: () => void) => void> = [];
+      const committed = this.enqueue(async () => {
+        if (this.pendingWrite?.edits === edits) this.pendingWrite = undefined;
+        const working = structuredClone(await this.load());
+        let dirty = false;
+        for (const apply of edits) apply(working, () => { dirty = true; });
+        if (!dirty) return;
+        await this.persist(working);
+        this.state = working;
+      });
+      batch = this.pendingWrite = { kind, edits, tail: pathQueues.get(this.resolvedLocation)!, committed };
+    }
+    let result: T;
+    batch.edits.push((state, changed) => { result = edit(state, changed); });
+    return batch.committed.then(() => result);
+  }
+
   private async load(): Promise<LedgerState> {
     const currentVersion = pathVersions.get(this.resolvedLocation) ?? 0;
     if (this.state && this.loadedVersion === currentVersion) return this.state;
     try {
       const parsed = JSON.parse(await readFile(this.location, 'utf8')) as Partial<LedgerState>;
+      if (!Array.isArray(parsed?.users) || !Array.isArray(parsed.transactions)) {
+        throw new Error('Missing JSON ledger users or transactions');
+      }
       const fallback = this.seed();
       this.state = {
-        users: parsed.users ?? fallback.users,
-        transactions: parsed.transactions ?? fallback.transactions,
+        users: parsed.users,
+        transactions: parsed.transactions,
         reservations: parsed.reservations ?? fallback.reservations,
         auditLogs: parsed.auditLogs ?? fallback.auditLogs,
         attempts: parsed.attempts ?? {},
@@ -98,9 +135,12 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         systemControls: parsed.systemControls ?? fallback.systemControls,
         meta: parsed.meta ?? fallback.meta
       };
-    } catch {
-      this.state = this.seed();
-      await this.persist(this.state);
+    } catch (error: any) {
+      // Never replace an unreadable, damaged or previously loaded ledger with demo balances.
+      if (error?.code !== 'ENOENT' || this.loadedVersion !== -1 || currentVersion !== 0) throw error;
+      const initial = this.seed();
+      await this.persist(initial);
+      this.state = initial;
     }
     this.loadedVersion = pathVersions.get(this.resolvedLocation) ?? 0;
     return this.state;
@@ -111,7 +151,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     await mkdir(dirname(this.location), { recursive: true });
     const temp = `${this.location}.${process.pid}.${randomUUID()}.tmp`;
     try {
-      await writeFile(temp, JSON.stringify(state, null, 2), 'utf8');
+      await writeFile(temp, JSON.stringify(state), 'utf8');
       for (let attempt = 0; attempt < 5; attempt++) {
         try {
           await rename(temp, this.location);
@@ -173,12 +213,13 @@ export class AtomicJsonLedgerStore implements LedgerStore {
   ): { ok: true; balance: number } | { ok: false; reason: 'insufficient_funds' } {
     const targetAccount = accountTypeId ?? (currency === 'USD' ? 3 : 1);
     const deltaCents = Money.minorUnits(delta);
-    user.stockBalances ??= [user.walletBalanceZig, 0, user.walletBalanceUsd, 0];
+    const balances: NonNullable<DbUser['stockBalances']> = user.stockBalances ?? [user.walletBalanceZig, 0, user.walletBalanceUsd, 0];
     const index = targetAccount - 1;
-    const currentCents = Money.minorUnits(user.stockBalances[index] ?? 0);
+    const currentCents = Money.minorUnits(balances[index] ?? 0);
     const nextCents = currentCents + deltaCents;
     if (nextCents < 0) return { ok: false, reason: 'insufficient_funds' };
     const nextBalance = nextCents / 100;
+    user.stockBalances = balances;
     user.stockBalances[index] = nextBalance;
     if (targetAccount === 3) user.walletBalanceUsd = nextBalance;
     if (targetAccount === 1) user.walletBalanceZig = nextBalance;
@@ -530,7 +571,8 @@ export class AtomicJsonLedgerStore implements LedgerStore {
   }
 
   appendAuditLog(log: DbAuditLog): Promise<void> {
-    return this.mutate(state => {
+    return this.groupedWrite('audit', (state, changed) => {
+      changed();
       state.auditLogs.unshift(log);
       if (state.auditLogs.length > 5_000) state.auditLogs.length = 5_000;
     });
@@ -566,6 +608,10 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     });
   }
 
+  lookupIdempotency(key: string) {
+    return this.read(state => structuredClone(state.idempotency[key]));
+  }
+
   hasIdempotencyKey(key: string): Promise<boolean> {
     return this.read(state => Boolean(state.idempotency[key]));
   }
@@ -585,7 +631,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     response: Record<string, any>,
     sideEffects?: IdempotentSideEffects
   ): Promise<Record<string, any>> {
-    return this.mutate(state => {
+    const settle = (state: LedgerState) => {
       if (sideEffects?.providerClaim) {
         const event = state.providerEvents?.[sideEffects.providerClaim.eventKey];
         if (!event) throw new Error('Missing payment claim.');
@@ -640,7 +686,18 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       }
       state.idempotency[key] = { owner, hash, expiresAt, response };
       return response;
-    });
+    };
+    // Only combine straight-through delivered wallet receipts. Keep refunds,
+    // provider callbacks, reservations and other adjustments isolated.
+    if (sideEffects?.orderStatusUpdate?.status === 'DELIVERED' && sideEffects.transaction?.status === 'SUCCESS'
+      && Object.keys(sideEffects).every(k => k === 'orderStatusUpdate' || k === 'transaction')) {
+      return this.groupedWrite('delivery', (state, changed) => {
+        const result = settle(state);
+        changed();
+        return result;
+      });
+    }
+    return this.mutate(settle);
   }
 
   reconcilePendingTransaction(
@@ -789,17 +846,18 @@ export class AtomicJsonLedgerStore implements LedgerStore {
   }
 
   debitWalletAndCreateOrder(params: {
+    claim?: WalletClaim;
     pilot?: PilotPolicy;
     order: DbPaymentOrder;
     checkNotPaused?: boolean;
   }): Promise<AtomicWalletOrderResult> {
-    return this.enqueue(async () => {
-      const state = await this.load();
+    return this.groupedWrite<AtomicWalletOrderResult>('debit', (state, changed) => {
       if (params.checkNotPaused && state.systemControls?.purchasesPaused) {
         return { kind: 'paused' as const, pauseReason: state.systemControls.pauseReason ?? null };
       }
       const orders = state.paymentOrders ?? {};
       if (
+        (params.claim && state.idempotency[params.claim.key]) ||
         orders[params.order.orderId]
         || Object.values(orders).some(item => item.agentReference === params.order.agentReference)
         || state.transactions.some(item => item.agentReference === params.order.agentReference)
@@ -823,8 +881,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
           return { kind: 'pilot_blocked' as const };
         }
       }
-      const working = structuredClone(state);
-      const user = working.users.find(item => item.id === params.order.userId);
+      const user = state.users.find(item => item.id === params.order.userId);
       if (!user) return { kind: 'not_found' as const };
       const adjusted = this.applyBalanceDelta(user, params.order.currency, -params.order.amount, params.order.accountTypeId);
       if (!adjusted.ok) return { kind: 'insufficient_funds' as const };
@@ -837,28 +894,28 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         walletDebited: true,
         walletRefunded: false
       };
-      working.paymentOrders ??= {};
-      working.paymentOrders[persistedOrder.orderId] = persistedOrder;
+      state.paymentOrders ??= {};
+      state.paymentOrders[persistedOrder.orderId] = persistedOrder;
+      if (params.claim) {
+        const { key, owner, hash, expiresAt } = params.claim;
+        state.idempotency[key] = { owner, hash, expiresAt };
+      }
 
-      await this.persist(working);
-      this.state = working;
+      changed();
       return { kind: 'created' as const, order: structuredClone(persistedOrder), balance: adjusted.balance };
     });
   }
 
   transitionOrderToDispatching(orderId: string, nowIso = new Date().toISOString(), pilot?: PilotPolicy): Promise<boolean> {
-    return this.enqueue(async () => {
-      const state = await this.load();
+    return this.groupedWrite('arm', (state, changed) => {
       if (pilot && (state.systemControls?.purchasesPaused || state.systemControls?.pilotRelease !== pilot.releaseId ||
           !inPilotWindow(pilot))) return false;
       const current = state.paymentOrders?.[orderId];
       if (!current || current.status !== 'WALLET_DEBITED') return false;
-      const working = structuredClone(state);
-      const order = working.paymentOrders![orderId];
+      const order = state.paymentOrders![orderId];
       order.status = 'FULFILLMENT_PENDING';
       order.updatedAt = nowIso;
-      await this.persist(working);
-      this.state = working;
+      changed();
       return true;
     });
   }

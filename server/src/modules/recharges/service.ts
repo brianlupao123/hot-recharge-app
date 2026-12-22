@@ -22,6 +22,7 @@ export class RechargeService {
     };
     const reference = body.agentReference;
     const paymentMethod: PaymentMethodType = requestedMethod ?? 'Wallet';
+    const directWallet = !reserve && !!this.userId && paymentMethod === 'Wallet';
 
     return idempotency(this.database, 'recharge:' + reference, this.userId ?? '', { body, forceReservation, paymentMethod }, async ctx => {
       ctx.markPhase('PRE_DISPATCH');
@@ -33,8 +34,10 @@ export class RechargeService {
           { code: 'PURCHASES_PAUSED', retryable: true, phase: 'PRE_DISPATCH' }
         );
       }
-      const previous = await this.database.getTransactionByReference(reference);
-      if (previous) throw new HttpError(409, 'Agent reference is already in use.', { phase: 'PRE_DISPATCH' });
+      // Direct wallet writes check the reference under the debit transaction.
+      if (!directWallet && await this.database.getTransactionByReference(reference)) {
+        throw new HttpError(409, 'Agent reference is already in use.', { phase: 'PRE_DISPATCH' });
+      }
       const [product] = await this.gateway.getProducts(body.productId);
       if (!product || product.currency !== body.currency) {
         throw new HttpError(400, 'Product and currency must match the HOT V3 catalog.', { phase: 'VALIDATION' });
@@ -43,10 +46,11 @@ export class RechargeService {
       catch (error) { throw new HttpError(400, (error as Error).message, { phase: 'VALIDATION' }); }
 
       let debitedOrder: DbPaymentOrder | undefined;
-      if (!reserve && this.userId && paymentMethod === 'Wallet') {
+      if (directWallet && this.userId) {
         const walletAccountId: 1 | 3 = body.currency === 'USD' ? 3 : 1;
         const nowIso = new Date().toISOString();
         const debitResult = await this.database.debitWalletAndCreateOrder({
+          claim: ctx.walletClaim,
           checkNotPaused: true,
           order: {
             orderId: 'ORD-' + reference,
@@ -207,7 +211,7 @@ export class RechargeService {
               : undefined
         }
       };
-    });
+    }, directWallet);
   }
 
   complete(body: ReturnType<typeof completeSchema>, providerClaim?: { eventKey: string; claimId: string }) {

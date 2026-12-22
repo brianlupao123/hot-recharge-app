@@ -2,6 +2,7 @@ import { nextReview, receiptForReview, type ReviewInput, type ReviewQueue } from
 import { inPilotWindow, type PilotPolicy } from '../../config/pilot';
 import { withinBudget } from './pilotBudget';
 import { PostgresBatch } from './postgresBatch';
+import { PostgresCheckout } from './postgresCheckout';
 import { checkSettlementOrder, collectionReview, conflictingOutcome, identityConflict, requireActiveClaim } from '../../domain/services/providerEventGuard';
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
@@ -22,6 +23,8 @@ import type {
 import { Money } from '../../domain/value-objects/Money';
 import {
   AtomicWalletOrderResult,
+  WalletClaim,
+  IdempotencyRecord,
   CANDIDATE_IDENTIFIERS,
   ClaimIdempotencyResult,
   ClaimProviderEventResult,
@@ -50,11 +53,12 @@ const unreviewedReceipt = `(status = 'MANUAL_REVIEW' OR (status = 'PROCESSED' AN
   AND data->'review'->>'evidenceRef' IS NULL`;
 
 export interface SqlClient {
+  release?(err?: Error): void;
   query(sql: string | { name: string; text: string; values: unknown[] }, params?: unknown[]): Promise<{ rows: any[] }>;
 }
 
 export interface SqlPool {
-  readonly options?: { max?: number };
+  readonly options?: { max?: number; connectionTimeoutMillis?: number };
   readonly waitingCount?: number;
   readonly totalCount?: number;
   readonly idleCount?: number;
@@ -119,6 +123,7 @@ export class PostgresLedgerStore implements LedgerStore {
   public readonly location: string;
   public readonly driver = 'postgres' as const;
   private readonly pool: SqlPool;
+  private readonly checkouts?: PostgresCheckout;
   private readonly prepared: boolean;
   private ready: Promise<void> | null = null;
   private closed = false;
@@ -137,8 +142,12 @@ export class PostgresLedgerStore implements LedgerStore {
     // At most three statements per queue on a direct, sufficiently large pool.
     // Do not add work when other clients are already waiting for connections.
     const max = this.pool.options?.max ?? 0;
+    if (!pool && max > 0) {
+      this.checkouts = new PostgresCheckout(this.pool, max, this.pool.options?.connectionTimeoutMillis ?? 5000);
+    }
     const spare = this.prepared && max >= 8
-      ? () => this.pool.waitingCount === 0 && ((this.pool.idleCount ?? 0) > 0 || (this.pool.totalCount ?? max) < max)
+      ? () => !this.checkouts?.waiting && this.pool.waitingCount === 0 &&
+          ((this.pool.idleCount ?? 0) > 0 || (this.pool.totalCount ?? max) < max)
       : undefined;
     this.admissions = new PostgresBatch(item => item.bucket, items => this.admitReads(items), spare);
     this.audits = new PostgresBatch(item => item.id, items => this.persistAudits(items), spare);
@@ -166,12 +175,15 @@ export class PostgresLedgerStore implements LedgerStore {
     return this.ready;
   }
 
+  private readonly discard = new WeakSet<SqlClient>();
+
   private async withClient<T>(work: (client: SqlClient) => Promise<T>): Promise<T> {
-    const client: any = await this.pool.connect();
+    const client = await (this.checkouts ?? this.pool).connect();
     try {
       return await work(client);
     } finally {
-      client.release?.();
+      client.release?.(this.discard.has(client) ? new Error('Ledger rollback failed') : undefined);
+      this.checkouts?.available();
     }
   }
 
@@ -253,7 +265,9 @@ export class PostgresLedgerStore implements LedgerStore {
         await client.query('COMMIT');
         return result;
       } catch (error) {
-        await client.query('ROLLBACK').catch(() => undefined);
+        // A failed rollback leaves the session state unknown. Never lend it
+        // to a later request or retry a possibly committed payment.
+        await client.query('ROLLBACK').catch(() => this.discard.add(client));
         throw error;
       }
     });
@@ -1031,12 +1045,13 @@ export class PostgresLedgerStore implements LedgerStore {
         [key]
       );
       if (existing.rows.length === 0) {
-        await client.query(
+        const reclaimed = await client.query(
           `INSERT INTO hot_ledger.idempotency (key, expires_at, data)
            VALUES ($1, $2, $3::jsonb)
-           ON CONFLICT (key) DO UPDATE SET expires_at = EXCLUDED.expires_at, data = EXCLUDED.data`,
+           ON CONFLICT (key) DO NOTHING RETURNING key`,
           [key, initial.expiresAt, JSON.stringify(initial)]
         );
+        if (!reclaimed.rows.length) return { kind: 'conflict' as const, reason: 'pending' as const };
         return { kind: 'claimed' as const };
       }
       const record = existing.rows[0].data;
@@ -1048,6 +1063,15 @@ export class PostgresLedgerStore implements LedgerStore {
         return { kind: 'replay' as const, response: { ...record.response, idempotent: true } };
       }
       return { kind: 'conflict' as const, reason: record.response ? ('expired' as const) : ('pending' as const) };
+    });
+  }
+
+  async lookupIdempotency(key: string): Promise<IdempotencyRecord | undefined> {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const { rows } = await this.hotQuery(client, 'lookup_claim',
+        'SELECT data FROM hot_ledger.idempotency WHERE key = $1', [key]);
+      return rows[0]?.data;
     });
   }
 
@@ -1494,6 +1518,7 @@ export class PostgresLedgerStore implements LedgerStore {
   }
 
   async debitWalletAndCreateOrder(params: {
+    claim?: WalletClaim;
     pilot?: PilotPolicy;
     order: DbPaymentOrder;
     checkNotPaused?: boolean;
@@ -1514,15 +1539,12 @@ export class PostgresLedgerStore implements LedgerStore {
         }
       }
 
-      const dupTx = await client.query(
-        'SELECT 1 FROM hot_ledger.transactions WHERE agent_reference = $1 LIMIT 1',
-        [params.order.agentReference]
-      );
-      const dupOrd = await client.query(
-        'SELECT 1 FROM hot_ledger.payment_orders WHERE order_id = $1 OR agent_reference = $2 LIMIT 1',
+      const duplicate = await client.query(
+        `SELECT 1 WHERE EXISTS (SELECT 1 FROM hot_ledger.transactions WHERE agent_reference = $2)
+           OR EXISTS (SELECT 1 FROM hot_ledger.payment_orders WHERE order_id = $1 OR agent_reference = $2)`,
         [params.order.orderId, params.order.agentReference]
       );
-      if (dupTx.rows.length > 0 || dupOrd.rows.length > 0) {
+      if (duplicate.rows.length) {
         return { kind: 'duplicate_reference' as const };
       }
 
@@ -1590,7 +1612,16 @@ export class PostgresLedgerStore implements LedgerStore {
           JSON.stringify(persistedOrder)
         ]
       );
+      if (params.claim) {
+        const { key, owner, hash, expiresAt } = params.claim;
+        // Never upsert a competitor's claim. A conflict rolls back both the order and debit.
+        await client.query('INSERT INTO hot_ledger.idempotency (key, expires_at, data) VALUES ($1, $2, $3::jsonb)',
+          [key, expiresAt, JSON.stringify({ owner, hash, expiresAt })]);
+      }
       return { kind: 'created' as const, order: persistedOrder, balance: adjusted.balance };
+    }).catch(error => {
+      if (error?.code === '23505' && params.claim) return { kind: 'duplicate_reference' as const };
+      throw error;
     });
   }
 
@@ -2582,6 +2613,7 @@ export class PostgresLedgerStore implements LedgerStore {
     this.closed = true;
     await Promise.allSettled([...this.ipCharges.values()].map(group => group.result));
     await Promise.all([this.admissions.close(), this.audits.close()]);
+    await this.checkouts?.close();
     await this.pool.end();
   }
 }

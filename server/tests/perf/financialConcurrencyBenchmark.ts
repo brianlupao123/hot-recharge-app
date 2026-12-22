@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { LedgerState } from '../../src/infrastructure/persistence/ledgerStore';
 import { performance } from 'node:perf_hooks';
 import { createApp } from '../../src/app';
 import { readConfig } from '../../src/config';
@@ -29,23 +33,24 @@ function sign(body: unknown, secret: string) {
 
 async function runBenchmark() {
   assert.ok(!process.env.TEST_POSTGRES_URL, 'A disposable local PostgreSQL instance is required.');
-  const pg = await startTempPostgres('hot_c5_fin_bench', {
+  const json = process.argv.includes('--json');
+  const pg = json ? null : await startTempPostgres('hot_c5_fin_bench', {
     pgOptions: '-c fsync=on -c synchronous_commit=on -c full_page_writes=on -c shared_buffers=64MB'
   });
-  assert.ok(pg, 'Isolated PostgreSQL 16 instance is required for financialConcurrencyBenchmark.ts');
-
-  assert.ok(pg.rootDir && !pg.isExternal && new URL(pg.url).hostname === '127.0.0.1');
+  assert.ok(json || (pg?.rootDir && !pg.isExternal && new URL(pg.url).hostname === '127.0.0.1'));
+  const scratch = json ? await mkdtemp(join(tmpdir(), 'hot-financial-bench-')) : undefined;
+  const ledger = scratch ? join(scratch, 'ledger.json') : undefined;
   const { Pool, Client } = require('pg');
   const { certificates } = require('../../../scripts/locked-capacity/fixture.cjs');
-  const keys = await certificates(pg, Client).catch(async (error: Error) => { await pg.close(); throw error; });
-  const inspector = new Pool({ connectionString: pg.url, max: 4, ssl: { ca: keys.db.ca, rejectUnauthorized: true } });
+  const keys = pg && await certificates(pg, Client).catch(async (error: Error) => { await pg.close(); throw error; });
+  const inspector = pg && new Pool({ connectionString: pg.url, max: 4, ssl: { ca: keys.db.ca, rejectUnauthorized: true } });
 
   const cfg = readConfig({
     NODE_ENV: 'test',
-    STORE_DRIVER: 'postgres',
+    STORE_DRIVER: json ? 'json' : 'postgres', LEDGER_PATH: ledger,
     PG_PREPARED_LEDGER_QUERIES: process.env.PG_PREPARED_LEDGER_QUERIES === 'true' ? 'true' : 'false',
-    DATABASE_URL: pg.url,
-    DATABASE_SSL: 'true', DATABASE_SSL_REJECT_UNAUTHORIZED: 'true', DATABASE_SSL_CA: keys.db.ca,
+    DATABASE_URL: pg?.url,
+    DATABASE_SSL: 'true', DATABASE_SSL_REJECT_UNAUTHORIZED: 'true', DATABASE_SSL_CA: keys?.db.ca,
     JWT_SECRET,
     ECOCASH_WEBHOOK_SECRET: ECO_SECRET,
     HOT_RECHARGE_API_TOKEN: tokenUntil(Date.now() + 3_600_000)
@@ -53,13 +58,13 @@ async function runBenchmark() {
 
   const db = createDatabaseService(cfg);
   const dispatches = new Map<string, number>();
-  const responses = new Map<string, { status: number; phase?: string; correlation: string | null }[]>();
+  const responses = new Map<string, { status: number; code?: string; phase?: string; correlation: string | null }[]>();
   const readFailures: Record<number, number> = {};
   const pendingTimeouts: RechargeResponse[] = [];
   const checkMap = new Map<string, RechargeResponse>();
   const gateway = {
     getAuthStatus: () => ({ mode: 'LIVE_HOT_V3' as const }),
-    getStockAccounts: async () => [],
+    getStockAccounts: async () => [1, 2, 3, 4].map(accountTypeId => ({ accountTypeId, balance: 100 + accountTypeId })),
     getProducts: async (productId?: number) => {
       const list = [
         { productId: 100, accountTypeId: 3, currency: 'USD' as const, name: 'USD Airtime', minAmount: 0.5, maxAmount: 500 },
@@ -113,8 +118,8 @@ async function runBenchmark() {
 
   const http = await startHttp(createApp({ config: cfg, database: db, gateway }));
   try {
-    const tls = (await inspector.query("SELECT version FROM pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl")).rows[0]?.version;
-    assert.ok(tls);
+    const tls = inspector && (await inspector.query("SELECT version FROM pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl")).rows[0]?.version;
+    if (!json) assert.ok(tls);
     const userCount = 12;
     const workers = 24;
     const users: Array<{
@@ -123,9 +128,6 @@ async function runBenchmark() {
       openUsdCents: number;
       openZigCents: number;
       depUsdCents: number;
-      depZigCents: number;
-      debitedUsdCents: number;
-      refundedUsdCents: number;
     }> = [];
 
     for (let i = 0; i < userCount; i++) {
@@ -145,17 +147,14 @@ async function runBenchmark() {
         token: generateToken(id, JWT_SECRET),
         openUsdCents: 5000,
         openZigCents: 20000,
-        depUsdCents: 0,
-        depZigCents: 0,
-        debitedUsdCents: 0,
-        refundedUsdCents: 0
+        depUsdCents: 0
       });
     }
 
-    const dbStatsBefore = await inspector.query('SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()');
-    const deadlocksBefore = Number(dbStatsBefore.rows[0]?.deadlocks ?? 0);
+    const dbStatsBefore = await inspector?.query('SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()');
+    const deadlocksBefore = Number(dbStatsBefore?.rows[0]?.deadlocks ?? 0);
     let maxLockWaits = 0;
-    const lockSampler = setInterval(() => {
+    const lockSampler = inspector && setInterval(() => {
       inspector
         .query("SELECT COUNT(*)::int AS cnt FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")
         .then((res: any) => {
@@ -164,7 +163,20 @@ async function runBenchmark() {
         })
         .catch(() => undefined);
     }, 20);
-    lockSampler.unref?.();
+    lockSampler?.unref?.();
+
+    // Count physical snapshot replacements after seeding. No business data is logged.
+    const writes = { reads: 0, submissions: 0, deposits: 0, recovery: 0 };
+    let stage: keyof typeof writes = 'reads';
+    if (json) {
+      const store = db.store as unknown as { persist(state: LedgerState): Promise<void> };
+      const persist = store.persist.bind(store);
+      store.persist = async state => {
+        const start = stage;
+        await persist(state);
+        writes[start]++;
+      };
+    }
 
     // 1. Read workload (24 concurrent workers, 120 reads)
     const readLatencies: number[] = [];
@@ -178,7 +190,11 @@ async function runBenchmark() {
           const t0 = performance.now();
           const res = await http.request(path, undefined, { Authorization: 'Bearer ' + u.token });
           readLatencies.push(performance.now() - t0);
-          if (res.status !== 200) {
+          const valid = j % 2 === 0
+            ? Array.isArray(res.data?.transactions) && res.data.transactions.every((tx: any) => tx.userId === u.id)
+            : res.data?.balanceSource === 'HOT_OPERATOR_FLOAT' && res.data.accounts?.length === 4
+              && res.data.accounts.every((a: any, i: number) => a.accountTypeId === i + 1 && a.balance === 101 + i);
+          if (res.status !== 200 || !valid) {
             readErrors++;
             readFailures[res.status] = (readFailures[res.status] ?? 0) + 1;
           }
@@ -187,12 +203,14 @@ async function runBenchmark() {
     );
     const readElapsedSec = (performance.now() - readStart) / 1000;
 
-    // 2. Recharge submission workload (24 concurrent workers, 120 requests incl. duplicates, declines, timeouts, insufficient funds)
+    // 2. Recharge submission workload (24 concurrent workers, 120 requests incl. duplicates, declines and timeouts)
+    stage = 'submissions';
     const submitLatencies: number[] = [];
     let http5xx = 0;
     let businessFailures = 0;
     let submittedOps = 0;
-    const uniqueRefsSettledExpected = new Map<string, { userIdx: number; cents: number }>();
+    const unexpected = new Set<string>();
+    const acknowledged = new Set<string>();
     const expectedOrders = new Map<string, { userId: string; outcome: string }>();
     const submitStart = performance.now();
     await Promise.all(
@@ -219,33 +237,32 @@ async function runBenchmark() {
           );
           submitLatencies.push(performance.now() - t0);
           const history = responses.get(ref) ?? [];
-          history.push({ status: res.status, phase: res.data?.phase, correlation: res.headers.get('x-correlation-id') });
+          history.push({ status: res.status, code: res.data?.code, phase: res.data?.phase, correlation: res.headers.get('x-correlation-id') });
           responses.set(ref, history);
 
-          if (res.status === 200 && res.data?.recharge?.status === 'SUCCESS') {
-            if (!uniqueRefsSettledExpected.has(ref)) {
-              uniqueRefsSettledExpected.set(ref, { userIdx, cents: amount * 100 });
-              u.debitedUsdCents += amount * 100;
-            }
-          } else if (res.status === 200 && res.data?.recharge?.status === 'FAILED') {
-            businessFailures++;
-            u.debitedUsdCents += amount * 100;
-            u.refundedUsdCents += amount * 100;
-          } else if (res.status === 409) {
-            businessFailures++;
-          } else if (res.status >= 500 && kind === 'TIMEOUT') {
-            u.debitedUsdCents += amount * 100;
-          } else if (res.status >= 500) {
-            http5xx++;
+          const delivered = res.status === 200 && kind === 'OK' && res.data?.recharge?.status === 'SUCCESS';
+          const declined = res.status === 200 && kind === 'DECLINE' && res.data?.recharge?.status === 'FAILED';
+          const timeout = res.status === 502 && kind === 'TIMEOUT' && res.data?.code === 'UPSTREAM_UNCERTAIN'
+            && res.data?.phase === 'EXTERNAL_UNCERTAIN';
+          // Either request in the pair can win. Require a real outcome for every pair below.
+          const duplicate = res.status === 409 && j === 0 && targetIdx < 12;
+          if (delivered || declined || timeout) acknowledged.add(ref);
+          else if (!duplicate) {
+            unexpected.add(ref);
+            if (res.status >= 500) http5xx++;
           }
+          if (declined || duplicate) businessFailures++;
         }
       })
     );
     const submitElapsedSec = (performance.now() - submitStart) / 1000;
 
     // 3. Webhook deposit burst with concurrent duplicates
+    stage = 'deposits';
     const whLatencies: number[] = [];
     let whErrors = 0;
+    let duplicateInProgress = 0;
+    const deposits = new Set<string>();
     const whStart = performance.now();
     await Promise.all(
       users.flatMap(u => {
@@ -256,7 +273,10 @@ async function runBenchmark() {
           const t0 = performance.now();
           const r = await http.request('/api/webhooks/ecocash', body, sig);
           whLatencies.push(performance.now() - t0);
-          if (r.status !== 200 && r.status !== 503) whErrors++;
+          if (r.status === 200 && r.data?.responseCode === '00') deposits.add(u.id);
+          else if (r.status === 503 && r.data?.responseCode === '01'
+            && r.data?.message === 'Callback processing in progress; retry shortly.') duplicateInProgress++;
+          else whErrors++;
         });
       })
     );
@@ -264,6 +284,7 @@ async function runBenchmark() {
 
     clearInterval(lockSampler);
 
+    stage = 'recovery';
     // 4. Reveal upstream outcomes for timed-out orders & drain via RecoveryWorker
     for (const resolved of pendingTimeouts) {
       checkMap.set(resolved.agentReference, resolved);
@@ -274,67 +295,82 @@ async function runBenchmark() {
     const drain2 = await worker.runCycle();
     const metrics = await db.getOperationalMetrics();
 
-    const dbStatsAfter = await inspector.query('SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()');
-    const deadlocksAfter = Number(dbStatsAfter.rows[0]?.deadlocks ?? 0);
+    const dbStatsAfter = await inspector?.query('SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()');
+    const deadlocksAfter = Number(dbStatsAfter?.rows[0]?.deadlocks ?? 0);
 
-    const settledDbRows = await inspector.query("SELECT COUNT(*)::int AS cnt FROM hot_ledger.transactions WHERE status = 'SUCCESS' AND agent_reference LIKE 'BENCH-%'");
-    const settledOrderRows = await inspector.query("SELECT COUNT(*)::int AS cnt FROM hot_ledger.payment_orders WHERE status = 'DELIVERED' AND agent_reference LIKE 'BENCH-%'");
-    const refundedOrderRows = await inspector.query("SELECT COUNT(*)::int AS cnt FROM hot_ledger.payment_orders WHERE status = 'REFUNDED' AND agent_reference LIKE 'BENCH-%'");
-
-    const actualOrders = await inspector.query(
-      "SELECT agent_reference, user_id, status, wallet_debited, wallet_refunded, amount_cents FROM hot_ledger.payment_orders WHERE agent_reference LIKE 'BENCH-%'"
-    );
-    const remaining = new Map(expectedOrders);
-    let orderMismatches = 0;
-    for (const order of actualOrders.rows) {
-      const expected = remaining.get(order.agent_reference);
-      if (!expected || expected.userId !== order.user_id || expected.outcome !== order.status ||
-          !order.wallet_debited || Number(order.amount_cents) !== 200 ||
-          order.wallet_refunded !== (expected.outcome === 'REFUNDED')) orderMismatches++;
-      remaining.delete(order.agent_reference);
-    }
-    orderMismatches += remaining.size;
-    let duplicateDebits = 0;
-    let missingCredits = 0;
-    let balanceInvariantViolations = 0;
-
-    for (const u of users) {
-      // Count actual debited orders vs expected
-      const ordSum = await inspector.query(
-        `SELECT
-           COALESCE(SUM(amount_cents) FILTER (WHERE wallet_debited = true AND currency = 'USD'), 0)::bigint AS debited,
-           COALESCE(SUM(amount_cents) FILTER (WHERE wallet_refunded = true AND currency = 'USD'), 0)::bigint AS refunded
-         FROM hot_ledger.payment_orders WHERE user_id = $1`,
-        [u.id]
-      );
-      const actualDebited = Number(ordSum.rows[0].debited);
-      const actualRefunded = Number(ordSum.rows[0].refunded);
-      const row = (await db.getUserById(u.id))!;
-      const expectedClosingUsd = u.openUsdCents + u.depUsdCents + actualRefunded - actualDebited;
-      const actualClosingUsd = Money.minorUnits(row.walletBalanceUsd);
-      const actualClosingZig = Money.minorUnits(row.walletBalanceZig);
-
-      if (actualClosingUsd !== expectedClosingUsd || actualClosingZig !== u.openZigCents) {
-        balanceInvariantViolations++;
+    // Inspect persisted data independently of the gateway's responses and in-memory caches.
+    const state: LedgerState | undefined = ledger ? JSON.parse(await readFile(ledger, 'utf8')) : undefined;
+    type FinancialRow = {
+      agent_reference: string; user_id?: string; status: string; amount_cents: number; currency: string;
+      wallet_debited?: boolean; wallet_refunded?: boolean;
+    };
+    const orders: FinancialRow[] = state
+      ? Object.values(state.paymentOrders ?? {}).filter(o => o.agentReference.startsWith('BENCH-')).map(o => ({
+          agent_reference: o.agentReference, user_id: o.userId, status: o.status, currency: o.currency,
+          wallet_debited: o.walletDebited, wallet_refunded: o.walletRefunded, amount_cents: Money.minorUnits(o.amount)
+        }))
+      : (await inspector.query(
+          "SELECT agent_reference, user_id, status, wallet_debited, wallet_refunded, amount_cents, currency FROM hot_ledger.payment_orders WHERE agent_reference LIKE 'BENCH-%'"
+        )).rows;
+    const transactions: FinancialRow[] = state
+      ? state.transactions.filter(tx => tx.agentReference.startsWith('BENCH-')).map(tx => ({
+          agent_reference: tx.agentReference, user_id: tx.userId, status: tx.status, currency: tx.currency,
+          amount_cents: Money.minorUnits(tx.amount)
+        }))
+      : (await inspector.query(
+          "SELECT agent_reference, user_id, status, amount_cents, currency FROM hot_ledger.transactions WHERE agent_reference LIKE 'BENCH-%'"
+        )).rows;
+    const delivered = orders.filter(o => o.status === 'DELIVERED').length;
+    const refunded = orders.filter(o => o.status === 'REFUNDED').length;
+    const settled = transactions.filter(t => t.status === 'SUCCESS').length;
+    const mismatched = new Set<string>();
+    function compare(rows: FinancialRow[], wallet: boolean) {
+      const remaining = new Map(expectedOrders);
+      for (const row of rows) {
+        const expected = remaining.get(row.agent_reference);
+        const refund = expected?.outcome === 'REFUNDED';
+        if (!expected || expected.userId !== row.user_id || Number(row.amount_cents) !== 200 || row.currency !== 'USD'
+          || (wallet ? row.status !== expected.outcome || !row.wallet_debited || row.wallet_refunded !== refund
+                     : row.status !== (refund ? 'FAILED' : 'SUCCESS'))) mismatched.add(row.agent_reference);
+        remaining.delete(row.agent_reference);
       }
-      if (actualClosingUsd < expectedClosingUsd) duplicateDebits++;
-      if (actualClosingUsd > expectedClosingUsd) missingCredits++;
-      if (actualClosingUsd < 0 || actualClosingZig < 0) balanceInvariantViolations++;
+      for (const ref of remaining.keys()) mismatched.add(ref);
+      return remaining;
+    }
+    const missingOrders = compare(orders, true);
+    const orderMismatches = mismatched.size;
+    const missingTransactions = compare(transactions, false);
+    let balanceInvariantViolations = 0;
+    let workloadBalanceViolations = 0;
+    for (const u of users) {
+      const net = orders.filter(o => o.user_id === u.id).reduce((sum, o) =>
+        sum + Number(o.amount_cents) * (Number(o.wallet_debited) - Number(o.wallet_refunded)), 0);
+      const planned = [...expectedOrders.values()].filter(o => o.userId === u.id && o.outcome === 'DELIVERED').length;
+      const row = state ? state.users.find(r => r.id === u.id)! : (await db.getUserById(u.id))!;
+      const usd = Money.minorUnits(row.walletBalanceUsd);
+      const zig = Money.minorUnits(row.walletBalanceZig);
+      const funded = u.openUsdCents + u.depUsdCents;
+      if (usd !== funded - net || zig !== u.openZigCents || usd < 0 || zig < 0) balanceInvariantViolations++;
+      // A missing order and a missing debit can cancel out in the ledger check.
+      if (usd !== funded - planned * 200 || zig !== u.openZigCents) workloadBalanceViolations++;
     }
 
     const heldDuringTimeout = pendingTimeouts.length;
-    // Only synthetic BENCH references and response metadata. A missing
-    // order must be distinguishable from a failed write after dispatch.
-    const diagnostics = [...expectedOrders.keys()].flatMap(ref => {
+    const diagnostics = [...new Set([...expectedOrders.keys(), ...mismatched])].flatMap(ref => {
       const calls = dispatches.get(ref) ?? 0;
       const attempts = responses.get(ref) ?? [];
-      const missing = remaining.has(ref);
-      if (!missing && calls === 1 && !attempts.some(r => r.status >= 500)) return [];
-      return [{ ref, missing, calls, attempts }];
+      const missing = missingOrders.has(ref);
+      const badResponse = unexpected.has(ref) || !acknowledged.has(ref);
+      if (!mismatched.has(ref) && calls === 1 && !badResponse && !attempts.some(r => r.status >= 500)) return [];
+      return [{ ref, missing, missingTransaction: missingTransactions.has(ref), badResponse, calls, attempts,
+        orderStatus: orders.find(o => o.agent_reference === ref)?.status ?? null,
+        transactionStatus: transactions.find(t => t.agent_reference === ref)?.status ?? null }];
     });
     const report = {
-      tls, simulated: true, uniqueOrders: expectedOrders.size, orderMismatches,
-      prepared: cfg.preparedLedgerQueries, simulatedDispatches: dispatches.size, diagnostics, readFailures,
+      snapshotWrites: json ? writes : undefined,
+      store: db.store.driver, tls, simulated: true, uniqueOrders: expectedOrders.size, orderMismatches,
+      pool: pg ? Number(process.env.PG_POOL_MAX ?? 20) : null,
+      checkout: (db.store as any).checkouts?.metrics, prepared: cfg.preparedLedgerQueries, simulatedDispatches: dispatches.size, diagnostics, readFailures,
       concurrentWorkers: workers,
       accounts: userCount,
       totalOperations: readLatencies.length + submittedOps + whLatencies.length,
@@ -349,11 +385,11 @@ async function runBenchmark() {
       rechargeSubmissions: {
         count: submittedOps,
         submissionTps: Math.round((submittedOps / submitElapsedSec) * 100) / 100,
-        confirmedSettledTransactions: Number(settledDbRows.rows[0].cnt),
-        confirmedDeliveredOrders: Number(settledOrderRows.rows[0].cnt),
-        confirmedSettlementTps: Math.round((Number(settledOrderRows.rows[0].cnt) / submitElapsedSec) * 100) / 100,
+        confirmedSettledTransactions: settled,
+        confirmedDeliveredOrders: delivered,
+        confirmedSettlementTps: Math.round((delivered / submitElapsedSec) * 100) / 100,
         heldPendingTimeouts: heldDuringTimeout,
-        refundedOrders: Number(refundedOrderRows.rows[0].cnt),
+        refundedOrders: refunded,
         http5xxUnexpected: http5xx,
         businessLevelFailures: businessFailures,
         p50Ms: pct(submitLatencies, 50),
@@ -362,7 +398,7 @@ async function runBenchmark() {
       },
       webhookDeposits: {
         count: whLatencies.length,
-        errors: whErrors,
+        errors: whErrors, creditedAccounts: deposits.size, duplicateInProgress,
         tps: Math.round((whLatencies.length / whElapsedSec) * 100) / 100,
         p50Ms: pct(whLatencies, 50),
         p95Ms: pct(whLatencies, 95),
@@ -376,12 +412,13 @@ async function runBenchmark() {
         unresolvedRecoveryExceptions: metrics.unresolvedRecoveryExceptions
       },
       integrity: {
-        duplicateDebits,
-        missingCredits,
+        missingOrders: missingOrders.size, missingTransactions: missingTransactions.size,
+        mismatchedReferences: mismatched.size, unexpectedResponses: unexpected.size,
+        acknowledged: acknowledged.size, workloadBalanceViolations,
         balanceInvariantViolations,
-        fullLoadCount: db.store instanceof PostgresLedgerStore ? db.store.getFullLoadCount() : -1,
-        maxObservedLockWaits: maxLockWaits,
-        deadlocksDelta: deadlocksAfter - deadlocksBefore
+        fullLoadCount: db.store instanceof PostgresLedgerStore ? db.store.getFullLoadCount() : null,
+        maxObservedLockWaits: pg ? maxLockWaits : null,
+        deadlocksDelta: pg ? deadlocksAfter - deadlocksBefore : null
       }
     };
 
@@ -394,17 +431,31 @@ async function runBenchmark() {
     assert.equal(http5xx, 0);
     assert.equal(readErrors, 0);
     assert.equal(whErrors, 0);
-    assert.equal(duplicateDebits, 0);
-    assert.equal(missingCredits, 0);
+    assert.equal(deposits.size, userCount);
+    assert.equal(mismatched.size, 0);
+    assert.equal(acknowledged.size, 108);
+    assert.equal(unexpected.size, 0);
+    assert.equal(delivered, 100);
+    assert.equal(settled, 100);
+    assert.equal(refunded, 8);
+    assert.equal(heldDuringTimeout, 4);
+    assert.equal(drain.refunded, 4);
+    for (const n of Object.values(drain2)) assert.equal(n, 0);
     assert.equal(balanceInvariantViolations, 0);
-    assert.equal(report.integrity.fullLoadCount, 0);
-    assert.equal(report.integrity.deadlocksDelta, 0);
+    assert.equal(workloadBalanceViolations, 0);
+    if (pg) {
+      assert.equal(report.integrity.fullLoadCount, 0);
+      assert.equal(report.integrity.deadlocksDelta, 0);
+    }
     assert.equal(metrics.pendingTransactions, 0);
     assert.equal(metrics.pendingProviderEvents ?? 0, 0);
   } finally {
-    await inspector.end().catch(() => undefined);
-    await http.close().catch(() => undefined);
-    await pg.close();
+    await inspector?.end().catch(() => undefined);
+    try { await http.close(); }
+    finally {
+      await pg?.close();
+      if (scratch) await rm(scratch, { recursive: true, force: true });
+    }
   }
 }
 

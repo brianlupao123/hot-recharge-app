@@ -51,6 +51,15 @@ export interface IdempotencyRecord {
   response?: Record<string, any>;
 }
 
+export type WalletClaim = { key: string; owner: string; hash: string; expiresAt: number };
+
+// Raised only when acquisition fails before the SQL callback starts.
+export class LedgerCheckoutError extends Error {
+  constructor(readonly certificateFailure = false) {
+    super(certificateFailure ? 'Ledger TLS certificate verification failed' : 'Ledger connection unavailable');
+  }
+}
+
 export interface LedgerState {
   users: DbUser[];
   transactions: DbTransaction[];
@@ -293,6 +302,7 @@ export interface LedgerStore {
     meta: LedgerMeta;
   }>;
   claimIdempotency(key: string, owner: string, hash: string, now: number, ttlMs: number): Promise<ClaimIdempotencyResult>;
+  lookupIdempotency(key: string): Promise<IdempotencyRecord | undefined>;
   hasIdempotencyKey(key: string): Promise<boolean>;
   releaseIdempotency(key: string): Promise<void>;
   commitIdempotency(
@@ -323,6 +333,7 @@ export interface LedgerStore {
   getPaymentOrder(idOrRef: string): Promise<DbPaymentOrder | undefined>;
   listPendingOrders(limit?: number, offset?: number): Promise<DbPaymentOrder[]>;
   debitWalletAndCreateOrder(params: {
+    claim?: WalletClaim;
     pilot?: PilotPolicy;
     order: DbPaymentOrder;
     checkNotPaused?: boolean;
