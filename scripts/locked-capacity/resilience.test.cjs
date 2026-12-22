@@ -1,8 +1,27 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { localOnly, signIns, localSoak, sustainedTrial, localEndurance } = require('./resilience.cjs');
+const { localOnly, signIns, localSoak, sustainedTrial, fixedMillionHold, localEndurance } = require('./resilience.cjs');
 const { userId, measure, client } = require('./traffic.cjs');
 const { populate } = require('./fixture.cjs');
+
+test('the local million-user repeat needs five whole passing minutes at the same level', async () => {
+  const attempts = [];
+  const accepted = await fixedMillionHold(async (label, count, cycles) => {
+    assert.equal(cycles, 12);
+    attempts.push(count);
+    return count !== 250 || label !== 'steady-4';
+  }, 'steady');
+  assert.equal(accepted, 100);
+  assert.deepEqual(attempts, [250, 250, 250, 250, 100, 100, 100, 100, 100]);
+  const restored = [];
+  assert.equal(await fixedMillionHold(async (label, count) => {
+    restored.push(count);
+    return true;
+  }, 'restored', accepted), 100);
+  assert.deepEqual(restored, [100, 100, 100, 100, 100]);
+  assert.equal(await fixedMillionHold(async () => false, 'steady'), 0);
+  assert.equal(await fixedMillionHold(async label => label !== 'steady-5', 'steady'), 0);
+});
 
 test('local endurance requires twelve full minutes and retains every miss', async () => {
   const attempts = [];

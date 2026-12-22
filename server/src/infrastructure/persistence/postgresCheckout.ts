@@ -22,6 +22,10 @@ type Request = {
 export class PostgresCheckout {
   private readonly pending = new Set<Request>();
   private cold = 0;
+  private readonly connectingFor = new Set<Request>();
+  private growAfter = 0;
+  private growthTimer?: NodeJS.Timeout;
+  private supersededFailures = 0;
   private reuse = false;
   private closing = false;
   private readonly opening = new Set<Promise<void>>();
@@ -33,6 +37,7 @@ export class PostgresCheckout {
   get waiting() { return this.pending.size; }
   get waitingCount() { return this.waiting; }
   get metrics() { return { waiting: this.waiting, peak: this.peak, failures: this.failures }; }
+  get lateFailures() { return this.supersededFailures; }
 
   connect(): Promise<SqlClient> {
     if (this.closing || this.waiting >= 1024) {
@@ -67,24 +72,56 @@ export class PostgresCheckout {
     if (this.closing || !this.waiting || this.reuse) return;
     const warm = (this.pool.idleCount ?? 0) > 0;
     if (!warm && (this.cold >= 2 || this.cold >= this.waiting || (this.pool.totalCount ?? 0) >= this.max)) return;
-    if (warm) this.reuse = true;
-    else this.cold++;
-    const op = this.obtain().finally(() => {
+    // A warm client can serve the oldest waiter even while its handshake
+    // is pending. A failed handshake belongs only to its original waiter.
+    let owner: Request | undefined;
+    if (warm) {
+      owner = this.oldest();
+      if (!owner) return;
+      this.reuse = true;
+    } else {
+      const delay = this.growAfter - performance.now();
+      if (delay > 0 && (this.pool.totalCount ?? 0) > this.cold) {
+        if (!this.growthTimer) this.growthTimer = setTimeout(() => {
+          this.growthTimer = undefined;
+          this.available();
+        }, Math.ceil(delay));
+        return;
+      }
+      for (const candidate of this.pending) {
+        if (!this.connectingFor.has(candidate)) { owner = candidate; break; }
+      }
+      if (!owner) return;
+      this.connectingFor.add(owner);
+      this.cold++;
+      // Let a burst reuse a working pool before adding more TLS handshakes.
+      // Sustained demand can still reach the configured maximum.
+      if ((this.pool.totalCount ?? 0) >= 8) this.growAfter = performance.now() + 40;
+    }
+    const ticket = owner;
+    const op = this.obtain(ticket).finally(() => {
       this.opening.delete(op);
       if (warm) this.reuse = false;
-      else this.cold--;
+      else {
+        this.connectingFor.delete(ticket);
+        this.cold--;
+      }
       this.available();
     });
     this.opening.add(op);
   }
 
-  private async obtain() {
+  private async obtain(owner: Request) {
     let client: SqlClient;
     try {
       client = await this.pool.connect();
     } catch (error) {
-      const ticket = this.oldest();
-      if (ticket) this.fail(ticket, certificateErrors.has((error as NodeJS.ErrnoException)?.code ?? ''));
+      if (this.pending.has(owner)) {
+        this.fail(owner, certificateErrors.has((error as NodeJS.ErrnoException)?.code ?? ''));
+      } else {
+        this.supersededFailures++;
+        this.growAfter = performance.now() + 100;
+      }
       return;
     }
     const ticket = this.oldest();
@@ -96,6 +133,7 @@ export class PostgresCheckout {
 
   async close() {
     this.closing = true;
+    clearTimeout(this.growthTimer);
     for (const ticket of this.pending) this.fail(ticket);
     await Promise.all(this.opening);
   }

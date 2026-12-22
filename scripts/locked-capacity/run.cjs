@@ -19,14 +19,15 @@ const extended = soak || confirm25;
 const smallPool = profile && process.argv[extended ? 4 : 3] === '--small-pool';
 const confirm500 = process.argv[2] === '--capacity-confirm-500';
 const endurance = process.argv[2] === '--local-endurance';
-const trial = endurance || confirm500 || ['--capacity-trial', '--capacity-smoke'].includes(process.argv[2]);
+const localMillion = process.argv[2] === '--local-million';
+const trial = localMillion || endurance || confirm500 || ['--capacity-trial', '--capacity-smoke'].includes(process.argv[2]);
 const resilience = trial || profile || ['--resilience', '--resilience-smoke', '--resilience-recovery'].includes(process.argv[2]);
 const web = !resilience && process.argv[2] ? resolve(process.argv[2]) : null;
 const quick = process.argv[3] === '--quick';
 const confirm = process.argv[3] === '--confirm';
 const cap = confirm ? 256 : 128;
 assert.ok(resilience ? process.argv.length === 3 + Number(extended) + Number(smallPool) : web && !process.argv[4] && (quick || confirm || !process.argv[3]),
-  'Usage: node scripts/locked-capacity/run.cjs WEB_EXPORT [--quick|--confirm] or --resilience[-smoke|-recovery] or --local-profile [--soak|--confirm-25] [--small-pool] or --local-endurance or --capacity-trial or --capacity-smoke or --capacity-confirm-500');
+  'Usage: node scripts/locked-capacity/run.cjs WEB_EXPORT [--quick|--confirm] or --resilience[-smoke|-recovery] or --local-profile [--soak|--confirm-25] [--small-pool] or --local-endurance or --local-million or --capacity-trial or --capacity-smoke or --capacity-confirm-500');
 let entries, js;
 if (web) {
   const staticDir = join(web, '_expo/static/js/web');
@@ -235,7 +236,7 @@ async function exercise(pg, conn, keys) {
 
 async function main() {
   if (resilience) {
-    return require('./resilience.cjs').run({ smoke: ['--resilience-smoke', '--capacity-smoke'].includes(process.argv[2]), trial, confirm500,
+    return require('./resilience.cjs').run({ smoke: ['--resilience-smoke', '--capacity-smoke'].includes(process.argv[2]), trial, confirm500, localMillion,
       recoveryOnly: process.argv[2] === '--resilience-recovery', profile, soak, confirm25, smallPool, endurance,
       revision, startTempPostgres, Client, hashPin, generateToken, deployed, preflight, emit });
   }

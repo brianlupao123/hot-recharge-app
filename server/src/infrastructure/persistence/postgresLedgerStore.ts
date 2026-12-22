@@ -33,6 +33,7 @@ import {
   FleetMeterSummary,
   IdempotentSideEffects,
   IssueFiscalResult,
+  LedgerCheckoutError,
   LedgerState,
   RecoveryBatch,
   RecoveryPositions,
@@ -136,6 +137,9 @@ export class PostgresLedgerStore implements LedgerStore {
   private fullLoadCount = 0;
   private readonly admissions: PostgresBatch<ReadAdmission, RateLimitCheckResult>;
   private readonly userCharges: PostgresBatch<UserCharge, RateLimitCheckResult>;
+  private readonly users: PostgresBatch<string, DbUser | undefined>;
+  private readonly claims: PostgresBatch<string, IdempotencyRecord | undefined>;
+  private readonly controls: PostgresBatch<void, SystemControls>;
   private readonly audits: PostgresBatch<DbAuditLog, void>;
   private readonly ipCharges = new Map<string, { size: number; result: Promise<{ count: number; windowEnd: number }> }>();
 
@@ -153,9 +157,17 @@ export class PostgresLedgerStore implements LedgerStore {
       ? () => !this.checkouts?.waiting && this.pool.waitingCount === 0 &&
           ((this.pool.idleCount ?? 0) > 0 || (this.pool.totalCount ?? max) < max)
       : undefined;
-    this.admissions = new PostgresBatch(item => item.bucket, items => this.admitReads(items), spare);
-    this.userCharges = new PostgresBatch(item => item.bucket, items => this.chargeUsers(items), spare);
-    this.audits = new PostgresBatch(item => item.id, items => this.persistAudits(items), spare);
+    // Spread the cost of synchronous commits over nearby arrivals. No
+    // permissions, balances or responses survive a statement boundary.
+    this.admissions = new PostgresBatch(item => item.bucket, items => this.admitReads(items), spare, 4);
+    this.userCharges = new PostgresBatch(item => item.bucket, items => this.chargeUsers(items), spare, 2);
+    this.audits = new PostgresBatch(item => item.id, items => this.persistAudits(items), spare, 6);
+    this.users = new PostgresBatch(null, ids => this.readUsers(ids));
+    this.claims = new PostgresBatch(null, keys => this.readClaims(keys));
+    this.controls = new PostgresBatch(null, async requests => {
+      const current = await this.readControls();
+      return requests.map(() => ({ ...current }));
+    });
   }
 
   // Bound the number of statement names to static SQL shapes. No values
@@ -332,7 +344,8 @@ export class PostgresLedgerStore implements LedgerStore {
     userId: string,
     currency: 'USD' | 'ZiG',
     delta: number,
-    accountTypeId?: 1 | 2 | 3 | 4
+    accountTypeId?: 1 | 2 | 3 | 4,
+    locked?: { account_type_id: number; balance_cents: string | number }[]
   ): Promise<{ ok: true; balance: number; values: unknown[] } | { ok: false; reason: 'not_found' | 'insufficient_funds' }> {
     const targetAccountType = accountTypeId ?? (currency === 'USD' ? 3 : 1);
     const deltaCents = Money.minorUnits(delta);
@@ -341,7 +354,7 @@ export class PostgresLedgerStore implements LedgerStore {
     const lockAccounts = () => this.hotQuery(client, 'lock_stock',
       `SELECT account_type_id, balance_cents FROM hot_ledger.stock_accounts
        WHERE user_id = $1 ORDER BY account_type_id FOR UPDATE`, [userId]);
-    let { rows } = await lockAccounts();
+    let rows = locked ?? (await lockAccounts()).rows;
     const selected = () => rows.find(row => Number(row.account_type_id) === targetAccountType);
     if (!selected()) {
       const userRows = (
@@ -506,18 +519,24 @@ export class PostgresLedgerStore implements LedgerStore {
   }
 
   async getUserById(id: string): Promise<DbUser | undefined> {
+    if (!this.checkouts) return (await this.readUsers([id]))[0];
+    if (this.users.backlog >= 512) throw new LedgerCheckoutError();
+    return this.users.enqueue(id);
+  }
+
+  private async readUsers(ids: string[]): Promise<(DbUser | undefined)[]> {
     await this.ensureReady();
-    return this.withClient(async client => {
-      const { rows } = await client.query(
-        `SELECT u.data,
-           COALESCE((SELECT json_object_agg(sa.account_type_id, sa.balance_cents) FROM hot_ledger.stock_accounts sa WHERE sa.user_id = u.id), '{}'::json) AS balances
-         FROM hot_ledger.users u
-         WHERE u.id = $1
-         LIMIT 1`,
-        [id]
-      );
-      return rows[0] ? hydrateUserRow(rows[0]) : undefined;
-    });
+    const { rows } = await this.withClient(client => this.hotQuery(client, 'session_users',
+      `SELECT u.id, u.data,
+         (SELECT json_object_agg(sa.account_type_id, sa.balance_cents)
+          FROM hot_ledger.stock_accounts sa WHERE sa.user_id = u.id) AS balances
+       FROM hot_ledger.users u WHERE u.id = ANY($1::text[])`, [ids]));
+    const byId = new Map<string, DbUser>();
+    for (const row of rows) {
+      if (row.data.id !== row.id) throw new Error('Invalid user lookup result');
+      byId.set(row.id, hydrateUserRow(row));
+    }
+    return ids.map(id => structuredClone(byId.get(id)));
   }
 
   async createUser(user: DbUser): Promise<DbUser> {
@@ -1064,12 +1083,17 @@ export class PostgresLedgerStore implements LedgerStore {
   }
 
   async lookupIdempotency(key: string): Promise<IdempotencyRecord | undefined> {
+    if (!this.checkouts) return (await this.readClaims([key]))[0];
+    if (this.claims.backlog >= 512) throw new LedgerCheckoutError();
+    return this.claims.enqueue(key);
+  }
+
+  private async readClaims(keys: string[]): Promise<(IdempotencyRecord | undefined)[]> {
     await this.ensureReady();
-    return this.withClient(async client => {
-      const { rows } = await this.hotQuery(client, 'lookup_claim',
-        'SELECT data FROM hot_ledger.idempotency WHERE key = $1', [key]);
-      return rows[0]?.data;
-    });
+    const { rows } = await this.withClient(client => this.hotQuery(client, 'lookup_claims',
+      'SELECT key, data FROM hot_ledger.idempotency WHERE key = ANY($1::text[])', [keys]));
+    const byKey = new Map(rows.map(row => [row.key, row.data]));
+    return keys.map(key => structuredClone(byKey.get(key)));
   }
 
   async hasIdempotencyKey(key: string): Promise<boolean> {
@@ -1608,13 +1632,22 @@ export class PostgresLedgerStore implements LedgerStore {
         `WITH controls AS MATERIALIZED (
            SELECT purchases_paused, pause_reason FROM hot_ledger.system_controls
            WHERE singleton_id = 1 AND $3::boolean ${params.pilot ? 'FOR UPDATE' : 'FOR SHARE'}
-         )
-         SELECT (SELECT purchases_paused FROM controls) AS paused,
+         ), checks AS MATERIALIZED (
+           SELECT (SELECT purchases_paused FROM controls) AS paused,
                 (SELECT pause_reason FROM controls) AS reason,
                 EXISTS (SELECT 1 FROM hot_ledger.transactions WHERE agent_reference = $2)
                 OR EXISTS (SELECT 1 FROM hot_ledger.payment_orders WHERE order_id = $1 OR agent_reference = $2)
-                AS duplicate`,
-        [params.order.orderId, params.order.agentReference, checkPause]);
+                AS duplicate
+         )
+         SELECT checks.*, stock.account_type_id, stock.balance_cents
+         FROM checks LEFT JOIN LATERAL (
+           SELECT account_type_id, balance_cents FROM hot_ledger.stock_accounts
+           WHERE user_id = $4 AND NOT checks.duplicate AND checks.paused IS NOT TRUE
+           ORDER BY account_type_id FOR UPDATE
+         ) stock ON true`,
+        // Pilot spending still requires a new snapshot under the exclusive
+        // control lock. Only regular purchases lock stock in this statement.
+        [params.order.orderId, params.order.agentReference, checkPause, params.pilot ? null : params.order.userId]);
       const row = guard.rows[0];
       if (params.pilot && row.paused == null) return { kind: 'pilot_blocked' as const };
       if (row.paused) return { kind: 'paused' as const, pauseReason: row.reason ?? null };
@@ -1644,7 +1677,8 @@ export class PostgresLedgerStore implements LedgerStore {
         params.order.userId,
         params.order.currency,
         -params.order.amount,
-        params.order.accountTypeId
+        params.order.accountTypeId,
+        params.pilot ? undefined : guard.rows.filter(r => r.account_type_id != null)
       );
       if (!adjusted.ok) return { kind: adjusted.reason };
 
@@ -2502,6 +2536,12 @@ export class PostgresLedgerStore implements LedgerStore {
   }
 
   async getSystemControls(): Promise<SystemControls> {
+    if (!this.checkouts) return this.readControls();
+    if (this.controls.backlog >= 512) throw new LedgerCheckoutError();
+    return this.controls.enqueue();
+  }
+
+  private async readControls(): Promise<SystemControls> {
     await this.ensureReady();
     return this.withClient(async client => {
       const { rows } = await this.hotQuery(client, 'controls',
@@ -2673,7 +2713,8 @@ export class PostgresLedgerStore implements LedgerStore {
     if (this.closed) return;
     this.closed = true;
     await Promise.allSettled([...this.ipCharges.values()].map(group => group.result));
-    await Promise.all([this.admissions.close(), this.userCharges.close(), this.audits.close()]);
+    await Promise.all([this.admissions.close(), this.userCharges.close(), this.audits.close(),
+      this.users.close(), this.claims.close(), this.controls.close()]);
     await this.checkouts?.close();
     await this.pool.end();
   }

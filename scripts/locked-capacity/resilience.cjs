@@ -182,7 +182,23 @@ async function localEndurance(phase) {
   return { sustained: missed.length ? 0 : 25, missed };
 }
 
-async function run({ smoke, recoveryOnly, trial, profile, soak, confirm25, confirm500, smallPool, endurance, revision, startTempPostgres, Client, hashPin, generateToken, deployed, preflight, emit }) {
+// Run the same five-minute exercise before overload and after recovery.
+// Never join partial holds. Leave time inside the 900-second session for
+// the audit check, even if the host slows down during the exercise.
+async function fixedMillionHold(phase, segment, ceiling = 250) {
+  let minutes = 0;
+  for (const level of [250, 100, 25]) {
+    if (level > ceiling || minutes + 5 > 11) continue;
+    for (let i = 1; i <= 5; i++) {
+      minutes++;
+      if (!await phase(segment + '-' + i, level, 12)) break;
+      if (i === 5) return level;
+    }
+  }
+  return 0;
+}
+
+async function run({ smoke, recoveryOnly, trial, profile, soak, confirm25, confirm500, smallPool, endurance, localMillion = false, revision, startTempPostgres, Client, hashPin, generateToken, deployed, preflight, emit }) {
   const users = smoke ? 100 : (profile || endurance) ? 10_000 : 1_000_000;
   const active = smoke ? 50 : 10_000;
   const cap = profile ? 128 : 256;
@@ -196,7 +212,7 @@ async function run({ smoke, recoveryOnly, trial, profile, soak, confirm25, confi
     assert.ok(!process.env.TEST_POSTGRES_URL);
     const pg = await startTempPostgres(name, {
       pgOptions: '-c fsync=on -c synchronous_commit=on -c full_page_writes=on -c shared_buffers=128MB -c max_connections=56' +
-        (endurance ? ' -c track_wal_io_timing=on' : '')
+        (endurance || localMillion ? ' -c track_wal_io_timing=on' : '')
     });
     localOnly(pg);
     const entry = { pg };
@@ -243,7 +259,7 @@ async function run({ smoke, recoveryOnly, trial, profile, soak, confirm25, confi
 
   try {
     record('start', { revision, smoke, recoveryOnly, trial, profile, soak, confirm25, confirm500, endurance, poolLimit: trial ? 8 : smallPool ? 4 : 20, users, active, node: process.version,
-      cpus: os.availableParallelism(), ramMiB: Math.round(os.totalmem() / 1048576) });
+      localMillion, cpus: os.availableParallelism(), ramMiB: Math.round(os.totalmem() / 1048576) });
     const source = await cluster('hot_primary');
     const pg = source.pg;
     let conn = source.conn;
@@ -261,7 +277,7 @@ async function run({ smoke, recoveryOnly, trial, profile, soak, confirm25, confi
     const initial = await verifyLedger(conn, users, active);
     record('locked', { ...initial, gateways: 2, pilotEnabled: false, debit: 403, collection: 503, webhook: 503,
       dbMiB: (await conn.query('SELECT (pg_database_size(current_database())/1048576)::int AS size')).rows[0].size });
-    const logins = await signIns(live, pin, users, endurance);
+    const logins = await signIns(live, pin, users, endurance || localMillion);
     record('logins', logins);
 
     const tokens = new Map();
@@ -297,7 +313,7 @@ async function run({ smoke, recoveryOnly, trial, profile, soak, confirm25, confi
       'SELECT wal_sync::float8 AS syncs, wal_sync_time AS ms, wal_write::float8 AS writes, wal_write_time AS write_ms FROM pg_stat_wal'
     )).rows[0];
     const phase = async (label, count, cycles) => {
-      const before = endurance && await wal();
+      const before = (endurance || localMillion) && await wal();
       const stats = async () => {
         const gateways = await Promise.all(live.map(node => node.gateway.stats()));
         return { cpuMs: gateways.reduce((sum, x) => sum + x.cpuMs, 0), gateways };
@@ -309,6 +325,7 @@ async function run({ smoke, recoveryOnly, trial, profile, soak, confirm25, confi
         row.wal = { syncs: after.syncs - before.syncs, ms: Math.round(after.ms - before.ms),
           writes: after.writes - before.writes, writeMs: Math.round(after.write_ms - before.write_ms) };
       }
+      if (localMillion) row.freeMiB = Math.round(os.freemem() / 1048576);
       record('load', row);
       successful += row.successes;
       scheduled += row.planned;
@@ -317,6 +334,20 @@ async function run({ smoke, recoveryOnly, trial, profile, soak, confirm25, confi
     };
 
     let sustained = 0;
+    let beforeRestore = 0;
+    const newSegment = async () => {
+      // These are separate measurements. Never renew an in-flight hold.
+      ids.clear();
+      scheduled = successful = 0;
+      baseline = await audits();
+      for (const n of tokens.keys()) tokens.set(n, generateToken(userId(n), secret, 900));
+    };
+    if (localMillion) {
+      beforeRestore = sustained = await fixedMillionHold(phase, 'steady');
+      await verifyTraffic('steady');
+      await newSegment();
+      sustained = 0;
+    }
     const levels = [];
     if (endurance) {
       const hold = await localEndurance(phase);
@@ -422,9 +453,9 @@ async function run({ smoke, recoveryOnly, trial, profile, soak, confirm25, confi
     const beforeDump = performance.now();
     await archiveTool(pg, 'pg_dump', file);
     record('backup', { ms: elapsed(beforeDump), bytes: statSync(file).size });
-    const beforeRestore = performance.now();
+    const restoreStarted = performance.now();
     await archiveTool(standby.pg, 'pg_restore', file);
-    const restoreMs = elapsed(beforeRestore);
+    const restoreMs = elapsed(restoreStarted);
     record('loginPlans', await loginPlans(standby, users));
     const copy = await inventory(standby.conn);
     assert.deepEqual(copy, original, 'Restored table fingerprint mismatch');
@@ -466,6 +497,21 @@ async function run({ smoke, recoveryOnly, trial, profile, soak, confirm25, confi
     const cutoverMs = elapsed(outage);
     record('recovered', { cutoverMs, ...await verifyLedger(standby.conn, users, active),
       gateways: 2, debit: 403, collection: 503, webhook: 503, pilotEnabled: false });
+    if (localMillion) {
+      conn = standby.conn;
+      const stressed = sustained;
+      await newSegment();
+      sustained = await fixedMillionHold(phase, 'restored', beforeRestore || 250);
+      await verifyTraffic('restored');
+      await verifyBoth();
+      await verifyLast();
+      await verifyLedger(conn, users, active);
+      const repeated = beforeRestore === sustained ? sustained : 0;
+      record('millionResult', { beforeRestore, afterRestore: sustained, repeated, stressed,
+        singleOk, loginTimeouts: logins.timeouts });
+      assert.equal(logins.timeouts, 0, 'Sign-in timed out');
+      assert.ok(repeated && stressed && singleOk, 'Steady, overload recovery or single-gateway target missed');
+    }
     if (endurance) {
       conn = standby.conn;
       ids.clear();
@@ -484,4 +530,4 @@ async function run({ smoke, recoveryOnly, trial, profile, soak, confirm25, confi
     record('closed', { gateways: live.length, clusters: clusters.size });
   }
 }
-module.exports = { run, localOnly, signIns, localSoak, sustainedTrial, localEndurance, archiveTool, inventory };
+module.exports = { run, localOnly, signIns, localSoak, sustainedTrial, fixedMillionHold, localEndurance, archiveTool, inventory };
