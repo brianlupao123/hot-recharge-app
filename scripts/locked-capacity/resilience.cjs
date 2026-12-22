@@ -267,9 +267,9 @@ async function run({ smoke, recoveryOnly, trial, profile, soak, confirm25, confi
     const tokens = new Map();
     for (let n = users - active + 1; n <= users; n++) tokens.set(n, generateToken(userId(n), secret, 900));
     // Probe the last record explicitly, including the seventh digit.
-    const verifyLast = async () => {
+    const verifyLast = async (token = tokens.get(users)) => {
       for (const { http } of live) {
-        const { status, data } = await http.send('/api/v3/account/balance', tokens.get(users));
+        const { status, data } = await http.send('/api/v3/account/balance', token);
         assert.equal(status, 200);
         assert.equal(Math.round(data.accounts[2].balance * 100), users);
       }
@@ -450,10 +450,19 @@ async function run({ smoke, recoveryOnly, trial, profile, soak, confirm25, confi
     await open(standby);
     await open(standby);
     await verifyBoth();
+    // Archive and index checks can outlast the 15-minute synthetic sessions.
+    // Verify expiry on both restarted nodes, then probe with a fresh token.
+    // No session is extended or refreshed inside the measured load.
+    const lastId = userId(users);
+    const expired = generateToken(lastId, secret, -1);
+    for (const { http } of live) {
+      assert.equal((await http.send('/api/v3/account/balance', expired)).status, 401);
+    }
+    await verifyLast(generateToken(lastId, secret, 900));
+    record('restoredSessions', { expiredRejected: live.length, freshBalances: live.length });
     if (endurance) {
       for (const n of tokens.keys()) tokens.set(n, generateToken(userId(n), secret, 900));
     }
-    await verifyLast();
     const cutoverMs = elapsed(outage);
     record('recovered', { cutoverMs, ...await verifyLedger(standby.conn, users, active),
       gateways: 2, debit: 403, collection: 503, webhook: 503, pilotEnabled: false });
@@ -472,8 +481,7 @@ async function run({ smoke, recoveryOnly, trial, profile, soak, confirm25, confi
     }
   } finally {
     try { await closeGateways(); } finally { for (const entry of clusters) await retire(entry); }
-    if (endurance || confirm500 || (profile && !soak)) record('closed', { gateways: live.length, clusters: clusters.size });
+    record('closed', { gateways: live.length, clusters: clusters.size });
   }
-  if (!endurance) record('closed', { gateways: live.length, clusters: clusters.size });
 }
-module.exports = { run, localOnly, signIns, localSoak, sustainedTrial, localEndurance };
+module.exports = { run, localOnly, signIns, localSoak, sustainedTrial, localEndurance, archiveTool, inventory };

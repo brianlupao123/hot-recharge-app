@@ -9,7 +9,7 @@ import { createApp } from '../../src/app';
 import { readConfig } from '../../src/config';
 import type { RechargeRequest, RechargeResponse } from '../../src/domain/entities/hotV3';
 import { Money } from '../../src/domain/value-objects/Money';
-import { PostgresLedgerStore } from '../../src/infrastructure/persistence/postgresLedgerStore';
+import { PostgresLedgerStore, type SqlClient } from '../../src/infrastructure/persistence/postgresLedgerStore';
 import { generateToken } from '../../src/modules/auth/service';
 import { RechargeRecoveryWorker } from '../../src/modules/recharges/recoveryWorker';
 import { createDatabaseService } from '../../src/services/database';
@@ -167,7 +167,24 @@ async function runBenchmark() {
 
     // Count physical snapshot replacements after seeding. No business data is logged.
     const writes = { reads: 0, submissions: 0, deposits: 0, recovery: 0 };
+    const statements = { ...writes };
     let stage: keyof typeof writes = 'reads';
+    // Instrument only this disposable store. Record counts and timings, never SQL or inputs.
+    const samples: Record<string, number[]> = {};
+    for (const method of ['lookupIdempotency', 'getSystemControls', 'debitWalletAndCreateOrder',
+      'transitionOrderToDispatching', 'commitIdempotency', 'appendAuditLog', 'consumeRateLimit']) {
+      const target = db.store as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+      const original = target[method]?.bind(db.store);
+      if (!original) continue;
+      target[method] = async (...args) => {
+        const start = performance.now();
+        const phase = stage;
+        try { return await original(...args); }
+        finally {
+          if (phase === 'submissions') (samples[method] ??= []).push(performance.now() - start);
+        }
+      };
+    }
     if (json) {
       const store = db.store as unknown as { persist(state: LedgerState): Promise<void> };
       const persist = store.persist.bind(store);
@@ -176,6 +193,16 @@ async function runBenchmark() {
         await persist(state);
         writes[start]++;
       };
+    } else {
+      type Work = (client: SqlClient) => Promise<unknown>;
+      const store = db.store as unknown as { withClient(work: Work): Promise<unknown> };
+      const run = store.withClient.bind(store);
+      store.withClient = work => run(client => work({
+        query(sql, params) {
+          statements[stage]++;
+          return client.query(sql, params);
+        }
+      }));
     }
 
     // 1. Read workload (24 concurrent workers, 120 reads)
@@ -367,6 +394,9 @@ async function runBenchmark() {
         transactionStatus: transactions.find(t => t.agent_reference === ref)?.status ?? null }];
     });
     const report = {
+      phases: Object.fromEntries(Object.entries(samples).map(([name, ms]) =>
+        [name, { count: ms.length, p95: pct(ms, 95) }])),
+      statements: json ? undefined : statements,
       snapshotWrites: json ? writes : undefined,
       store: db.store.driver, tls, simulated: true, uniqueOrders: expectedOrders.size, orderMismatches,
       pool: pg ? Number(process.env.PG_POOL_MAX ?? 20) : null,

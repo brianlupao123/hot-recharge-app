@@ -3,6 +3,7 @@ import { inPilotWindow, type PilotPolicy } from '../../config/pilot';
 import { withinBudget } from './pilotBudget';
 import { PostgresBatch } from './postgresBatch';
 import { PostgresCheckout } from './postgresCheckout';
+import { resolveDeliveryRace, walletDelivery } from './walletDelivery';
 import { checkSettlementOrder, collectionReview, conflictingOutcome, identityConflict, requireActiveClaim } from '../../domain/services/providerEventGuard';
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
@@ -119,6 +120,8 @@ interface ReadAdmission {
   windowMs: number;
 }
 
+type UserCharge = Pick<ReadAdmission, 'bucket' | 'limit' | 'now'>;
+
 export class PostgresLedgerStore implements LedgerStore {
   public readonly location: string;
   public readonly driver = 'postgres' as const;
@@ -132,6 +135,7 @@ export class PostgresLedgerStore implements LedgerStore {
   private auditFailures = 0;
   private fullLoadCount = 0;
   private readonly admissions: PostgresBatch<ReadAdmission, RateLimitCheckResult>;
+  private readonly userCharges: PostgresBatch<UserCharge, RateLimitCheckResult>;
   private readonly audits: PostgresBatch<DbAuditLog, void>;
   private readonly ipCharges = new Map<string, { size: number; result: Promise<{ count: number; windowEnd: number }> }>();
 
@@ -150,6 +154,7 @@ export class PostgresLedgerStore implements LedgerStore {
           ((this.pool.idleCount ?? 0) > 0 || (this.pool.totalCount ?? max) < max)
       : undefined;
     this.admissions = new PostgresBatch(item => item.bucket, items => this.admitReads(items), spare);
+    this.userCharges = new PostgresBatch(item => item.bucket, items => this.chargeUsers(items), spare);
     this.audits = new PostgresBatch(item => item.id, items => this.persistAudits(items), spare);
   }
 
@@ -322,25 +327,23 @@ export class PostgresLedgerStore implements LedgerStore {
     }
   }
 
-  private async adjustStockAccountSql(
+  private async planStockChange(
     client: SqlClient,
     userId: string,
     currency: 'USD' | 'ZiG',
     delta: number,
     accountTypeId?: 1 | 2 | 3 | 4
-  ): Promise<{ ok: true; balance: number } | { ok: false; reason: 'not_found' | 'insufficient_funds' }> {
+  ): Promise<{ ok: true; balance: number; values: unknown[] } | { ok: false; reason: 'not_found' | 'insufficient_funds' }> {
     const targetAccountType = accountTypeId ?? (currency === 'USD' ? 3 : 1);
     const deltaCents = Money.minorUnits(delta);
-    let rows = (
-      await client.query(
-        `SELECT balance_cents FROM hot_ledger.stock_accounts
-         WHERE user_id = $1 AND account_type_id = $2
-         FOR UPDATE`,
-        [userId, targetAccountType]
-      )
-    ).rows;
-
-    if (rows.length === 0) {
+    // Serialize the four mirrors in the same order even for concurrent USD
+    // and ZiG changes. The locked rows are the only source of balances.
+    const lockAccounts = () => this.hotQuery(client, 'lock_stock',
+      `SELECT account_type_id, balance_cents FROM hot_ledger.stock_accounts
+       WHERE user_id = $1 ORDER BY account_type_id FOR UPDATE`, [userId]);
+    let { rows } = await lockAccounts();
+    const selected = () => rows.find(row => Number(row.account_type_id) === targetAccountType);
+    if (!selected()) {
       const userRows = (
         await client.query('SELECT data FROM hot_ledger.users WHERE id = $1 FOR UPDATE', [userId])
       ).rows;
@@ -359,51 +362,45 @@ export class PostgresLedgerStore implements LedgerStore {
           [userId, id, cur, cents]
         );
       }
-      rows = (
-        await client.query(
-          `SELECT balance_cents FROM hot_ledger.stock_accounts
-           WHERE user_id = $1 AND account_type_id = $2
-           FOR UPDATE`,
-          [userId, targetAccountType]
-        )
-      ).rows;
+      rows = (await lockAccounts()).rows;
     }
 
-    const currentCents = Number(rows[0].balance_cents);
-    const nextCents = currentCents + deltaCents;
+    const nextCents = Number(selected()?.balance_cents) + deltaCents;
+    if (!Number.isSafeInteger(nextCents)) throw new Error('Invalid stock balance');
     if (nextCents < 0) return { ok: false, reason: 'insufficient_funds' };
+    const balances = [0, 0, 0, 0];
+    for (const row of rows) balances[Number(row.account_type_id) - 1] = Number(row.balance_cents) / 100;
+    balances[targetAccountType - 1] = nextCents / 100;
+    return {
+      ok: true, balance: nextCents / 100,
+      values: [userId, targetAccountType, nextCents, JSON.stringify({
+        stockBalances: balances, walletBalanceUsd: balances[2], walletBalanceZig: balances[0]
+      })]
+    };
+  }
 
-    await client.query(
-      'UPDATE hot_ledger.stock_accounts SET balance_cents = $3 WHERE user_id = $1 AND account_type_id = $2',
-      [userId, targetAccountType, nextCents]
-    );
+  // Always used inside the same transaction as planStockChange, which
+  // holds the row locks. The wallet order also consumes the mirrored row.
+  private readonly writeStock = `WITH changed AS (
+      UPDATE hot_ledger.stock_accounts SET balance_cents = $3
+      WHERE user_id = $1 AND account_type_id = $2 RETURNING user_id
+    ), mirrored AS (
+      UPDATE hot_ledger.users AS u SET data = u.data || $4::jsonb
+      FROM changed WHERE u.id = changed.user_id RETURNING u.id
+    )`;
 
-    const allBalances = (
-      await client.query(
-        'SELECT account_type_id, balance_cents FROM hot_ledger.stock_accounts WHERE user_id = $1 ORDER BY account_type_id',
-        [userId]
-      )
-    ).rows;
-    const stockBalances: [number, number, number, number] = [0, 0, 0, 0];
-    for (const r of allBalances) {
-      const idx = Number(r.account_type_id) - 1;
-      if (idx >= 0 && idx < 4) stockBalances[idx] = Number(r.balance_cents) / 100;
-    }
-
-    await client.query(
-      `UPDATE hot_ledger.users
-       SET data = jsonb_set(
-         jsonb_set(
-           jsonb_set(data, '{stockBalances}', $2::jsonb),
-           '{walletBalanceUsd}', to_jsonb($3::numeric)
-         ),
-         '{walletBalanceZig}', to_jsonb($4::numeric)
-       )
-       WHERE id = $1`,
-      [userId, JSON.stringify(stockBalances), stockBalances[2], stockBalances[0]]
-    );
-
-    return { ok: true, balance: nextCents / 100 };
+  private async adjustStockAccountSql(
+    client: SqlClient,
+    userId: string,
+    currency: 'USD' | 'ZiG',
+    delta: number,
+    accountTypeId?: 1 | 2 | 3 | 4
+  ): Promise<{ ok: true; balance: number } | { ok: false; reason: 'not_found' | 'insufficient_funds' }> {
+    const plan = await this.planStockChange(client, userId, currency, delta, accountTypeId);
+    if (!plan.ok) return plan;
+    const updated = await this.hotQuery(client, 'write_stock', this.writeStock + ' SELECT id FROM mirrored', plan.values);
+    if (updated.rows.length !== 1) throw new Error('Stock account mirror missing');
+    return { ok: true, balance: plan.balance };
   }
 
   private async upsertTxSql(client: SqlClient, tx: DbTransaction): Promise<DbTransaction> {
@@ -1094,6 +1091,46 @@ export class PostgresLedgerStore implements LedgerStore {
     });
   }
 
+  // Only a direct, confirmed wallet delivery uses this statement. The row
+  // locks bind the pending order to its original claim before inserting the
+  // receipt. A collision aborts the entire statement. There is no redispatch.
+  private async deliverWallet(key: string, owner: string, hash: string, expiresAt: number,
+    response: Record<string, any>, tx: DbTransaction, orderId: string, reason?: string) {
+    const record = normalizeLedgerTransaction(tx);
+    const change = { status: 'DELIVERED', updatedAt: new Date().toISOString(), statusReason: reason };
+    const result = await this.withClient(client => this.hotQuery(client, 'wallet_delivery',
+      `WITH eligible AS MATERIALIZED (
+         SELECT p.order_id FROM hot_ledger.payment_orders p
+         JOIN hot_ledger.idempotency i ON i.key = $1
+         WHERE p.order_id = $2 AND p.user_id = $3 AND p.agent_reference = $4
+           AND p.status = 'FULFILLMENT_PENDING' AND p.wallet_debited AND NOT p.wallet_refunded
+           AND p.amount_cents = $5 AND p.currency = $6 AND p.payment_method = 'Wallet'
+           AND p.product_id = $10 AND p.target = $22
+           AND i.data->>'owner' = $3 AND i.data->>'hash' = $7 AND NOT (i.data ? 'response')
+         FOR UPDATE OF p, i
+       ), receipt AS (
+         INSERT INTO hot_ledger.transactions
+         (id, user_id, reference, agent_reference, product_id, timestamp, amount_cents, currency,
+          account_type_id, status, vat_rate, vat_cents, pin, pin_serial, data)
+         SELECT $8, $3, $9, $4, $10, $11, $5, $6, $12, 'SUCCESS', $13, $14, $15, $16, $17::jsonb
+         FROM eligible RETURNING agent_reference
+       ), delivered AS (
+         UPDATE hot_ledger.payment_orders p
+         SET status = 'DELIVERED', updated_at = $18, data = p.data || $19::jsonb
+         FROM receipt WHERE p.order_id = $2 AND p.agent_reference = receipt.agent_reference
+         RETURNING p.order_id
+       )
+       UPDATE hot_ledger.idempotency SET expires_at = $20, data = $21::jsonb
+       FROM delivered WHERE key = $1 RETURNING key`,
+      [key, orderId, owner, record.agentReference, Money.minorUnits(record.amount), record.currency,
+        hash, record.id, record.reference, record.productId, record.timestamp, record.accountTypeId,
+        record.vatRate, Money.minorUnits(record.vatAmount), record.pin ?? null, record.pinSerial ?? null,
+        JSON.stringify(record), change.updatedAt, JSON.stringify(change), expiresAt,
+        JSON.stringify({ owner, hash, expiresAt, response }), record.target]));
+    if (result.rows.length === 1) return response;
+    return resolveDeliveryRace(this, orderId, key, owner, hash);
+  }
+
   async commitIdempotency(
     key: string,
     owner: string,
@@ -1103,6 +1140,11 @@ export class PostgresLedgerStore implements LedgerStore {
     sideEffects?: IdempotentSideEffects
   ): Promise<Record<string, any>> {
     await this.ensureReady();
+    const delivery = walletDelivery(key, owner, sideEffects);
+    if (delivery) {
+      const { tx, update } = delivery;
+      return this.deliverWallet(key, owner, hash, expiresAt, response, tx, update.orderId, update.statusReason);
+    }
     return this.transaction('BEGIN', async client => {
       if (sideEffects?.providerClaim) {
         const locked = await client.query(
@@ -1363,6 +1405,37 @@ export class PostgresLedgerStore implements LedgerStore {
     });
   }
 
+  // Signed POSTs still consume each applicable quota before routing. Each row
+  // has its own deadline. Duplicate keys use separate statements and all
+  // gateways acquire overlapping buckets in the same order.
+  private async chargeUsers(items: UserCharge[]): Promise<RateLimitCheckResult[]> {
+    if (items.length === 1) {
+      const { bucket, now, limit } = items[0];
+      const { count, windowEnd } = await this.chargeBucket(bucket, now, 60_000, 1);
+      return [{ count, allowed: count <= limit, retryAfterSeconds: Math.max(1, Math.ceil((windowEnd - now) / 1000)) }];
+    }
+    const { rows } = await this.withClient(client => this.hotQuery(client, 'user_charges',
+      `INSERT INTO hot_ledger.rate_limit_buckets AS b (bucket_key, count, window_end)
+       SELECT bucket, 1, deadline FROM jsonb_to_recordset($1::jsonb) AS i(bucket text, deadline bigint)
+       ORDER BY bucket COLLATE "C"
+       ON CONFLICT (bucket_key) DO UPDATE SET
+         count = CASE WHEN b.window_end <= EXCLUDED.window_end - 60000 THEN 1 ELSE b.count + 1 END,
+         window_end = CASE WHEN b.window_end <= EXCLUDED.window_end - 60000
+           THEN EXCLUDED.window_end ELSE b.window_end END
+       RETURNING bucket_key, count, window_end`,
+      [JSON.stringify(items.map(({ bucket, now }) => ({ bucket, deadline: now + 60_000 })))]));
+    const byKey = new Map(rows.map(row => [row.bucket_key, row]));
+    return items.map(({ bucket, limit, now }) => {
+      const row = byKey.get(bucket);
+      const count = Number(row?.count);
+      const end = Number(row?.window_end);
+      if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(end)) {
+        throw new Error('Invalid shared quota result');
+      }
+      return { count, allowed: count <= limit, retryAfterSeconds: Math.max(1, Math.ceil((end - now) / 1000)) };
+    });
+  }
+
   async consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now: number, readUserId?: string): Promise<RateLimitCheckResult> {
     if (this.closed) throw new Error('Ledger is closing');
     if (readUserId && windowMs === 60_000 && bucketKey === 'global:user:' + readUserId) {
@@ -1373,6 +1446,11 @@ export class PostgresLedgerStore implements LedgerStore {
       return this.admissions.enqueue({ bucket: bucketKey, subject: readUserId, limit, now, windowMs });
     }
     await this.ensureReady();
+    if (this.checkouts && !readUserId && windowMs === 60_000 &&
+        (bucketKey.startsWith('global:user:') || bucketKey.startsWith('recharge:user:'))) {
+      if (this.userCharges.backlog >= 512) throw new Error('Ledger quota backlog full');
+      return this.userCharges.enqueue({ bucket: bucketKey, now, limit });
+    }
     // Only combine IP charges with exactly the same cutoff and deadline.
     // A request that crosses a window boundary always gets its own charge.
     if (this.prepared && windowMs === 60_000 &&
@@ -1525,28 +1603,22 @@ export class PostgresLedgerStore implements LedgerStore {
   }): Promise<AtomicWalletOrderResult> {
     await this.ensureReady();
     return this.transaction('BEGIN', async client => {
-      if (params.checkNotPaused || params.pilot) {
-        const ctrl = await client.query(
-          'SELECT purchases_paused, pause_reason FROM hot_ledger.system_controls WHERE singleton_id = 1 ' +
-          (params.pilot ? 'FOR UPDATE' : 'FOR SHARE')
-        );
-        if (params.pilot && !ctrl.rows[0]) return { kind: 'pilot_blocked' as const };
-        if (ctrl.rows[0]?.purchases_paused) {
-          return {
-            kind: 'paused' as const,
-            pauseReason: ctrl.rows[0].pause_reason ? String(ctrl.rows[0].pause_reason) : null
-          };
-        }
-      }
-
-      const duplicate = await client.query(
-        `SELECT 1 WHERE EXISTS (SELECT 1 FROM hot_ledger.transactions WHERE agent_reference = $2)
-           OR EXISTS (SELECT 1 FROM hot_ledger.payment_orders WHERE order_id = $1 OR agent_reference = $2)`,
-        [params.order.orderId, params.order.agentReference]
-      );
-      if (duplicate.rows.length) {
-        return { kind: 'duplicate_reference' as const };
-      }
+      const checkPause = Boolean(params.checkNotPaused || params.pilot);
+      const guard = await this.hotQuery(client, params.pilot ? 'pilot_guard' : 'wallet_guard',
+        `WITH controls AS MATERIALIZED (
+           SELECT purchases_paused, pause_reason FROM hot_ledger.system_controls
+           WHERE singleton_id = 1 AND $3::boolean ${params.pilot ? 'FOR UPDATE' : 'FOR SHARE'}
+         )
+         SELECT (SELECT purchases_paused FROM controls) AS paused,
+                (SELECT pause_reason FROM controls) AS reason,
+                EXISTS (SELECT 1 FROM hot_ledger.transactions WHERE agent_reference = $2)
+                OR EXISTS (SELECT 1 FROM hot_ledger.payment_orders WHERE order_id = $1 OR agent_reference = $2)
+                AS duplicate`,
+        [params.order.orderId, params.order.agentReference, checkPause]);
+      const row = guard.rows[0];
+      if (params.pilot && row.paused == null) return { kind: 'pilot_blocked' as const };
+      if (row.paused) return { kind: 'paused' as const, pauseReason: row.reason ?? null };
+      if (row.duplicate) return { kind: 'duplicate_reference' as const };
 
       if (!params.order.userId) return { kind: 'not_found' as const };
       if (params.pilot) {
@@ -1567,7 +1639,7 @@ export class PostgresLedgerStore implements LedgerStore {
           return { kind: 'pilot_blocked' as const };
         }
       }
-      const adjusted = await this.adjustStockAccountSql(
+      const adjusted = await this.planStockChange(
         client,
         params.order.userId,
         params.order.currency,
@@ -1584,39 +1656,31 @@ export class PostgresLedgerStore implements LedgerStore {
         walletDebited: true,
         walletRefunded: false
       };
-      const amountCents = Money.minorUnits(persistedOrder.amount);
-      // Plain INSERT (no ON CONFLICT DO UPDATE): any failure or constraint conflict rolls back the wallet debit.
-      await client.query(
-        `INSERT INTO hot_ledger.payment_orders
-         (order_id, agent_reference, user_id, purpose, payment_method, product_id, target, amount_cents, currency, account_type_id, status, provider_reference, recharge_reference, wallet_debited, wallet_refunded, created_at, updated_at, expires_at, data)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb)`,
-        [
-          persistedOrder.orderId,
-          persistedOrder.agentReference,
-          persistedOrder.userId ?? null,
-          persistedOrder.purpose,
-          persistedOrder.paymentMethod,
-          persistedOrder.productId ?? null,
-          persistedOrder.target ?? null,
-          amountCents,
-          persistedOrder.currency,
-          persistedOrder.accountTypeId,
-          persistedOrder.status,
-          persistedOrder.providerReference ?? null,
-          persistedOrder.rechargeReference ?? null,
-          true,
-          false,
-          persistedOrder.createdAt,
-          persistedOrder.updatedAt,
-          persistedOrder.expiresAt ?? null,
-          JSON.stringify(persistedOrder)
-        ]
-      );
-      if (params.claim) {
-        const { key, owner, hash, expiresAt } = params.claim;
-        // Never upsert a competitor's claim. A conflict rolls back both the order and debit.
-        await client.query('INSERT INTO hot_ledger.idempotency (key, expires_at, data) VALUES ($1, $2, $3::jsonb)',
-          [key, expiresAt, JSON.stringify({ owner, hash, expiresAt })]);
+      // The locked balance, order and optional new claim share a single
+      // statement. No ON CONFLICT overwrite. Check all row counts before
+      // COMMIT so any suppressed insert also rolls back the debit.
+      const claim = params.claim;
+      const result = await this.hotQuery(client, 'place_order', this.writeStock + `, placed AS (
+          INSERT INTO hot_ledger.payment_orders
+          (order_id, agent_reference, user_id, purpose, payment_method, product_id, target,
+           amount_cents, currency, account_type_id, status, provider_reference, recharge_reference,
+           wallet_debited, wallet_refunded, created_at, updated_at, expires_at, data)
+          SELECT $5, $6, id, $7, $8, $9, $10, $11, $12, $2, 'WALLET_DEBITED', $13, $14,
+                 true, false, $15, $16, $17, $18::jsonb FROM mirrored RETURNING order_id
+        ), claimed AS (
+          INSERT INTO hot_ledger.idempotency (key, expires_at, data)
+          SELECT $19::text, $20, $21::jsonb FROM placed WHERE $19::text IS NOT NULL RETURNING key
+        )
+        SELECT order_id, (SELECT key FROM claimed) AS claim_key FROM placed`,
+        [...adjusted.values, persistedOrder.orderId, persistedOrder.agentReference,
+          persistedOrder.purpose, persistedOrder.paymentMethod, persistedOrder.productId ?? null,
+          persistedOrder.target ?? null, Money.minorUnits(persistedOrder.amount), persistedOrder.currency,
+          persistedOrder.providerReference ?? null, persistedOrder.rechargeReference ?? null,
+          persistedOrder.createdAt, persistedOrder.updatedAt, persistedOrder.expiresAt ?? null,
+          JSON.stringify(persistedOrder), claim?.key ?? null, claim?.expiresAt ?? null,
+          claim ? JSON.stringify({ owner: claim.owner, hash: claim.hash, expiresAt: claim.expiresAt }) : null]);
+      if (result.rows[0]?.order_id !== persistedOrder.orderId || result.rows[0].claim_key !== (claim?.key ?? null)) {
+        throw new Error('Incomplete wallet order commit');
       }
       return { kind: 'created' as const, order: persistedOrder, balance: adjusted.balance };
     }).catch(error => {
@@ -1627,7 +1691,7 @@ export class PostgresLedgerStore implements LedgerStore {
 
   async transitionOrderToDispatching(orderId: string, nowIso = new Date().toISOString(), pilot?: PilotPolicy): Promise<boolean> {
     await this.ensureReady();
-    return this.transaction('BEGIN', async client => {
+    const arm = async (client: SqlClient) => {
       if (pilot) {
         const ctrl = await client.query(
           'SELECT purchases_paused FROM hot_ledger.system_controls WHERE singleton_id = 1 FOR SHARE'
@@ -1635,7 +1699,7 @@ export class PostgresLedgerStore implements LedgerStore {
         const release = await client.query(`SELECT meta->>'pilotRelease' AS id FROM hot_ledger.ledger_control WHERE singleton`);
         if (ctrl.rows[0]?.purchases_paused !== false || release.rows[0]?.id !== pilot.releaseId || !inPilotWindow(pilot)) return false;
       }
-      const res = await client.query(
+      const res = await this.hotQuery(client, 'arm_wallet',
         `UPDATE hot_ledger.payment_orders
          SET status = 'FULFILLMENT_PENDING',
              updated_at = $2::timestamptz,
@@ -1645,7 +1709,10 @@ export class PostgresLedgerStore implements LedgerStore {
         [orderId, nowIso]
       );
       return res.rows.length > 0;
-    });
+    };
+    // The conditional UPDATE commits before dispatch. The pilot also needs
+    // the pause lock and release check to be part of the same transaction.
+    return pilot ? this.transaction('BEGIN', arm) : this.withClient(arm);
   }
 
   private hydrateProviderEventRow(row: any): DbProviderEvent {
@@ -2151,29 +2218,23 @@ export class PostgresLedgerStore implements LedgerStore {
 
   async expireStaleReservations(nowIso: string): Promise<number> {
     await this.ensureReady();
-    return this.transaction('BEGIN', async client => {
-      const updated = await client.query(
-        `UPDATE hot_ledger.reservations
-         SET status = 'EXPIRED',
-             data = jsonb_set(data, '{status}', '"EXPIRED"'::jsonb)
-         WHERE status = 'RESERVED' AND expires_at <= $1::timestamptz
-         RETURNING reference`,
-        [nowIso]
-      );
-      if (updated.rows.length > 0) {
-        const refs = updated.rows.map(row => String(row.reference));
-        await client.query(
-          `UPDATE hot_ledger.payment_orders
-           SET status = 'EXPIRED',
-               updated_at = $2::timestamptz,
-               data = jsonb_set(jsonb_set(data, '{status}', '"EXPIRED"'::jsonb), '{updatedAt}', to_jsonb($2::text))
-           WHERE recharge_reference = ANY($1::text[])
-             AND status IN ('INITIATED', 'COLLECTION_PENDING')`,
-          [refs, nowIso]
-        );
-      }
-      return updated.rows.length;
-    });
+    // One atomic statement, including when the callback finds nothing due.
+    const result = await this.withClient(client => this.hotQuery(client, 'expire_reservations',
+      `WITH expired AS (
+         UPDATE hot_ledger.reservations
+         SET status = 'EXPIRED', data = jsonb_set(data, '{status}', '"EXPIRED"'::jsonb)
+         WHERE status = 'RESERVED' AND expires_at <= $1::text::timestamptz
+         RETURNING reference
+       ), linked AS (
+         UPDATE hot_ledger.payment_orders AS p
+         SET status = 'EXPIRED', updated_at = $1::text::timestamptz,
+             data = p.data || jsonb_build_object('status', 'EXPIRED', 'updatedAt', $1::text)
+         FROM expired
+         WHERE p.recharge_reference = expired.reference
+           AND p.status IN ('INITIATED', 'COLLECTION_PENDING')
+       )
+       SELECT count(*)::int AS total FROM expired`, [nowIso]));
+    return result.rows[0].total;
   }
 
   private async refundOrderSql(
@@ -2612,7 +2673,7 @@ export class PostgresLedgerStore implements LedgerStore {
     if (this.closed) return;
     this.closed = true;
     await Promise.allSettled([...this.ipCharges.values()].map(group => group.result));
-    await Promise.all([this.admissions.close(), this.audits.close()]);
+    await Promise.all([this.admissions.close(), this.userCharges.close(), this.audits.close()]);
     await this.checkouts?.close();
     await this.pool.end();
   }
