@@ -2,69 +2,84 @@ import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useHotTheme } from '../context/ThemeContext';
 import { Tokens } from '../theme/tokens';
+import { toneColors } from '../theme/componentColors';
 import { useConnectivity } from '../viewmodels/useConnectivity';
+import { useOutboxCount } from '../viewmodels/useOutboxCount';
+import { pendingOrdersText } from '../copy/plainWords';
+import { Icon, type IconName } from './ui/Icon';
 
 export function ConnectivityBanner({ onOpenVault }: { onOpenVault: () => void }) {
   const { colors } = useHotTheme();
   const connectivity = useConnectivity();
+  const pending = useOutboxCount();
+  const pendingText = pendingOrdersText(pending);
+  const healthy = connectivity.state === 'online' || connectivity.state === 'checking';
 
-  if (connectivity.state === 'online' || connectivity.state === 'checking') {
-    return null;
-  }
+  // Healthy and nothing saved on the phone: say nothing.
+  if (healthy && pending === 0) return null;
 
-  const copy =
-    connectivity.state === 'throttled'
+  const copy: { title: string; body: string; icon: IconName; tone: ReturnType<typeof toneColors> } = healthy
+    ? {
+        title: pending === 1 ? '1 order waiting to be sent' : `${pending} orders waiting to be sent`,
+        body: pendingText,
+        icon: 'clock',
+        tone: toneColors(colors, 'info')
+      }
+    : connectivity.state === 'throttled'
       ? {
-          title: 'Too many requests — pausing checks',
-          body: `The gateway asked us to wait ${connectivity.retryAfterSeconds || 60}s before retrying. Your saved Vault receipts remain available.`,
-          accent: Tokens.colors.zesaAmber
+          title: 'Busy right now. Please wait a moment',
+          body: `Too many requests were sent. We will try again in ${connectivity.retryAfterSeconds || 60} seconds. Your saved Vault receipts are still available.`,
+          icon: 'clock',
+          tone: toneColors(colors, 'warning')
         }
       : connectivity.state === 'degraded'
         ? {
-            title: 'Gateway temporarily degraded',
-            body: 'We are backing off automatically while the ledger recovers. Check Vault for already confirmed receipts.',
-            accent: Tokens.colors.zesaAmber
+            title: 'The service is slow at the moment',
+            body: 'We are trying again automatically. Check Vault for receipts that are already confirmed.',
+            icon: 'alert',
+            tone: toneColors(colors, 'warning')
           }
         : {
-            title: 'You appear offline',
-            body: 'Live purchases need a gateway connection. Saved Vault tokens and receipts stay available locally.',
-            accent: Tokens.colors.alertRed
+            title: 'You look offline',
+            body: 'You need a connection to buy. Saved tokens and receipts in Vault still work.',
+            icon: 'wifiOff',
+            tone: toneColors(colors, 'danger')
           };
 
   return (
     <View
       accessibilityRole="alert"
-      style={[
-        styles.banner,
-        {
-          backgroundColor: colors.surfaceElevated,
-          borderColor: copy.accent
-        }
-      ]}
+      style={[styles.banner, { backgroundColor: copy.tone.bg, borderColor: copy.tone.border, borderWidth: 2 }]}
     >
-      <View style={styles.textWrap}>
-        <Text style={[styles.title, { color: colors.textPrimary }]}>{copy.title}</Text>
-        <Text style={[styles.body, { color: colors.textSecondary }]}>{copy.body}</Text>
+      <View style={styles.head}>
+        <Icon name={copy.icon} size={22} color={copy.tone.text} />
+        <View style={styles.textWrap}>
+          <Text style={[styles.title, { color: copy.tone.text }]}>{copy.title}</Text>
+          <Text style={[styles.body, { color: copy.tone.text }]}>{copy.body}</Text>
+          {!healthy && pendingText ? <Text style={[styles.body, { color: copy.tone.text, fontWeight: '700' }]}>{pendingText}</Text> : null}
+        </View>
       </View>
       <View style={styles.actions}>
+        {!healthy ? (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Check the connection again"
+            disabled={connectivity.isChecking}
+            onPress={() => void connectivity.checkNow()}
+            style={[styles.button, { borderColor: copy.tone.text }]}
+          >
+            <Text style={[styles.buttonText, { color: copy.tone.text }]}>
+              {connectivity.isChecking ? 'Checking…' : 'Try again'}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityLabel="Retry gateway connection"
-          disabled={connectivity.isChecking}
-          onPress={() => void connectivity.checkNow()}
-          style={[styles.button, { borderColor: colors.surfaceBorderStrong }]}
-        >
-          <Text style={[styles.buttonText, { color: colors.textPrimary }]}>
-            {connectivity.isChecking ? 'Checking...' : 'Retry'}
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel="Open offline receipt vault"
+          accessibilityLabel="Open Vault"
           onPress={onOpenVault}
-          style={[styles.button, { borderColor: copy.accent }]}
+          style={[styles.button, { borderColor: copy.tone.text }]}
         >
-          <Text style={[styles.buttonText, { color: copy.accent }]}>Vault</Text>
+          <Text style={[styles.buttonText, { color: copy.tone.text }]}>Open Vault</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -79,7 +94,12 @@ const styles = StyleSheet.create({
     marginBottom: Tokens.spacing.md,
     gap: Tokens.spacing.sm
   },
+  head: {
+    flexDirection: 'row',
+    gap: Tokens.spacing.sm
+  },
   textWrap: {
+    flex: 1,
     gap: 2
   },
   title: {

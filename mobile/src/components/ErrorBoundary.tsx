@@ -1,6 +1,10 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text } from 'react-native';
+import { useHotTheme } from '../context/ThemeContext';
+import { Button } from './ui/Button';
+import { Icon } from './ui/Icon';
 import { Tokens } from '../theme/tokens';
+import { toneColors } from '../theme/componentColors';
 
 interface Props {
   children: ReactNode;
@@ -10,6 +14,33 @@ interface Props {
 interface State {
   hasError: boolean;
   error: Error | null;
+}
+
+/** Recovery card. A function component so it can read the active theme; the boundary itself must be a class. */
+function RecoveryCard({ error, onReset }: { error: Error | null; onReset: () => void }) {
+  const { colors } = useHotTheme();
+  const danger = toneColors(colors, 'danger');
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.background, justifyContent: 'center', alignItems: 'center', padding: 24 }}>
+      <View accessibilityRole="alert" style={{ backgroundColor: colors.surface, padding: 28, borderRadius: Tokens.radii.lg,
+        borderWidth: 1, borderColor: colors.surfaceBorderStrong, alignItems: 'center', maxWidth: 440, width: '100%' }}>
+        <View style={{ marginBottom: 12 }}><Icon name="shieldCheck" size={44} color={colors.accent} /></View>
+        <Text style={{ fontSize: 20, fontWeight: '800', color: colors.textPrimary, textAlign: 'center', marginBottom: 8 }}>
+          Something went wrong
+        </Text>
+        <Text style={{ fontSize: 16, color: colors.textSecondary, textAlign: 'center', lineHeight: 24, marginBottom: 16 }}>
+          This screen stopped working. Your wallet balance and the tokens saved in your Vault are safe. Restart the screen to carry on.
+        </Text>
+        {error && (
+          <View style={{ backgroundColor: danger.bg, padding: 10, borderRadius: Tokens.radii.sm, borderWidth: 1,
+            borderColor: danger.border, marginBottom: 16, width: '100%' }}>
+            <Text style={{ fontSize: 14, color: danger.text, fontFamily: 'monospace' }}>{error.message}</Text>
+          </View>
+        )}
+        <Button onPress={onReset} accessibilityLabel="Restart screen">Restart screen</Button>
+      </View>
+    </View>
+  );
 }
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -35,91 +66,9 @@ export class ErrorBoundary extends Component<Props, State> {
       if (this.props.fallback) {
         return this.props.fallback;
       }
-
-      return (
-        <View style={styles.container}>
-          <View style={styles.card}>
-            <Text style={styles.icon}>🛡️</Text>
-            <Text style={styles.title}>System Resiliency Recovery</Text>
-            <Text style={styles.message}>
-              An isolated interface exception occurred. Your persistent wallet ledger and offline vault tokens remain completely secure.
-            </Text>
-            {this.state.error && (
-              <View style={styles.errorBox}>
-                <Text style={styles.errorText}>{this.state.error.message}</Text>
-              </View>
-            )}
-            <TouchableOpacity style={styles.button} onPress={this.resetError}>
-              <Text style={styles.buttonText}>Restart Interface</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      );
+      return <RecoveryCard error={this.state.error} onReset={this.resetError} />;
     }
 
     return this.props.children;
   }
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Tokens.colors.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24
-  },
-  card: {
-    backgroundColor: Tokens.colors.surface,
-    padding: 28,
-    borderRadius: Tokens.radii.lg,
-    borderWidth: 1,
-    borderColor: Tokens.colors.border,
-    alignItems: 'center',
-    maxWidth: 440,
-    width: '100%'
-  },
-  icon: {
-    fontSize: 42,
-    marginBottom: 12
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: Tokens.colors.textPrimary,
-    textAlign: 'center',
-    marginBottom: 8
-  },
-  message: {
-    fontSize: 13,
-    color: Tokens.colors.textSecondary,
-    textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 16
-  },
-  errorBox: {
-    backgroundColor: '#000',
-    padding: 10,
-    borderRadius: Tokens.radii.sm,
-    borderWidth: 1,
-    borderColor: 'rgba(239, 68, 68, 0.4)',
-    marginBottom: 16,
-    width: '100%'
-  },
-  errorText: {
-    fontSize: 11,
-    color: '#EF4444',
-    fontFamily: 'monospace'
-  },
-  button: {
-    backgroundColor: Tokens.colors.hotRed,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: Tokens.radii.md
-  },
-  buttonText: {
-    color: '#FFF',
-    fontSize: 14,
-    fontWeight: '800'
-  }
-});

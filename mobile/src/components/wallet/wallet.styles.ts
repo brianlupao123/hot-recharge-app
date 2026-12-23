@@ -29,10 +29,10 @@ const createWalletStyles = (palette: HotPalette) => StyleSheet.create({
   },
   curBtnActive: {
     borderColor: palette.hotGold,
-    backgroundColor: 'rgba(245, 166, 35, 0.15)'
+    backgroundColor: palette.warningBg
   },
   curBtnText: {
-    fontSize: 12,
+    fontSize: 14,
     color: palette.textSecondary,
     fontWeight: '700'
   },
@@ -40,7 +40,7 @@ const createWalletStyles = (palette: HotPalette) => StyleSheet.create({
     color: palette.hotGold
   },
   methodLabel: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '700',
     color: palette.textSecondary,
     marginBottom: 8,
@@ -62,10 +62,10 @@ const createWalletStyles = (palette: HotPalette) => StyleSheet.create({
   },
   methodChipActive: {
     borderColor: palette.hotGold,
-    backgroundColor: 'rgba(245, 166, 35, 0.15)'
+    backgroundColor: palette.warningBg
   },
   methodText: {
-    fontSize: 12,
+    fontSize: 14,
     color: palette.textSecondary,
     fontWeight: '600'
   },
@@ -81,7 +81,7 @@ const createWalletStyles = (palette: HotPalette) => StyleSheet.create({
     alignItems: 'flex-start'
   },
   signOutBtn: {
-    borderColor: 'rgba(239, 68, 68, 0.4)'
+    borderColor: palette.dangerBorder
   }
 });
 

@@ -20,6 +20,9 @@ export function TabItem({ label, icon, active, onPress }: TabItemProps) {
     <TouchableOpacity
       activeOpacity={0.7}
       onPress={onPress}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: !!active }}
+      accessibilityLabel={label}
       style={[styles.tabItem, active && styles.activeTabItem]}
     >
       {icon && <View style={styles.tabIcon}>{icon}</View>}
@@ -74,12 +77,13 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: Tokens.spacing.md,
-    borderBottomWidth: 2,
+    minHeight: 48,
+    borderBottomWidth: 3,
     borderBottomColor: 'transparent',
     gap: Tokens.spacing.xs
   },
   activeTabItem: {
-    borderBottomColor: palette.primary
+    borderBottomColor: palette.accent
   },
   tabIcon: {
     marginRight: 4
@@ -90,7 +94,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     color: palette.textMuted
   },
   activeTabLabel: {
-    color: palette.textPrimary,
+    color: palette.accent,
     fontWeight: '800'
   }
 });

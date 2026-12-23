@@ -25,7 +25,7 @@ export function DashboardHeader({ user, currency, onToggleCurrency }: DashboardH
           {displayPhone ? `${displayName} (${displayPhone})` : displayName}
         </Text>
       </View>
-      <ThemeToggle />
+      <ThemeToggle compact />
       <TouchableOpacity
         style={dashboardStyles.currencyToggle}
         onPress={onToggleCurrency}

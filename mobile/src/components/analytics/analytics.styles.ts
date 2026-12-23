@@ -23,12 +23,12 @@ const createAnalyticsStyles = (palette: HotPalette) => StyleSheet.create({
     marginBottom: 6
   },
   barLabel: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '600',
     color: palette.textPrimary
   },
   barVal: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '700',
     color: palette.textSecondary
   },
@@ -69,10 +69,10 @@ const createAnalyticsStyles = (palette: HotPalette) => StyleSheet.create({
   },
   tokenPillActive: {
     borderColor: palette.hotGold,
-    backgroundColor: 'rgba(245, 166, 35, 0.15)'
+    backgroundColor: palette.warningBg
   },
   tokenPillText: {
-    fontSize: 11,
+    fontSize: 14,
     color: palette.textSecondary
   },
   tokenPillTextActive: {
@@ -80,8 +80,8 @@ const createAnalyticsStyles = (palette: HotPalette) => StyleSheet.create({
     fontWeight: '700'
   },
   taxInvoiceCard: {
-    borderColor: 'rgba(245, 166, 35, 0.35)',
-    backgroundColor: '#0A0C10',
+    borderColor: palette.warningBorder,
+    backgroundColor: palette.surfaceElevated,
     borderWidth: 1.5
   },
   invoiceHeader: {
@@ -90,26 +90,26 @@ const createAnalyticsStyles = (palette: HotPalette) => StyleSheet.create({
     alignItems: 'flex-start'
   },
   invoiceCompany: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '800',
     color: palette.textPrimary,
     letterSpacing: 0.5
   },
   invoiceTaxTag: {
-    fontSize: 10,
+    fontSize: 14,
     fontWeight: '900',
     color: palette.hotGold,
     letterSpacing: 1,
     marginTop: 2
   },
   invoiceRef: {
-    fontSize: 11,
+    fontSize: 14,
     fontFamily: 'monospace',
     color: palette.textMuted
   },
   divider: {
     height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: palette.surfaceBorder,
     marginVertical: Tokens.spacing.sm
   },
   shareInvoiceBtn: {

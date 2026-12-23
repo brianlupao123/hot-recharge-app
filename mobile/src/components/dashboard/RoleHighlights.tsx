@@ -6,10 +6,10 @@ import type { AccountCategory } from '../../domain/entities/session';
 import { getFinanceSummary } from '../../data/repositories/assistantRepository';
 
 const profiles = {
-  Individuals: { title: 'Personal recharges', actions: [['Buy ZESA', 'ZESA'], ['Buy airtime', 'Airtime'], ['Open Vault', 'Vault']] },
-  Retail: { title: 'Vendor tools', actions: [['Open reseller till', 'Agent'], ['Turn on Sunlight mode', 'sunlight']] },
-  Corporates: { title: 'Business operations', actions: [['Manage meter fleet', 'Fleet'], ['Reports and fiscal invoices', 'Analytics']] },
-  'API Users': { title: 'Gateway operations', actions: [['Browse V3 catalog', 'Catalog'], ['View StockAccounts', 'Wallet'], ['Check reconciliation', 'reconciliation']] }
+  Individuals: { title: 'Quick actions', actions: [['Buy ZESA', 'ZESA'], ['Buy airtime', 'Airtime'], ['Open Vault', 'Vault']] },
+  Retail: { title: 'Quick actions for your shop', actions: [['Open reseller POS', 'Agent'], ['Use Sunlight mode outdoors', 'sunlight']] },
+  Corporates: { title: 'Quick actions for your business', actions: [['Manage meter fleet', 'Fleet'], ['Reports and tax receipts', 'Analytics']] },
+  'API Users': { title: 'Quick actions for integrations', actions: [['Browse all products', 'Catalog'], ['View wallets', 'Wallet'], ['Check reconciliation', 'reconciliation']] }
 } as const;
 
 export function RoleHighlights({ role, navigate }: { role?: AccountCategory; navigate: (route: string) => void }) {
@@ -23,7 +23,7 @@ export function RoleHighlights({ role, navigate }: { role?: AccountCategory; nav
     setWorking(true);
     try {
       const report = await getFinanceSummary();
-      setFinance(report.counts.SUCCESS + ' settled · ' + report.counts.RESERVED + ' reserved · ' + report.counts.FAILED + ' failed');
+      setFinance(report.counts.SUCCESS + ' completed, ' + report.counts.RESERVED + ' on hold, ' + report.counts.FAILED + ' failed');
     } catch (error) {
       setFinance(error instanceof Error ? error.message : 'Reconciliation is unavailable.');
     } finally { setWorking(false); }

@@ -190,7 +190,7 @@ const createStyles = (palette: HotPalette) =>
   StyleSheet.create({
     summaryCard: {
       marginBottom: Tokens.spacing.lg,
-      borderColor: 'rgba(245, 166, 35, 0.4)'
+      borderColor: palette.warningBorder
     },
     summaryRow: {
       flexDirection: 'row',
@@ -198,7 +198,7 @@ const createStyles = (palette: HotPalette) =>
       alignItems: 'center'
     },
     summaryLabel: {
-      fontSize: 11,
+      fontSize: 14,
       color: palette.textSecondary
     },
     summaryCount: {
@@ -225,7 +225,7 @@ const createStyles = (palette: HotPalette) =>
       color: palette.textPrimary
     },
     toggleAllText: {
-      fontSize: 13,
+      fontSize: 14,
       fontWeight: '700',
       color: palette.hotGold
     },
@@ -234,13 +234,13 @@ const createStyles = (palette: HotPalette) =>
       marginBottom: Tokens.spacing.lg
     },
     batchResultCard: {
-      borderColor: 'rgba(16, 185, 129, 0.35)',
+      borderColor: palette.successBorder,
       marginBottom: Tokens.spacing.lg
     },
     tokenLine: {
       paddingVertical: 10,
       borderBottomWidth: 1,
-      borderBottomColor: 'rgba(255,255,255,0.08)'
+      borderBottomColor: palette.surfaceBorder
     },
     tokenLineTop: {
       flexDirection: 'row',
@@ -249,7 +249,7 @@ const createStyles = (palette: HotPalette) =>
       marginBottom: 4
     },
     tokenLineMeter: {
-      fontSize: 13,
+      fontSize: 14,
       fontWeight: '700',
       color: palette.textPrimary
     },
@@ -261,7 +261,7 @@ const createStyles = (palette: HotPalette) =>
       marginVertical: 4
     },
     tokenLineReceipt: {
-      fontSize: 11,
+      fontSize: 14,
       color: palette.textSecondary
     }
   });

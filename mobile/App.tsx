@@ -8,6 +8,7 @@ import { CustomDarkTheme } from './src/theme/theme';
 import { ThemeProvider, useHotTheme } from './src/context/ThemeContext';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { WalletProvider } from './src/context/WalletContext';
+import { ToastProvider } from './src/context/ToastContext';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import AppNavigator from './src/navigation/AppNavigator';
 
@@ -30,7 +31,7 @@ function NavShell() {
             return `${title} — HOT Recharge Zimbabwe`;
           }
         }}
-        theme={{ ...navigation, colors: { ...navigation.colors, primary: colors.primary,
+        theme={{ ...navigation, colors: { ...navigation.colors, primary: colors.accent,
           background: colors.background, card: colors.surface, text: colors.textPrimary, border: colors.surfaceBorder } }}>
         <StatusBar style={sunlight ? 'dark' : 'light'} />
         <AppNavigator />
@@ -50,7 +51,9 @@ function ThemedApp() {
       <ErrorBoundary>
         <AuthProvider>
           <WalletProvider>
-            <NavShell />
+            <ToastProvider>
+              <NavShell />
+            </ToastProvider>
           </WalletProvider>
         </AuthProvider>
       </ErrorBoundary>

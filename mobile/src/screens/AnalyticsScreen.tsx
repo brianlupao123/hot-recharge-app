@@ -30,12 +30,12 @@ export default function AnalyticsScreen() {
               padding: 12,
               borderRadius: 10,
               marginBottom: Tokens.spacing.md,
-              backgroundColor: 'rgba(245, 166, 35, 0.12)',
+              backgroundColor: palette.warningBg,
               borderWidth: 1,
-              borderColor: 'rgba(245, 166, 35, 0.35)'
+              borderColor: palette.warningBorder
             }}
           >
-            <Text style={{ color: palette.textPrimary, fontSize: 12, fontWeight: '700' }}>
+            <Text style={{ color: palette.textPrimary, fontSize: 14, fontWeight: '700' }}>
               Partial Offline Report — showing cached device records only. Connect online for authoritative server totals.
             </Text>
           </View>
@@ -57,7 +57,7 @@ export default function AnalyticsScreen() {
             value={vm.analytics ? 'USD ' + vm.analytics.monthlySavingsLifeline.toFixed(2) : '—'}
             subtitle="Tier 1 Subsidized Tariff Estimate"
             valueColor={palette.zesaGreen}
-            borderColor="rgba(16, 185, 129, 0.4)"
+            borderColor={palette.successBorder}
           />
         </View>
 

@@ -29,7 +29,7 @@ export function PageHeader({ title, subtitle, badges }: PageHeaderProps) {
           ))}
         </View>
       )}
-      <Text style={styles.title}>{title}</Text>
+      <Text accessibilityRole="header" style={styles.title}>{title}</Text>
       {subtitle ? <Text style={styles.sub}>{subtitle}</Text> : null}
     </View>
   );

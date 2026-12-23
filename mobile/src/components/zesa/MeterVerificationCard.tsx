@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text } from 'react-native';
-import { Card, Input, Button, Badge } from '../ui';
+import { Card, Input, Button, Badge, Icon } from '../ui';
 import { useZesaStyles } from './zesa.styles';
+import { useHotTheme } from '../../context/ThemeContext';
 
 export interface MeterVerificationCardProps {
   error?: string;
@@ -25,13 +26,14 @@ export function MeterVerificationCard({
   onScanPress
 }: MeterVerificationCardProps) {
   const zesaStyles = useZesaStyles();
+  const { colors: palette } = useHotTheme();
   return (
     <Card style={{ marginBottom: 16 }}>
       <Card.Header>
         <View style={zesaStyles.cardHeaderBetween}>
           <Card.Title>ZETDC Prepaid Meter</Card.Title>
-          <Button variant="outline" size="sm" onPress={onScanPress}>
-            📷 Scan Card
+          <Button variant="outline" size="sm" iconName="camera" onPress={onScanPress}>
+            Scan card
           </Button>
         </View>
         <Card.Description>Enter 11-digit meter number for mandatory holder verification</Card.Description>
@@ -60,7 +62,7 @@ export function MeterVerificationCard({
         )}
 
         {verificationUnavailable && !validating && (
-          <View style={[zesaStyles.verifiedBox, { borderColor: 'rgba(245, 166, 35, 0.45)' }]}>
+          <View style={[zesaStyles.verifiedBox, { borderColor: palette.warningBorder }]}>
             <Badge variant="warning" label="VERIFICATION UNAVAILABLE" size="sm" />
             <Text style={[zesaStyles.verifiedAddress, { marginTop: 6 }]}>{verificationUnavailable}</Text>
           </View>
@@ -69,7 +71,10 @@ export function MeterVerificationCard({
         {customerInfo && customerInfo.isValid && (
           <View style={zesaStyles.verifiedBox}>
             <View style={zesaStyles.verifiedTop}>
-              <Text style={zesaStyles.verifiedName}>✓ {customerInfo.customerName}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                <Icon name="checkCircle" size={20} color={palette.successText} />
+                <Text style={[zesaStyles.verifiedName, { flexShrink: 1 }]}>{customerInfo.customerName}</Text>
+              </View>
               <Badge variant="success" label="VERIFIED METER" size="sm" />
             </View>
             {customerInfo.address && (
@@ -82,11 +87,14 @@ export function MeterVerificationCard({
         )}
 
         {customerInfo && !customerInfo.isValid && (
-          <View style={[zesaStyles.verifiedBox, { borderColor: 'rgba(239, 68, 68, 0.5)' }]}>
+          <View style={[zesaStyles.verifiedBox, { borderColor: palette.dangerBorder }]}>
             <View style={zesaStyles.verifiedTop}>
-              <Text style={[zesaStyles.verifiedName, { color: '#EF4444' }]}>
-                ✕ {customerInfo.customerName || 'Meter not verified'}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                <Icon name="xCircle" size={20} color={palette.dangerText} />
+                <Text style={[zesaStyles.verifiedName, { color: palette.dangerText, flexShrink: 1 }]}>
+                  {customerInfo.customerName || 'Meter not verified'}
+                </Text>
+              </View>
               <Badge variant="error" label="INVALID METER" size="sm" />
             </View>
           </View>

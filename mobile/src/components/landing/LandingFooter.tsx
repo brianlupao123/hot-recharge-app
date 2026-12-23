@@ -22,13 +22,12 @@ export function LandingFooter() {
             HOT<Text style={{ color: palette.textPrimary }}>recharge</Text>
           </Text>
           <Text style={styles.brandSub}>
-            Next-Generation Zimbabwean Utility & Airtime Infrastructure
+            Electricity, airtime and bill payments for Zimbabwe
           </Text>
         </View>
 
         <View style={styles.metaCol}>
-          <Text style={styles.metaText}>Support & Inquiries: +263 78 452 9134</Text>
-          <Text style={styles.metaText}>Africa University Engineering Partnership</Text>
+          <Text style={styles.metaText}>Need help? Contact support from the Settings screen after you sign in.</Text>
           <Text style={styles.copyText}>© {new Date().getFullYear()} HOT Recharge. All rights reserved.</Text>
         </View>
       </Container>
@@ -59,7 +58,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   brandTitle: {
     fontSize: Tokens.typography.h3.fontSize,
     fontWeight: '900',
-    color: palette.primary,
+    color: palette.hotRed, // logotype
     marginBottom: Tokens.spacing.xs
   },
   brandSub: {
@@ -76,7 +75,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   },
   copyText: {
     color: palette.textMuted,
-    fontSize: 11,
+    fontSize: 14,
     marginTop: Tokens.spacing.xs
   }
 });

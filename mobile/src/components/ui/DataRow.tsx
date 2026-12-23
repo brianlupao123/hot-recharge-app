@@ -24,13 +24,17 @@ export function DataRow({
 }: DataRowProps) {
   const { colors: palette } = useHotTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
+  // Long values (names, meter numbers, institutions) get their own line so they never collide with the label on narrow phones.
+  const stacked = typeof value === 'string' && (value.length > 24 || label.length + value.length > 38);
   return (
-    <View style={[styles.row, highlight ? styles.highlightRow : null, style]}>
-      <Text style={[styles.label, highlight ? styles.highlightLabel : null]}>{label}</Text>
+    <View style={[styles.row, stacked ? styles.rowStacked : null, highlight ? styles.highlightRow : null, style]}>
+      <Text style={[styles.label, stacked ? styles.labelStacked : null, highlight ? styles.highlightLabel : null]}>{label}</Text>
       {typeof value === 'string' ? (
         <Text
+          selectable
           style={[
             styles.value,
+            stacked ? styles.valueStacked : null,
             valueColor ? { color: valueColor } : null,
             isMonospace ? styles.monospace : null,
             highlight ? styles.highlightValue : null
@@ -53,17 +57,30 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     gap: 12,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.05)'
+    borderBottomColor: palette.surfaceBorder
+  },
+  rowStacked: {
+    flexDirection: 'column',
+    gap: 2
+  },
+  labelStacked: {
+    maxWidth: '100%'
+  },
+  valueStacked: {
+    flex: 0,
+    textAlign: 'left',
+    alignSelf: 'stretch'
   },
   label: {
-    fontSize: 13,
+    fontSize: 14,
     color: palette.textSecondary,
     fontWeight: '500',
     flexShrink: 0,
     maxWidth: '46%'
   },
   value: {
-    fontSize: 13,
+    fontVariant: ['tabular-nums'],
+    fontSize: 16,
     color: palette.textPrimary,
     fontWeight: '700',
     flex: 1,
@@ -79,9 +96,9 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     paddingVertical: 10
   },
   highlightLabel: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '800',
-    color: '#FFFFFF'
+    color: palette.textPrimary
   },
   highlightValue: {
     fontSize: 17,

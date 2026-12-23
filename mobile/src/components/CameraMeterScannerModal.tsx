@@ -3,7 +3,7 @@ import type { HotPalette } from '../theme/sunlightVendorTheme';
 import { useHotTheme } from '../context/ThemeContext';
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Dialog, Portal, Button } from 'react-native-paper';
+import { Dialog, Button, Icon } from './ui';
 import { Colors } from '../theme/theme';
 
 interface Props {
@@ -11,6 +11,12 @@ interface Props {
   onDismiss: () => void;
   onMeterScanned: (meterNumber: string) => void;
 }
+
+const SAMPLE_CARDS = [
+  { name: 'Sample meter card 1', code: '04192837461' },
+  { name: 'Sample meter card 2', code: '37194820194' },
+  { name: 'Sample meter card 3', code: '14920194821' }
+];
 
 export default function CameraMeterScannerModal({ visible, onDismiss, onMeterScanned }: Props) {
   const { colors: palette } = useHotTheme();
@@ -33,61 +39,48 @@ export default function CameraMeterScannerModal({ visible, onDismiss, onMeterSca
   };
 
   return (
-    <Portal>
-      <Dialog visible={visible} onDismiss={onDismiss} style={styles.dialog}>
-        <Dialog.Title style={styles.title}>📷 Scan ZETDC Meter Card</Dialog.Title>
-        <Dialog.Content>
-          <Text style={styles.sub}>
-            Point your camera at the barcode or numeric card on your prepaid meter. Zero typing in the dark.
-          </Text>
+    <Dialog
+      visible={visible}
+      title="Scan ZETDC meter card"
+      onDismiss={onDismiss}
+      actions={<Button variant="outline" onPress={onDismiss}>Cancel</Button>}
+    >
+      <Text style={styles.sub}>
+        Point your camera at the barcode or numeric card on your prepaid meter. Zero typing in the dark.
+      </Text>
 
-          {/* Camera Viewfinder Mockup */}
-          <View style={styles.viewfinder}>
-            <View style={styles.scanReticle}>
-              <View style={[styles.corner, styles.tl]} />
-              <View style={[styles.corner, styles.tr]} />
-              <View style={[styles.corner, styles.bl]} />
-              <View style={[styles.corner, styles.br]} />
-              {scanning && <View style={styles.laserLine} />}
-              <Text style={styles.reticleText}>
-                {scanning ? '🔍 Scanning Meter Barcode / OCR...' : '⚡ Meter Detected!'}
-              </Text>
-            </View>
+      {/* Camera viewfinder preview */}
+      <View style={styles.viewfinder}>
+        <View style={styles.scanReticle}>
+          <View style={[styles.corner, styles.tl]} />
+          <View style={[styles.corner, styles.tr]} />
+          <View style={[styles.corner, styles.bl]} />
+          <View style={[styles.corner, styles.br]} />
+          {scanning && <View style={styles.laserLine} />}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Icon name={scanning ? 'search' : 'checkCircle'} size={18} color={palette.hotGold} />
+            <Text style={styles.reticleText}>
+              {scanning ? 'Scanning the meter card…' : 'Meter detected'}
+            </Text>
           </View>
+        </View>
+      </View>
 
-          {/* 1-Tap Fast Scan Presets */}
-          <Text style={styles.presetTitle}>Or Choose Scanned Card:</Text>
-          <TouchableOpacity
-            style={styles.presetItem}
-            onPress={() => selectMeter('04192837461')}
-          >
-            <Text style={styles.presetName}>Home Meter Card (Brian Lupao)</Text>
-            <Text style={styles.presetCode}>04192837461</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.presetItem}
-            onPress={() => selectMeter('37194820194')}
-          >
-            <Text style={styles.presetName}>AU Lab 3 Card (Africa University)</Text>
-            <Text style={styles.presetCode}>37194820194</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.presetItem}
-            onPress={() => selectMeter('14920194821')}
-          >
-            <Text style={styles.presetName}>Fairview Cottage Card (Tendai M)</Text>
-            <Text style={styles.presetCode}>14920194821</Text>
-          </TouchableOpacity>
-        </Dialog.Content>
-        <Dialog.Actions>
-          <Button onPress={onDismiss} textColor={palette.hotRed}>
-            Cancel
-          </Button>
-        </Dialog.Actions>
-      </Dialog>
-    </Portal>
+      {/* One-tap sample cards for demonstrations */}
+      <Text style={styles.presetTitle}>Or choose a sample card</Text>
+      {SAMPLE_CARDS.map(card => (
+        <TouchableOpacity
+          key={card.code}
+          style={styles.presetItem}
+          accessibilityRole="button"
+          accessibilityLabel={`Use ${card.name}, meter ${card.code}`}
+          onPress={() => selectMeter(card.code)}
+        >
+          <Text style={styles.presetName}>{card.name}</Text>
+          <Text style={styles.presetCode}>{card.code}</Text>
+        </TouchableOpacity>
+      ))}
+    </Dialog>
   );
 }
 
@@ -105,12 +98,12 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   },
   sub: {
     color: palette.textSecondary,
-    fontSize: 12,
+    fontSize: 14,
     marginBottom: 12
   },
   viewfinder: {
     height: 150,
-    backgroundColor: '#000000',
+    backgroundColor: palette.viewfinder,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: palette.border,
@@ -123,7 +116,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     width: '80%',
     height: 90,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    borderColor: palette.surfaceBorderStrong,
     justifyContent: 'center',
     alignItems: 'center',
     position: 'relative'
@@ -137,7 +130,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   },
   reticleText: {
     color: palette.hotGold,
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '700'
   },
   corner: {
@@ -151,7 +144,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   bl: { bottom: -2, left: -2, borderBottomWidth: 2, borderLeftWidth: 2 },
   br: { bottom: -2, right: -2, borderBottomWidth: 2, borderRightWidth: 2 },
   presetTitle: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '700',
     color: palette.textPrimary,
     marginBottom: 8
@@ -168,11 +161,11 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     borderColor: palette.border
   },
   presetName: {
-    fontSize: 12,
+    fontSize: 14,
     color: palette.textPrimary
   },
   presetCode: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '800',
     color: palette.hotGold,
     fontFamily: 'monospace'

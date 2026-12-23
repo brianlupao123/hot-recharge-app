@@ -4,6 +4,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { Container, Card, Button, Tabs, Badge, PageHeader, KeyboardSafeScroll } from '../components/ui';
 import { Tokens } from '../theme/tokens';
+import { SCREEN_COPY } from '../copy/plainWords';
 import { useAirtimeViewModel } from '../viewmodels/useAirtimeViewModel';
 
 import { CarrierInputCard } from '../components/airtime/CarrierInputCard';
@@ -17,21 +18,17 @@ export default function AirtimeScreen({ route }: any) {
   const header = (
     <View style={{ paddingTop: Tokens.spacing.lg }}>
         <PageHeader
-          title="Airtime, Bundles & PIN Vouchers"
-          subtitle="MVVM-powered HOT Recharge V3 integration featuring recommended Product #100 USD Pinless, MNO auto-detection, dynamic bundles, and 16-digit PINs."
-          badges={[
-            { label: 'PRODUCT #100 PINLESS READY', variant: 'brand' },
-            { label: 'ECONET • NETONE • TELECEL', variant: 'success' }
-          ]}
+          title={SCREEN_COPY.airtime.title}
+          subtitle={SCREEN_COPY.airtime.subtitle}
         />
 
         <View style={{ marginBottom: Tokens.spacing.lg }}>
           <Tabs
             tabs={[
-              { id: 'universal_100', label: 'Product #100' },
-              { id: 'airtime', label: 'By Carrier' },
-              { id: 'bundles', label: 'Data Bundles' },
-              { id: 'pins', label: 'PIN Vouchers' }
+              { id: 'universal_100', label: 'Any network' },
+              { id: 'airtime', label: 'By network' },
+              { id: 'bundles', label: 'Data bundles' },
+              { id: 'pins', label: 'PIN vouchers' }
             ]}
             activeTab={vm.mode}
             onTabChange={(k) => vm.setMode(k as any)}
@@ -54,7 +51,7 @@ export default function AirtimeScreen({ route }: any) {
             <Card.Header>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                 <Text style={{ color: palette.textPrimary, fontSize: 15, fontWeight: '800' }}>
-                  Select PIN Denomination (/query/stock/35)
+                  Choose a PIN voucher value
                 </Text>
                 <Badge label="DISPENSES 16-DIGIT PIN" variant="warning" size="sm" />
               </View>
@@ -70,17 +67,17 @@ export default function AirtimeScreen({ route }: any) {
                       padding: 12,
                       borderRadius: 10,
                       marginBottom: 8,
-                      backgroundColor: active ? 'rgba(245, 166, 35, 0.14)' : '#0D1016',
-                      borderWidth: 1,
-                      borderColor: active ? palette.hotGold : 'rgba(255,255,255,0.08)',
+                      backgroundColor: active ? palette.accentSubtle : palette.surfaceElevated,
+                      borderWidth: active ? 2 : 1,
+                      borderColor: active ? palette.accent : palette.surfaceBorder,
                       flexDirection: 'row',
                       justifyContent: 'space-between',
                       alignItems: 'center'
                     }}
                   >
                     <View>
-                      <Text style={{ color: palette.textPrimary, fontWeight: '700', fontSize: 13 }}>{item.name}</Text>
-                      <Text style={{ color: palette.textMuted, fontSize: 11 }}>{item.description}</Text>
+                      <Text style={{ color: palette.textPrimary, fontWeight: '700', fontSize: 14 }}>{item.name}</Text>
+                      <Text style={{ color: palette.textMuted, fontSize: 14 }}>{item.description}</Text>
                     </View>
                     <Text style={{ color: palette.hotGold, fontWeight: '900', fontSize: 14 }}>
                       ${Number(item.amount).toFixed(2)}
@@ -114,17 +111,17 @@ export default function AirtimeScreen({ route }: any) {
             ? `Send Bundle to ${vm.phoneNumber}`
             : vm.mode === 'pins'
             ? `Generate PIN Voucher (${vm.selectedPinCode})`
-            : `Recharge ${vm.phoneNumber} via Product #${vm.carrier.productId}`}
+            : `Recharge ${vm.phoneNumber} on ${vm.carrier.name ?? 'this network'}`}
         </Button>
 
         {vm.lastReceipt?.pin && (
           <Card style={{ marginTop: Tokens.spacing.md, borderColor: palette.hotGold }}>
             <Card.Content>
-              <Text style={{ color: palette.hotGold, fontWeight: '800', fontSize: 12 }}>LAST DISPENSED PIN VOUCHER</Text>
-              <Text style={{ color: '#FFF', fontFamily: 'monospace', fontSize: 20, fontWeight: '900', marginTop: 6 }}>
+              <Text style={{ color: palette.hotGold, fontWeight: '800', fontSize: 14 }}>LAST DISPENSED PIN VOUCHER</Text>
+              <Text style={{ color: palette.textPrimary, fontFamily: 'monospace', fontSize: 20, fontWeight: '900', marginTop: 6 }}>
                 {vm.lastReceipt.pin}
               </Text>
-              <Text style={{ color: palette.textSecondary, fontSize: 11, marginTop: 4 }}>
+              <Text style={{ color: palette.textSecondary, fontSize: 14, marginTop: 4 }}>
                 Serial: {vm.lastReceipt.pinSerial} • Saved to Vault
               </Text>
             </Card.Content>

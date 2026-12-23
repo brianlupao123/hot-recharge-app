@@ -3,7 +3,7 @@ import type { HotPalette } from '../../theme/sunlightVendorTheme';
 import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Card, Input, Badge, Button } from '../ui';
+import { Card, Input, Badge, Button, Icon } from '../ui';
 import type { Currency, SavedMeter } from '../../domain/entities/recharge';
 import { Tokens } from '../../theme/tokens';
 
@@ -44,7 +44,7 @@ export function MeterFleetItem({
             accessibilityLabel={`Select meter ${meter.meterNumber}`}
           >
             <View style={[styles.checkboxBox, isSelected && styles.checkboxBoxActive]}>
-              {isSelected && <Text style={styles.checkMark}>✓</Text>}
+              {isSelected && <Icon name="check" size={16} color={palette.textInverse} strokeWidth={3} />}
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.nickname}>{meter.nickname}</Text>
@@ -86,8 +86,9 @@ const createStyles = (palette: HotPalette) =>
       marginBottom: Tokens.spacing.sm
     },
     meterCardSelected: {
-      borderColor: palette.hotRed,
-      backgroundColor: 'rgba(229, 25, 55, 0.05)'
+      borderColor: palette.accent,
+      borderWidth: 2,
+      backgroundColor: palette.accentSubtle
     },
     meterHeader: {
       flexDirection: 'row',
@@ -104,18 +105,18 @@ const createStyles = (palette: HotPalette) =>
       height: 24,
       borderRadius: 6,
       borderWidth: 2,
-      borderColor: palette.textMuted,
+      borderColor: palette.controlBorder,
       alignItems: 'center',
       justifyContent: 'center',
       marginTop: 2
     },
     checkboxBoxActive: {
-      backgroundColor: palette.hotRed,
-      borderColor: palette.hotRed
+      backgroundColor: palette.accent,
+      borderColor: palette.accent
     },
     checkMark: {
-      color: '#FFFFFF',
-      fontSize: 13,
+      color: palette.textInverse,
+      fontSize: 14,
       fontWeight: '900'
     },
     nickname: {
@@ -124,13 +125,13 @@ const createStyles = (palette: HotPalette) =>
       color: palette.textPrimary
     },
     meterNumber: {
-      fontSize: 12,
+      fontSize: 14,
       color: palette.hotGold,
       fontWeight: '700',
       marginTop: 2
     },
     customerName: {
-      fontSize: 12,
+      fontSize: 14,
       color: palette.textSecondary,
       marginTop: 2
     },
@@ -138,6 +139,6 @@ const createStyles = (palette: HotPalette) =>
       marginTop: Tokens.spacing.md,
       paddingTop: Tokens.spacing.sm,
       borderTopWidth: 1,
-      borderTopColor: 'rgba(255, 255, 255, 0.08)'
+      borderTopColor: palette.surfaceBorder
     }
   });

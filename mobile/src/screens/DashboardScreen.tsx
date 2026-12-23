@@ -1,24 +1,20 @@
 import { useHotTheme } from '../context/ThemeContext';
 import { ConnectivityBanner } from '../components/ConnectivityBanner';
-import { CopilotDrawer } from '../components/CopilotDrawer';
 import { RoleHighlights } from '../components/dashboard/RoleHighlights';
-import { Button } from '../components/ui';
 import React from 'react';
 import { View, RefreshControl } from 'react-native';
 import { Container, KeyboardSafeScroll } from '../components/ui';
 import { Tokens } from '../theme/tokens';
 import { useDashboardViewModel } from '../viewmodels/useDashboardViewModel';
-import ExecutiveSpeedBar from '../components/ExecutiveSpeedBar';
 
 import { DashboardHeader } from '../components/dashboard/DashboardHeader';
 import { WalletBalanceBanner } from '../components/dashboard/WalletBalanceBanner';
 import { ServiceGrid } from '../components/dashboard/ServiceGrid';
-import { EnterpriseSystemsGrid } from '../components/dashboard/EnterpriseSystemsGrid';
 import { RecentPurchasesCard } from '../components/dashboard/RecentPurchasesCard';
 
+/** Home: wallet first, then the main services, then recent items. Everything else is under More. */
 export default function DashboardScreen({ navigation }: any) {
   const { colors: palette } = useHotTheme();
-  const [copilot, setCopilot] = React.useState(false);
   const {
     user,
     currency,
@@ -33,21 +29,12 @@ export default function DashboardScreen({ navigation }: any) {
 
   return (
     <KeyboardSafeScroll
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.hotGold} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.accent} />}
     >
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
-        <DashboardHeader
-          user={user}
-          currency={currency}
-          onToggleCurrency={toggleCurrency}
-        />
+        <DashboardHeader user={user} currency={currency} onToggleCurrency={toggleCurrency} />
 
-        <RoleHighlights role={user?.accountType} navigate={(screen) => navigation.navigate(screen)} />
         <ConnectivityBanner onOpenVault={() => navigation.navigate('Vault')} />
-        <Button variant="secondary" onPress={() => setCopilot(true)}>HOT Copilot</Button>
-        <CopilotDrawer visible={copilot} onClose={() => setCopilot(false)} onNavigate={(screen) => navigation.navigate(screen)} />
-
-        <ExecutiveSpeedBar navigation={navigation} />
 
         <WalletBalanceBanner
           user={user}
@@ -58,14 +45,11 @@ export default function DashboardScreen({ navigation }: any) {
           onDepositPress={() => navigation.navigate('Wallet')}
         />
 
+        <RoleHighlights role={user?.accountType} navigate={(screen) => navigation.navigate(screen)} />
+
         <ServiceGrid onNavigate={(screen, params) => navigation.navigate(screen, params)} />
 
-        <EnterpriseSystemsGrid onNavigate={(screen) => navigation.navigate(screen)} />
-
-        <RecentPurchasesCard
-          vaultItems={vaultItems}
-          onViewAll={() => navigation.navigate('Vault')}
-        />
+        <RecentPurchasesCard vaultItems={vaultItems} onViewAll={() => navigation.navigate('Vault')} />
 
         <View style={{ height: 24 }} />
       </Container>

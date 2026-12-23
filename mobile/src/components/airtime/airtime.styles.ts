@@ -28,7 +28,7 @@ const createAirtimeStyles = (palette: HotPalette) => StyleSheet.create({
     borderRadius: 4
   },
   carrierText: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
     flex: 1
   },
@@ -39,7 +39,8 @@ const createAirtimeStyles = (palette: HotPalette) => StyleSheet.create({
     marginTop: Tokens.spacing.xs
   },
   amountChip: {
-    paddingVertical: 8,
+    minHeight: 48,
+    justifyContent: 'center',
     paddingHorizontal: 16,
     borderRadius: Tokens.radii.full,
     backgroundColor: palette.surfaceElevated,
@@ -47,16 +48,17 @@ const createAirtimeStyles = (palette: HotPalette) => StyleSheet.create({
     borderColor: palette.border
   },
   amountChipActive: {
-    borderColor: palette.hotRed,
-    backgroundColor: 'rgba(229, 25, 55, 0.15)'
+    borderColor: palette.accent,
+    borderWidth: 2,
+    backgroundColor: palette.accentSubtle
   },
   amountChipText: {
-    fontSize: 12,
+    fontSize: 14,
     color: palette.textSecondary,
     fontWeight: '600'
   },
   amountChipTextActive: {
-    color: palette.hotRed,
+    color: palette.accent,
     fontWeight: '800'
   },
   bundleItem: {
@@ -71,8 +73,9 @@ const createAirtimeStyles = (palette: HotPalette) => StyleSheet.create({
     marginBottom: Tokens.spacing.sm
   },
   bundleItemActive: {
-    borderColor: palette.hotGold,
-    backgroundColor: 'rgba(245, 166, 35, 0.12)'
+    borderColor: palette.accent,
+    borderWidth: 2,
+    backgroundColor: palette.accentSubtle
   },
   bundleName: {
     fontSize: 14,
@@ -80,10 +83,10 @@ const createAirtimeStyles = (palette: HotPalette) => StyleSheet.create({
     color: palette.textPrimary
   },
   bundleNameActive: {
-    color: palette.hotGold
+    color: palette.accent
   },
   bundleValidity: {
-    fontSize: 11,
+    fontSize: 14,
     color: palette.textSecondary,
     marginTop: 2
   },

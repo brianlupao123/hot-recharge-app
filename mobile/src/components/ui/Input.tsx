@@ -12,7 +12,9 @@ import {
   ViewStyle,
   StyleProp
 } from 'react-native';
+import { Platform } from 'react-native';
 import { Tokens } from '../../theme/tokens';
+import { Icon } from './Icon';
 
 export interface InputProps extends RNTextInputProps {
   label?: string;
@@ -77,6 +79,9 @@ export function Input({
             onPress={() => setSecure(!secure)}
             activeOpacity={0.7}
             accessibilityRole="button"
+            // React Native's AccessibilityState has no `pressed`; aria-pressed is honoured by react-native-web and ignored natively,
+            // where the changing label ("Show password" / "Hide password") already announces the state.
+            {...({ 'aria-pressed': !secure } as object)}
             accessibilityLabel={secure ? 'Show password' : 'Hide password'}
             hitSlop={8}
           >
@@ -88,7 +93,10 @@ export function Input({
       </View>
 
       {error ? (
-        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.errorText}>⚠ {error}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
+          <View style={{ paddingTop: 2 }}><Icon name="alert" size={16} color={palette.dangerText} /></View>
+          <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.errorText, { flex: 1 }]}>{error}</Text>
+        </View>
       ) : helperText ? (
         <Text style={styles.helperText}>{helperText}</Text>
       ) : null}
@@ -101,7 +109,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     marginBottom: Tokens.spacing.md
   },
   label: {
-    fontSize: Tokens.typography.caption.fontSize,
+    fontSize: Tokens.typography.labelMedium.fontSize,
     fontWeight: '600',
     color: palette.textSecondary,
     marginBottom: Tokens.spacing.xs
@@ -111,17 +119,23 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     alignItems: 'center',
     backgroundColor: palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: palette.surfaceBorderStrong,
+    borderColor: palette.controlBorder,
     borderRadius: Tokens.radii.sm,
     minHeight: 48,
     paddingHorizontal: Tokens.spacing.md
   },
+  // Focus: 2 px accent border plus a 3 px outer ring on web, so focus never depends on a thin colour change.
   focusedWrapper: {
-    borderColor: palette.primary,
-    backgroundColor: palette.surfaceElevated
+    borderColor: palette.accent,
+    borderWidth: 2,
+    backgroundColor: palette.surfaceElevated,
+    ...(Platform.OS === 'web'
+      ? ({ outlineStyle: 'solid', outlineWidth: 3, outlineColor: palette.focusRing, outlineOffset: 2 } as object)
+      : null)
   },
   errorWrapper: {
-    borderColor: palette.alertRed
+    borderColor: palette.dangerText,
+    borderWidth: 2
   },
   leftIconSlot: {
     marginRight: Tokens.spacing.sm
@@ -136,9 +150,9 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     justifyContent: 'center'
   },
   eyeToggleText: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
-    color: palette.textSecondary
+    color: palette.accent
   },
   input: {
     flex: 1,
@@ -147,13 +161,15 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     paddingVertical: Tokens.spacing.sm
   },
   errorText: {
-    fontSize: 11,
-    color: palette.alertRed,
+    fontSize: 14,
+    lineHeight: 20,
+    color: palette.dangerText,
     marginTop: 4,
-    fontWeight: '500'
+    fontWeight: '600'
   },
   helperText: {
-    fontSize: 11,
+    fontSize: 14,
+    lineHeight: 20,
     color: palette.textMuted,
     marginTop: 4
   }

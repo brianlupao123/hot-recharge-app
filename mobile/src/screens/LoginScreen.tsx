@@ -17,8 +17,11 @@ import {
   Input,
   Button,
   Badge,
+  DataRow,
   KeyboardSafeScroll
 } from '../components/ui';
+import { Icon } from '../components/ui/Icon';
+import { Chip } from '../components/ui/Chip';
 import { Tokens } from '../theme/tokens';
 import { useResponsive } from '../hooks/useResponsive';
 import { useAuthViewModel } from '../viewmodels/useAuthViewModel';
@@ -34,7 +37,7 @@ export default function LoginScreen({ navigation, route }: any) {
       <View>
         <View style={styles.brandRow}>
           <View style={styles.brandIconBox}>
-            <Text style={styles.brandIcon}>⚡</Text>
+            <Icon name="zap" size={20} color={palette.onPrimary} />
           </View>
           <Text style={styles.brandTitle}>
             HOT<Text style={{ color: palette.textPrimary }}>recharge</Text>
@@ -48,39 +51,39 @@ export default function LoginScreen({ navigation, route }: any) {
         </Text>
 
         <Text style={styles.panelSubtitle}>
-          Manage ZETDC electricity, Product #100 pinless airtime, TelOne, Nyaradzo, and 4 regulatory
-          StockAccounts with offline vault security.
+          Buy ZETDC electricity and airtime, pay TelOne and Nyaradzo, and keep your tokens safe in an
+          offline Vault.
         </Text>
 
         <View style={styles.featureList}>
           <View style={styles.featureItem}>
-            <Text style={styles.featureEmoji}>⚡</Text>
+            <Icon name="zap" size={22} color={palette.accent} />
             <View style={styles.featureText}>
-              <Text style={styles.featureTitle}>Direct HOT V3 Gateway</Text>
+              <Text style={styles.featureTitle}>Fast, direct purchases</Text>
               <Text style={styles.featureDesc}>Sign in again when your session expires.</Text>
             </View>
           </View>
 
           <View style={styles.featureItem}>
-            <Text style={styles.featureEmoji}>🔒</Text>
+            <Icon name="lock" size={22} color={palette.accent} />
             <View style={styles.featureText}>
-              <Text style={styles.featureTitle}>4 Regulatory StockAccounts</Text>
-              <Text style={styles.featureDesc}>ZiG, ZiG Utility, USD & USD Utility (IMTT / 0% VAT)</Text>
+              <Text style={styles.featureTitle}>Four separate wallets</Text>
+              <Text style={styles.featureDesc}>USD and ZiG, with separate utility balances</Text>
             </View>
           </View>
 
           <View style={styles.featureItem}>
-            <Text style={styles.featureEmoji}>📱</Text>
+            <Icon name="phone" size={22} color={palette.accent} />
             <View style={styles.featureText}>
-              <Text style={styles.featureTitle}>All Carriers & Utilities</Text>
-              <Text style={styles.featureDesc}>Econet, NetOne, Telecel, TelOne, ZESA & Nyaradzo</Text>
+              <Text style={styles.featureTitle}>All networks and utilities</Text>
+              <Text style={styles.featureDesc}>Econet, NetOne, Telecel, TelOne, ZESA and Nyaradzo</Text>
             </View>
           </View>
         </View>
       </View>
 
       <View style={styles.panelFooter}>
-        <Badge variant="brand">HOT Recharge V3</Badge>
+        <Badge variant="brand" icon="shieldCheck">Secure sign-in</Badge>
       </View>
     </View>
   );
@@ -91,7 +94,7 @@ export default function LoginScreen({ navigation, route }: any) {
         <Tabs
           tabs={[
             { id: 'signin', label: 'Sign In' },
-            { id: 'signup', label: 'Create Account' }
+            { id: 'signup', label: 'Create account' }
           ]}
           activeTab={vm.activeTab}
           onTabChange={(id) => vm.setActiveTab(id as any)}
@@ -142,160 +145,169 @@ export default function LoginScreen({ navigation, route }: any) {
               <Button
                 variant="secondary"
                 size="md"
+                iconName="lock"
                 onPress={vm.handleBiometricUnlock}
                 fullWidth
               >
-                🔐 Biometric Instant Unlock
+                Unlock with fingerprint or face
               </Button>
               {vm.signInError ? <Text accessibilityRole="alert" style={styles.globalError}>{vm.signInError}</Text> : null}
             </View>
           </View>
         ) : (
           <View style={styles.formContainer}>
-            <Card.Title>Create HOT Recharge Account</Card.Title>
-            <Card.Description>Aligned with hot.co.zw/register onboarding, WAF bot guard, and rate limits.</Card.Description>
+            <Card.Title>Create your account</Card.Title>
+            <Card.Description>Three short steps. You can check everything before you create your account.</Card.Description>
+
+            <View accessible accessibilityLiveRegion="polite" accessibilityLabel={`Step ${vm.signUpStep} of ${vm.signUpStepCount}: ${vm.signUpStepTitle}`} style={styles.stepHeader}>
+              <View style={styles.stepDots}>
+                {[1, 2, 3].map(step => (
+                  <View key={step} style={[styles.stepDot, step <= vm.signUpStep && styles.stepDotActive]} />
+                ))}
+              </View>
+              <Text style={styles.stepTitle}>Step {vm.signUpStep} of {vm.signUpStepCount}: {vm.signUpStepTitle}</Text>
+            </View>
 
             <View style={styles.inputsBlock}>
-              <Text style={styles.fieldLabel}>Account Type</Text>
-              <View style={styles.chipRow}>
-                {(['Individuals', 'Retail', 'Corporates', 'API Users'] as const).map((type) => (
-                  <TouchableOpacity
-                    key={type}
-                    onPress={() => vm.setAccountType(type)}
-                    style={[styles.chip, vm.accountType === type && styles.chipActive]}
-                  >
-                    <Text style={[styles.chipText, vm.accountType === type && styles.chipTextActive]}>
-                      {type}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+              {vm.signUpStep === 1 ? (
+                <>
+                  <Text style={styles.fieldLabel}>Account type</Text>
+                  <View style={styles.chipRow}>
+                    {(['Individuals', 'Retail', 'Corporates', 'API Users'] as const).map((type) => (
+                      <Chip key={type} label={type} selected={vm.accountType === type} onPress={() => vm.setAccountType(type)} />
+                    ))}
+                  </View>
+                  <HelperBanner>Individuals are personal accounts. Retail is for shops and vendors. Corporates is for organisations. API Users is for system integrations.</HelperBanner>
 
-              <HelperBanner>Individuals are personal accounts. Retail is for shops and vendors. Corporates is for organisations. API Users is for system integrations.</HelperBanner>
-              <Input
-                label="Account Name (Full Name / Business)"
-                required
-                error={vm.signUpProblem("name")}
-                helperText="Enter your personal or registered business name."
-                placeholder="Full name or registered business"
-                value={vm.signUpName}
-                onChangeText={vm.setSignUpName}
-              />
-
-              <Input
-                label="National ID"
-                required
-                error={vm.signUpProblem("nationalId")}
-                helperText="Enter your ID as printed on your document."
-                placeholder="XX-XXXXXXX-X-XX"
-                value={vm.nationalId}
-                onChangeText={vm.setNationalId}
-                autoCapitalize="characters"
-              />
-
-              <Input
-                label="Mobile Phone Number"
-                required
-                error={vm.signUpProblem("phone")}
-                helperText="Enter a Zimbabwean mobile number."
-                placeholder="07XX XXX XXX"
-                value={vm.signUpPhone}
-                onChangeText={vm.setSignUpPhone}
-                keyboardType="phone-pad"
-              />
-
-              <Input
-                label="Email Address"
-                required
-                error={vm.signUpProblem("email")}
-                helperText="Use an email address you can access."
-                placeholder="name@example.com"
-                value={vm.signUpEmail}
-                onChangeText={vm.setSignUpEmail}
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
-
-              <Text style={styles.fieldLabel}>Referred By</Text>
-              <View style={styles.chipRow}>
-                {['CSZ Hackathon', 'Friend', 'Social Media', 'Search'].map((refOpt) => (
-                  <TouchableOpacity
-                    key={refOpt}
-                    onPress={() => vm.setReferredBy(refOpt)}
-                    style={[styles.chip, vm.referredBy === refOpt && styles.chipActive]}
-                  >
-                    <Text style={[styles.chipText, vm.referredBy === refOpt && styles.chipTextActive]}>
-                      {refOpt}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              <View style={styles.pinRow}>
-                <View style={styles.pinCol}>
                   <Input
-                    label="Security PIN"
-                required
-                error={vm.signUpProblem("pin")}
-                helperText="Use 4 to 12 digits."
-                    placeholder="••••"
-                    value={vm.signUpPin}
-                    onChangeText={vm.setSignUpPin}
-                    keyboardType="numeric"
-                    maxLength={12}
-                    isPassword
+                    label="Account name (full name or business)"
+                    required
+                    error={vm.signUpProblem('name')}
+                    helperText="Enter your personal or registered business name."
+                    placeholder="Full name or registered business"
+                    value={vm.signUpName}
+                    onChangeText={vm.setSignUpName}
                   />
-                </View>
-                <View style={styles.pinCol}>
                   <Input
-                    label="Confirm PIN"
-                required
-                error={vm.signUpProblem("confirmation")}
-                helperText="Re-enter your chosen PIN."
-                    placeholder="••••"
-                    value={vm.signUpConfirmPin}
-                    onChangeText={vm.setSignUpConfirmPin}
-                    keyboardType="numeric"
-                    maxLength={12}
-                    isPassword
+                    label="National ID"
+                    required
+                    error={vm.signUpProblem('nationalId')}
+                    helperText="Enter your ID as printed on your document."
+                    placeholder="XX-XXXXXXX-X-XX"
+                    value={vm.nationalId}
+                    onChangeText={vm.setNationalId}
+                    autoCapitalize="characters"
                   />
-                </View>
-              </View>
+                  <Input
+                    label="Mobile phone number"
+                    required
+                    error={vm.signUpProblem('phone')}
+                    helperText="Enter a Zimbabwean mobile number."
+                    placeholder="07XX XXX XXX"
+                    value={vm.signUpPhone}
+                    onChangeText={vm.setSignUpPhone}
+                    keyboardType="phone-pad"
+                  />
+                  <Input
+                    label="Email address"
+                    required
+                    error={vm.signUpProblem('email')}
+                    helperText="Use an email address you can access."
+                    placeholder="name@example.com"
+                    value={vm.signUpEmail}
+                    onChangeText={vm.setSignUpEmail}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                  />
+                </>
+              ) : null}
 
-              <Input
-                label="Human verification · What is 4 + 3?"
-                required
-                error={vm.signUpProblem("captcha")}
-                helperText="Answer the arithmetic question to continue."
-                placeholder="Enter your answer"
-                value={vm.captchaInput}
-                onChangeText={vm.setCaptchaInput}
-                keyboardType="numeric"
-              />
+              {vm.signUpStep === 2 ? (
+                <>
+                  <View style={styles.pinRow}>
+                    <View style={styles.pinCol}>
+                      <Input
+                        label="Security PIN"
+                        required
+                        error={vm.signUpProblem('pin')}
+                        helperText="Use 4 to 12 digits."
+                        placeholder="••••"
+                        value={vm.signUpPin}
+                        onChangeText={vm.setSignUpPin}
+                        keyboardType="numeric"
+                        maxLength={12}
+                        isPassword
+                      />
+                    </View>
+                    <View style={styles.pinCol}>
+                      <Input
+                        label="Confirm PIN"
+                        required
+                        error={vm.signUpProblem('confirmation')}
+                        helperText="Re-enter your chosen PIN."
+                        placeholder="••••"
+                        value={vm.signUpConfirmPin}
+                        onChangeText={vm.setSignUpConfirmPin}
+                        keyboardType="numeric"
+                        maxLength={12}
+                        isPassword
+                      />
+                    </View>
+                  </View>
 
-              <TouchableOpacity style={styles.termsRow} onPress={vm.toggleTerms}>
-                <Text style={styles.termsText}>
-                  {vm.termsAccepted ? '☑' : '☐'} I accept the HOT Recharge Terms & Privacy Policy
-                </Text>
-              </TouchableOpacity>
+                  <Text style={styles.fieldLabel}>How did you hear about us?</Text>
+                  <View style={styles.chipRow}>
+                    {['CSZ Hackathon', 'Friend', 'Social Media', 'Search'].map((refOpt) => (
+                      <Chip key={refOpt} label={refOpt} selected={vm.referredBy === refOpt} onPress={() => vm.setReferredBy(refOpt)} />
+                    ))}
+                  </View>
 
-              {vm.signUpProblem('terms') ? <Text accessibilityRole="alert" style={styles.globalError}>{vm.signUpProblem('terms')}</Text> : null}
-              {vm.signUpError ? <Text style={styles.globalError}>{vm.signUpError}</Text> : null}
+                  <Input
+                    label="Quick check: what is 4 + 3?"
+                    required
+                    error={vm.signUpProblem('captcha')}
+                    helperText="This shows you are a person, not a program."
+                    placeholder="Enter your answer"
+                    value={vm.captchaInput}
+                    onChangeText={vm.setCaptchaInput}
+                    keyboardType="numeric"
+                  />
+                </>
+              ) : null}
 
-              <Button
-                variant="primary"
-                size="lg"
-                loading={vm.signUpLoading}
-                onPress={vm.handleSignUp}
-                fullWidth
-              >
-                Create Account
-              </Button>
+              {vm.signUpStep === 3 ? (
+                <>
+                  <View accessibilityRole="summary" style={styles.reviewBox}>
+                    {vm.signUpReview.map(row => (
+                      <DataRow key={row.label} label={row.label} value={row.value} />
+                    ))}
+                  </View>
+                  <TouchableOpacity style={styles.termsRow} onPress={vm.toggleTerms}
+                    accessibilityRole="checkbox" accessibilityState={{ checked: vm.termsAccepted }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <Icon name={vm.termsAccepted ? 'checkSquare' : 'square'} size={24} color={vm.termsAccepted ? palette.accent : palette.controlBorder} />
+                      <Text style={[styles.termsText, { flex: 1 }]}>I accept the HOT Recharge Terms and Privacy Policy</Text>
+                    </View>
+                  </TouchableOpacity>
+                  {vm.signUpProblem('terms') ? <Text accessibilityRole="alert" style={styles.globalError}>{vm.signUpProblem('terms')}</Text> : null}
+                </>
+              ) : null}
 
-              <TouchableOpacity style={styles.switchLink} onPress={() => vm.setActiveTab('signin')}>
+              {vm.signUpError ? <Text accessibilityRole="alert" style={styles.globalError}>{vm.signUpError}</Text> : null}
+
+              {vm.signUpStep < vm.signUpStepCount ? (
+                <Button variant="primary" size="lg" onPress={vm.nextSignUpStep} fullWidth>Next</Button>
+              ) : (
+                <Button variant="primary" size="lg" loading={vm.signUpLoading} onPress={vm.handleSignUp} fullWidth>Create account</Button>
+              )}
+              {vm.signUpStep > 1 ? (
+                <Button variant="outline" size="md" iconName="arrowLeft" onPress={vm.previousSignUpStep} fullWidth>Back</Button>
+              ) : null}
+
+              <TouchableOpacity style={styles.switchLink} onPress={() => vm.setActiveTab('signin')} accessibilityRole="button">
                 <Text style={styles.switchText}>
                   Already have an account?{' '}
-                  <Text style={{ color: palette.primary, fontWeight: '700' }}>Sign In</Text>
+                  <Text style={{ color: palette.accent, fontWeight: '700' }}>Sign In</Text>
                 </Text>
               </TouchableOpacity>
             </View>
@@ -315,13 +327,17 @@ export default function LoginScreen({ navigation, route }: any) {
       <Container>
         {/* Top Mobile Bar — Safely Padded Below Status Bar */}
         <View style={styles.topBar}>
-          <TouchableOpacity style={styles.backLink} onPress={() => navigation.navigate('Landing')}>
-            <Text style={styles.backLinkText}>← Home</Text>
+          <TouchableOpacity style={styles.backLink} onPress={() => navigation.navigate('Landing')}
+            accessibilityRole="button" accessibilityLabel="Back to home">
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Icon name="arrowLeft" size={18} color={palette.textSecondary} />
+              <Text style={styles.backLinkText}>Home</Text>
+            </View>
           </TouchableOpacity>
           {!isWide && (
             <View style={styles.mobileBrandCompact}>
               <Text style={styles.mobileBrandText}>
-                ⚡ HOT<Text style={{ color: '#FFF' }}>recharge</Text>
+                HOT<Text style={{ color: palette.textPrimary }}>recharge</Text>
               </Text>
             </View>
           )}
@@ -361,7 +377,8 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     marginBottom: Tokens.spacing.md
   },
   backLink: {
-    paddingVertical: 8,
+    minHeight: 48,
+    justifyContent: 'center',
     paddingHorizontal: 14,
     borderRadius: Tokens.radii.sm,
     backgroundColor: palette.surface,
@@ -377,13 +394,13 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
-    backgroundColor: 'rgba(229, 25, 55, 0.12)',
+    backgroundColor: palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: 'rgba(229, 25, 55, 0.35)'
+    borderColor: palette.surfaceBorderStrong
   },
   mobileBrandText: {
-    color: palette.primary,
-    fontSize: 13,
+    color: palette.hotRed, // logotype
+    fontSize: 14,
     fontWeight: '900'
   },
   splitLayout: {
@@ -427,7 +444,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   brandTitle: {
     fontSize: 19,
     fontWeight: '900',
-    color: palette.primary,
+    color: palette.hotRed, // logotype
     letterSpacing: 0.4
   },
   panelHeading: {
@@ -438,8 +455,8 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     marginBottom: Tokens.spacing.xs
   },
   panelSubtitle: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 14,
+    lineHeight: 20,
     color: palette.textSecondary,
     marginBottom: Tokens.spacing.md
   },
@@ -464,12 +481,12 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   },
   featureTitle: {
     color: palette.textPrimary,
-    fontSize: 13,
+    fontSize: 16,
     fontWeight: '700'
   },
   featureDesc: {
     color: palette.textSecondary,
-    fontSize: 11,
+    fontSize: 14,
     marginTop: 2
   },
   panelFooter: {
@@ -502,8 +519,8 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     flex: 1
   },
   globalError: {
-    color: palette.alertRed,
-    fontSize: 12,
+    color: palette.dangerText,
+    fontSize: 14,
     fontWeight: '600',
     marginBottom: Tokens.spacing.sm
   },
@@ -518,7 +535,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   },
   fieldLabel: {
     color: palette.textSecondary,
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '700',
     marginTop: 4,
     marginBottom: 4
@@ -530,32 +547,66 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     marginBottom: 8
   },
   chip: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
     borderRadius: 8,
     backgroundColor: palette.surface,
     borderWidth: 1,
-    borderColor: palette.surfaceBorder
+    borderColor: palette.controlBorder
   },
+  // Selected = accent fill + thicker border + check mark, never colour alone.
   chipActive: {
-    backgroundColor: palette.primary,
-    borderColor: palette.primary
+    backgroundColor: palette.accentSubtle,
+    borderColor: palette.accent,
+    borderWidth: 2
   },
   chipText: {
     color: palette.textSecondary,
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '600'
   },
   chipTextActive: {
-    color: palette.textInverse,
+    color: palette.accent,
     fontWeight: '800'
   },
+  stepHeader: {
+    marginTop: Tokens.spacing.md,
+    gap: 6
+  },
+  stepDots: {
+    flexDirection: 'row',
+    gap: 6
+  },
+  stepDot: {
+    flex: 1,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: palette.surfaceHighlight
+  },
+  stepDotActive: {
+    backgroundColor: palette.accent
+  },
+  stepTitle: {
+    color: palette.textPrimary,
+    fontSize: 16,
+    fontWeight: '800'
+  },
+  reviewBox: {
+    borderWidth: 1,
+    borderColor: palette.surfaceBorderStrong,
+    borderRadius: Tokens.radii.md,
+    paddingHorizontal: Tokens.spacing.md,
+    backgroundColor: palette.surfaceElevated
+  },
   termsRow: {
+    minHeight: 48,
+    justifyContent: 'center',
     paddingVertical: 8
   },
   termsText: {
     color: palette.textSecondary,
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '600'
   }
 });

@@ -26,7 +26,7 @@ export function WalletBalanceGrid({ balanceUsd, balanceZig, stockAccounts }: Wal
 
   return (
     <View style={{ marginBottom: Tokens.spacing.md }}>
-      <Text style={{ color: palette.textSecondary, fontSize: 12, fontWeight: '700', marginBottom: 8, letterSpacing: 0.6 }}>
+      <Text style={{ color: palette.textSecondary, fontSize: 14, fontWeight: '700', marginBottom: 8, letterSpacing: 0.6 }}>
         4 REGULATORY HOT V3 STOCK ACCOUNTS (IMTT & VAT SEGREGATED)
       </Text>
       <View style={[walletStyles.walletsRow, { flexWrap: 'wrap' }]}>
@@ -47,10 +47,10 @@ export function WalletBalanceGrid({ balanceUsd, balanceZig, stockAccounts }: Wal
             }}
             borderColor={
               acc.isUtility
-                ? 'rgba(59, 130, 246, 0.45)'
+                ? palette.infoBorder
                 : acc.currency === 'USD'
-                ? 'rgba(245, 166, 35, 0.4)'
-                : 'rgba(16, 185, 129, 0.4)'
+                ? palette.warningBorder
+                : palette.successBorder
             }
           />
         ))}

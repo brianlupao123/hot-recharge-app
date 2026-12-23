@@ -13,6 +13,7 @@ import {
   PageHeader,
   KeyboardSafeScroll
 } from '../components/ui';
+import { Icon } from '../components/ui/Icon';
 import { Tokens } from '../theme/tokens';
 import { useDynamicCatalogViewModel } from '../viewmodels/useDynamicCatalogViewModel';
 
@@ -33,11 +34,10 @@ export default function DynamicCatalogScreen() {
     <KeyboardSafeScroll>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
-          title="Dynamic HOT V3 Product Explorer"
-          subtitle="Auto-discovers live products from GET /products/0 and dynamically builds input forms from requiredOptions, metaData, and /query/stock/{ProductId}."
+          title="All products"
+          subtitle="Browse every product you can buy. The options and prices come live from the provider."
           badges={[
-            { label: `${vm.products.length} V3 PRODUCTS DISCOVERED`, variant: 'brand' },
-            { label: 'ZERO-HARDCODE SCHEMA ENGINE', variant: 'success' }
+            { label: `${vm.products.length} products available`, variant: 'brand' }
           ]}
         />
 
@@ -45,7 +45,7 @@ export default function DynamicCatalogScreen() {
         <Card style={{ marginBottom: Tokens.spacing.md }}>
           <Card.Content>
             <Input
-              label="Filter Live V3 Products (by ProductID, Carrier, or Service)"
+              label="Search products (by name, network or service)"
               placeholder="e.g. 100, 200, ZETDC, TelOne, Nyaradzo, SmartBiz..."
               value={vm.search}
               onChangeText={vm.setSearch}
@@ -74,11 +74,12 @@ export default function DynamicCatalogScreen() {
           <Card.Header>
             <View style={styles.rowBetween}>
               <Text style={styles.sectionTitle}>
-                Select V3 Product ({vm.filteredProducts.length})
+                Choose a product ({vm.filteredProducts.length})
               </Text>
-              <TouchableOpacity onPress={vm.loadCatalog}>
-                <Text style={{ color: palette.hotGold, fontSize: 12, fontWeight: '700' }}>
-                  ↻ Sync /products/0
+              <TouchableOpacity onPress={vm.loadCatalog} accessibilityRole="button" accessibilityLabel="Refresh product list" style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Icon name="refresh" size={18} color={palette.accent} />
+                <Text style={{ color: palette.accent, fontSize: 14, fontWeight: '700' }}>
+                  Refresh list
                 </Text>
               </TouchableOpacity>
             </View>
@@ -112,7 +113,7 @@ export default function DynamicCatalogScreen() {
 
         {/* Dynamic Schema-Driven Form for Selected Product */}
         {vm.selectedProduct && (
-          <Card style={{ marginBottom: Tokens.spacing.lg, borderColor: palette.primary }}>
+          <Card style={{ marginBottom: Tokens.spacing.lg, borderColor: palette.accent }}>
             <Card.Header>
               <View style={styles.rowBetween}>
                 <View style={{ flex: 1, paddingRight: 8 }}>
@@ -120,7 +121,7 @@ export default function DynamicCatalogScreen() {
                     #{vm.selectedProduct.productId} • {vm.selectedProduct.name}
                   </Text>
                   <Text style={styles.selectedSub}>
-                    {vm.selectedProduct.targetInfo || 'Dynamic V3 schema-driven recharge'}
+                    {vm.selectedProduct.targetInfo || 'Fill in the details below'}
                   </Text>
                 </View>
                 <Badge
@@ -149,14 +150,18 @@ export default function DynamicCatalogScreen() {
                     variant="outline"
                     size="sm"
                     loading={vm.verifyingCustomer}
+                    iconName="search"
                     onPress={vm.verifyCustomer}
                   >
-                    🔍 Run V3 /query/customer/{String(vm.selectedProduct.productId)}
+                    Check customer details
                   </Button>
                   {vm.customerInfo && (
                     <View style={styles.verifiedBox}>
-                      <Text style={styles.verifiedTitle}>✓ {vm.customerInfo.customerName}</Text>
-                      <Text style={styles.verifiedSub}>{vm.customerInfo.address || 'Verified via HOT V3'}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Icon name="checkCircle" size={20} color={palette.successText} />
+                        <Text style={[styles.verifiedTitle, { flexShrink: 1 }]}>{vm.customerInfo.customerName}</Text>
+                      </View>
+                      <Text style={styles.verifiedSub}>{vm.customerInfo.address || 'Details confirmed'}</Text>
                     </View>
                   )}
                 </View>
@@ -166,7 +171,7 @@ export default function DynamicCatalogScreen() {
               {vm.stockPackages.length > 0 && (
                 <View style={{ marginBottom: Tokens.spacing.md }}>
                   <Text style={styles.dynamicHeading}>
-                    Dynamic Packages (/query/stock/{vm.selectedProduct.productId})
+                    Available packages
                   </Text>
                   {vm.stockPackages.slice(0, 8).map((pkg: any) => {
                     const active = String(vm.optionValues.ProductCode) === String(pkg.productCode);
@@ -180,16 +185,16 @@ export default function DynamicCatalogScreen() {
                         style={[styles.pkgRow, active && styles.pkgRowActive]}
                       >
                         <View style={{ flex: 1, paddingRight: 8 }}>
-                          <Text style={{ color: palette.textPrimary, fontSize: 13, fontWeight: '700' }}>
+                          <Text style={{ color: palette.textPrimary, fontSize: 14, fontWeight: '700' }}>
                             {pkg.name} ({pkg.productCode})
                           </Text>
                           {pkg.description ? (
-                            <Text style={{ color: palette.textMuted, fontSize: 11 }}>
+                            <Text style={{ color: palette.textMuted, fontSize: 14 }}>
                               {pkg.description}
                             </Text>
                           ) : null}
                         </View>
-                        <Text style={{ color: palette.hotGold, fontWeight: '900', fontSize: 13 }}>
+                        <Text style={{ color: palette.hotGold, fontWeight: '900', fontSize: 14 }}>
                           {pkg.currency === 'USD' ? `$${pkg.amount}` : `${pkg.amount} ZiG`}
                         </Text>
                       </TouchableOpacity>
@@ -226,13 +231,13 @@ export default function DynamicCatalogScreen() {
                 onPress={vm.executeDynamicRecharge}
                 fullWidth
               >
-                Execute POST /products/recharge (#{String(vm.selectedProduct.productId)})
+                Buy now
               </Button>
 
               {vm.lastResult && (
                 <View style={styles.resultBox}>
                   <Text style={styles.resultTitle}>
-                    ✓ {vm.lastResult.message || 'Transaction Completed'}
+                    {vm.lastResult.message || 'Transaction completed'}
                   </Text>
                   {vm.lastResult.token && (
                     <Text style={styles.resultCode}>TOKEN: {vm.lastResult.token}</Text>
@@ -275,16 +280,17 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     borderColor: palette.surfaceBorderStrong
   },
   filterChipActive: {
-    backgroundColor: palette.primary,
-    borderColor: palette.primary
+    backgroundColor: palette.accentSubtle,
+    borderColor: palette.accent,
+    borderWidth: 2
   },
   filterChipText: {
     color: palette.textSecondary,
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '600'
   },
   filterChipTextActive: {
-    color: palette.textInverse,
+    color: palette.accent,
     fontWeight: '800'
   },
   sectionTitle: {
@@ -308,28 +314,29 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     borderColor: palette.surfaceBorder
   },
   productPillActive: {
-    backgroundColor: palette.primarySubtle,
-    borderColor: palette.primary
+    backgroundColor: palette.accentSubtle,
+    borderColor: palette.accent,
+    borderWidth: 2
   },
   productIdBadge: {
     color: palette.hotGold,
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: '900'
   },
   walletBadge: {
     color: palette.textMuted,
-    fontSize: 10,
+    fontSize: 14,
     fontWeight: '700'
   },
   productName: {
     color: palette.textPrimary,
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '700',
     marginTop: 4
   },
   productMeta: {
     color: palette.textSecondary,
-    fontSize: 10,
+    fontSize: 14,
     marginTop: 3
   },
   selectedTitle: {
@@ -339,12 +346,12 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   },
   selectedSub: {
     color: palette.textSecondary,
-    fontSize: 12,
+    fontSize: 14,
     marginTop: 2
   },
   dynamicHeading: {
     color: palette.hotGold,
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '800',
     marginBottom: 8
   },
@@ -373,12 +380,12 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   },
   verifiedTitle: {
     color: palette.zesaGreen,
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '800'
   },
   verifiedSub: {
     color: palette.textSecondary,
-    fontSize: 11,
+    fontSize: 14,
     marginTop: 2
   },
   resultBox: {
@@ -392,7 +399,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   resultTitle: {
     color: palette.zesaGreen,
     fontWeight: '800',
-    fontSize: 13
+    fontSize: 14
   },
   resultCode: {
     color: palette.textPrimary,
@@ -403,7 +410,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   },
   resultSub: {
     color: palette.textSecondary,
-    fontSize: 11,
+    fontSize: 14,
     marginTop: 4
   }
 });

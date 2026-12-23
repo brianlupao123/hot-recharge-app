@@ -1,10 +1,21 @@
 import { problemFor, withoutProblems, validateSignIn, validateSignUp } from '../domain/validation/authFormModel';
 import { useState } from 'react';
+import { NEUTRAL } from '../copy/plainWords';
 import { Alert } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { AuthService } from '../data/repositories/authRepository';
 
 export type AccountCategory = 'Individuals' | 'Retail' | 'Corporates' | 'API Users';
+
+export type SignUpStep = 1 | 2 | 3;
+export const SIGN_UP_STEP_TITLES: Record<SignUpStep, string> = { 1: 'About you', 2: 'Secure your account', 3: 'Review and create' };
+
+/** Which form fields belong to which step, so a step only shows its own problems. */
+const STEP_FIELDS: Record<SignUpStep, string[]> = {
+  1: ['accountType', 'name', 'nationalId', 'phone', 'email'],
+  2: ['pin', 'confirmation', 'captcha'],
+  3: ['terms']
+};
 
 /**
  * MVVM ViewModel for Authentication & Onboarding (Login + hot.co.zw/register parity)
@@ -38,6 +49,28 @@ export function useAuthViewModel(initialTab?: string, onAuthenticated?: () => vo
 
   const [signInProblems, setSignInProblems] = useState<ReturnType<typeof validateSignIn>>({});
   const [signUpProblems, setSignUpProblems] = useState<ReturnType<typeof validateSignUp>>({});
+  const [signUpStep, setSignUpStep] = useState<SignUpStep>(1);
+
+  const currentSignUpProblems = () => validateSignUp({ name: signUpName, nationalId, phone: signUpPhone, email: signUpEmail,
+    pin: signUpPin, confirmation: signUpConfirmPin, captcha: captchaInput, terms: termsAccepted, accountType });
+  const pickFields = (all: Record<string, string | undefined>, fields: string[]) => {
+    const picked: Record<string, string> = {};
+    for (const key of fields) if (all[key]) picked[key] = all[key] as string;
+    return picked as ReturnType<typeof validateSignUp>;
+  };
+
+  const nextSignUpStep = () => {
+    setSignUpError('');
+    const own = pickFields(currentSignUpProblems() as Record<string, string | undefined>, STEP_FIELDS[signUpStep]);
+    setSignUpProblems(own);
+    if (Object.keys(own).length) return;
+    setSignUpStep(step => (step < 3 ? ((step + 1) as SignUpStep) : step));
+  };
+  const previousSignUpStep = () => {
+    setSignUpError('');
+    setSignUpProblems({});
+    setSignUpStep(step => (step > 1 ? ((step - 1) as SignUpStep) : step));
+  };
 
   const handleSignIn = async () => {
     setSignInError('');
@@ -58,10 +91,14 @@ export function useAuthViewModel(initialTab?: string, onAuthenticated?: () => vo
 
   const handleSignUp = async () => {
     setSignUpError('');
-    const problems = validateSignUp({ name: signUpName, nationalId, phone: signUpPhone, email: signUpEmail,
-      pin: signUpPin, confirmation: signUpConfirmPin, captcha: captchaInput, terms: termsAccepted, accountType });
+    const problems = currentSignUpProblems();
     setSignUpProblems(problems);
-    if (Object.keys(problems).length) return;
+    if (Object.keys(problems).length) {
+      // Take the person back to the first step that needs attention.
+      const first = ([1, 2, 3] as SignUpStep[]).find(step => STEP_FIELDS[step].some(key => (problems as Record<string, string | undefined>)[key]));
+      if (first) setSignUpStep(first);
+      return;
+    }
 
     setSignUpLoading(true);
     try {
@@ -126,6 +163,20 @@ export function useAuthViewModel(initialTab?: string, onAuthenticated?: () => vo
     toggleTerms: () => { setTermsAccepted(v => !v); setSignUpProblems(current => withoutProblems(current, 'terms')); },
     signUpLoading,
     signUpError,
+    signUpStep,
+    signUpStepTitle: SIGN_UP_STEP_TITLES[signUpStep],
+    signUpStepCount: 3,
+    nextSignUpStep,
+    previousSignUpStep,
+    signUpReview: [
+      { label: 'Account type', value: accountType },
+      { label: 'Name', value: signUpName.trim() || NEUTRAL },
+      { label: 'National ID', value: nationalId.trim().toUpperCase() || NEUTRAL },
+      { label: 'Mobile number', value: signUpPhone.trim() || NEUTRAL },
+      { label: 'Email', value: signUpEmail.trim() || NEUTRAL },
+      { label: 'Heard about us from', value: referredBy || NEUTRAL },
+      { label: 'PIN', value: signUpPin ? '\u2022'.repeat(signUpPin.length) : NEUTRAL }
+    ],
     handleSignIn,
     handleSignUp,
     handleBiometricUnlock
