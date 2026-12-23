@@ -1,7 +1,8 @@
 import { useHotTheme } from '../context/ThemeContext';
 import React from 'react';
 import { View, Text } from 'react-native';
-import { Container, PageHeader, KpiCard, KeyboardSafeScroll } from '../components/ui';
+import { Container, PageHeader, KpiCard, KeyboardSafeScroll, Notice, Button, StatusSummary } from '../components/ui';
+import { REPORT_READ_ONLY_NOTE } from '../copy/plainWords';
 import { Tokens } from '../theme/tokens';
 import { useAnalyticsViewModel } from '../viewmodels/useAnalyticsViewModel';
 
@@ -23,6 +24,10 @@ export default function AnalyticsScreen() {
             { label: 'SIGNED TRANSACTION RECEIPTS', variant: 'info' }
           ]}
         />
+
+        <Notice tone="info">{REPORT_READ_ONLY_NOTE}</Notice>
+
+        {vm.statusItems.length > 0 ? <StatusSummary items={vm.statusItems} /> : null}
 
         {vm.analytics?.isPartialOffline && (
           <View
@@ -59,6 +64,17 @@ export default function AnalyticsScreen() {
             valueColor={palette.zesaGreen}
             borderColor={palette.successBorder}
           />
+        </View>
+
+        <View style={{ marginBottom: Tokens.spacing.lg }}>
+          <Button variant="secondary" iconName="download" onPress={() => void vm.exportReportCsv()} fullWidth>
+            Export / Share CSV
+          </Button>
+          {vm.exportMessage ? (
+            <Text accessibilityLiveRegion="polite" style={{ color: palette.textSecondary, fontSize: 14, marginTop: Tokens.spacing.sm }}>
+              {vm.exportMessage}
+            </Text>
+          ) : null}
         </View>
 
         <CategoryBreakdownCard analytics={vm.analytics} />

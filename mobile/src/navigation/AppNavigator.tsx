@@ -25,6 +25,7 @@ import UtilitiesScreen from '../screens/UtilitiesScreen';
 import DynamicCatalogScreen from '../screens/DynamicCatalogScreen';
 import MoreScreen from '../screens/MoreScreen';
 import SettingsScreen from '../screens/SettingsScreen';
+import ManualScreen from '../screens/ManualScreen';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -81,6 +82,7 @@ function MainTabs() {
       <Tab.Screen name="Analytics" component={AnalyticsScreen} options={secondary(SCREEN_COPY.analytics.title)} />
       <Tab.Screen name="Agent" component={AgentScreen} options={secondary(SCREEN_COPY.agent.title)} />
       <Tab.Screen name="Catalog" component={DynamicCatalogScreen} options={secondary(SCREEN_COPY.catalog.title)} />
+      <Tab.Screen name="Manual" component={ManualScreen} options={secondary(SCREEN_COPY.manual.title)} />
       <Tab.Screen name="Settings" component={SettingsScreen} options={secondary(SCREEN_COPY.settings.title)} />
     </Tab.Navigator>
   );

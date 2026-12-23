@@ -4,6 +4,9 @@ import { ApiService } from '../data/repositories/rechargeRepository';
 import { classifyPurchaseOutcome, formatUnitsLabel } from '../domain/services/purchaseOutcome';
 import type { StoredToken } from '../domain/entities/recharge';
 
+import { rollupStatuses } from '../domain/services/statusRollup';
+import { buildStatusItems } from '../copy/plainWords';
+
 export type VaultFilter = 'ALL' | 'TOKENS_PINS' | 'SUCCESS' | 'FAILED';
 
 export function useVaultViewModel() {
@@ -123,8 +126,11 @@ export function useVaultViewModel() {
     return true;
   });
 
+  const statusItems = buildStatusItems(rollupStatuses(tokens));
+
   return {
     tokens,
+    statusItems,
     filtered,
     search,
     setSearch,

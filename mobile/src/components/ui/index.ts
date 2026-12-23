@@ -12,6 +12,7 @@ export * from './Icon';
 export * from './Notice';
 export * from './Dialog';
 export * from './Chip';
+export * from './StatusSummary';
 export * from './FieldTip';
 export * from './EmptyState';
 export * from './Skeleton';

@@ -4,7 +4,7 @@ import { useHotTheme } from '../context/ThemeContext';
 import { HelperBanner } from '../components/ui/HelperBanner';
 import React from 'react';
 import { View, Text, StyleSheet, FlatList, Platform } from 'react-native';
-import { Container, Card, Input, Tabs, PageHeader, Icon } from '../components/ui';
+import { Container, Card, Input, Tabs, PageHeader, Icon, StatusSummary } from '../components/ui';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tokens } from '../theme/tokens';
 import { VaultTokenCard } from '../components/vault/VaultTokenCard';
@@ -60,6 +60,8 @@ export default function VaultScreen() {
             onChangeText={vm.setSearch}
           />
         </View>
+
+        {vm.statusItems.length > 0 ? <StatusSummary items={vm.statusItems} /> : null}
 
         <HelperBanner>Tokens and PINs stay available offline. Use Check Status on a pending or failed transaction to refresh its result.</HelperBanner>
         <View style={styles.countRow}>

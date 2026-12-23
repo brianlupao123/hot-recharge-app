@@ -27,7 +27,7 @@ export function LandingFooter() {
         </View>
 
         <View style={styles.metaCol}>
-          <Text style={styles.metaText}>Need help? Contact support from the Settings screen after you sign in.</Text>
+          <Text style={styles.metaText}>HOT Recharge V3 Platform · Built for Zimbabwe · Offline Vault Ready</Text>
           <Text style={styles.copyText}>© {new Date().getFullYear()} HOT Recharge. All rights reserved.</Text>
         </View>
       </Container>

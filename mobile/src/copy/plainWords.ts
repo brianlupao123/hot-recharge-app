@@ -6,6 +6,8 @@
  * technical detail lives in the `help` entries that open from a "?" button.
  */
 import type { PurchaseOutcomeKind } from '../domain/services/purchaseOutcome';
+import type { StatusGroup } from '../domain/services/statusRollup';
+import { STATUS_GROUP_ORDER } from '../domain/services/statusRollup';
 
 export type StatusTone = 'success' | 'warning' | 'danger' | 'info';
 
@@ -68,8 +70,28 @@ export const SCREEN_COPY = {
   analytics: { title: 'Reports and receipts', subtitle: 'Tax receipts and a summary of what you spent.' },
   agent: { title: 'Reseller POS', subtitle: 'Sell to customers and track your float and commission.' },
   utilities: { title: 'TelOne and Nyaradzo', subtitle: 'Pay a TelOne account or a Nyaradzo policy.' },
-  catalog: { title: 'All products', subtitle: 'Browse every product you can buy, with live options.' }
+  catalog: { title: 'All products', subtitle: 'Browse every product you can buy, with live options.' },
+  manual: { title: 'User manual', subtitle: 'Step-by-step guides and plain-words meanings. Works without data.' }
 } as const;
+
+/** Label and plain-words meaning for each status group shown in the status summary. */
+export const STATUS_GROUP_COPY: Record<StatusGroup, { label: string; meaning: string; tone: StatusTone }> = {
+  DELIVERED: { label: 'Delivered', meaning: 'Your token, PIN or receipt is saved and ready to use.', tone: 'success' },
+  WAITING_OFFLINE: { label: 'Waiting offline', meaning: 'Saved on this phone. It will be sent when you are back online.', tone: 'warning' },
+  CHECKING: { label: 'Checking with network \u2014 do not pay again', meaning: 'We are confirming with the provider. The payment may already have gone through.', tone: 'warning' },
+  NOT_COMPLETED: { label: 'Not completed', meaning: 'The order did not go through. Check the details and try again.', tone: 'danger' },
+  REFUNDS: { label: 'Refunds', meaning: 'Money is being returned, or is already back in your wallet.', tone: 'info' }
+};
+
+/** Rows for the status summary. Groups with nothing in them are left out. */
+export function buildStatusItems(counts: Record<StatusGroup, number>): Array<{ label: string; meaning: string; count: number; tone: StatusTone }> {
+  return STATUS_GROUP_ORDER
+    .filter(group => counts[group] > 0)
+    .map(group => ({ ...STATUS_GROUP_COPY[group], count: counts[group] }));
+}
+
+/** Shown on the reports screen so nobody worries that exporting changes money. */
+export const REPORT_READ_ONLY_NOTE = 'Read-only summaries and exports. Viewing or exporting reports never alters balances or settlements.';
 
 /** The menu behind the "More" tab and the web sidebar. */
 export const MORE_ITEMS = [
@@ -79,6 +101,7 @@ export const MORE_ITEMS = [
   { key: 'Analytics', route: 'Analytics', icon: 'chart', title: 'Financial reports', description: 'Receipts and spending summary' },
   { key: 'Agent', route: 'Agent', icon: 'store', title: 'Reseller POS', description: 'Float and commission' },
   { key: 'Catalog', route: 'Catalog', icon: 'grid', title: 'All products', description: 'Browse every available product' },
+  { key: 'Manual', route: 'Manual', icon: 'file', title: 'User manual', description: 'Guides and plain-words meanings' },
   { key: 'Settings', route: 'Settings', icon: 'settings', title: 'Settings', description: 'Appearance, account, sign out' }
 ] as const;
 
