@@ -12,12 +12,16 @@ import type { Config } from '../../config';
 import type { FiscalInvoiceResult } from '../../domain/entities/fiscal';
 import type {
   DbAuditLog,
+  DbLedgerEntry,
   DbPaymentOrder,
   DbProviderEvent,
   DbRecoveryException,
   DbReservation,
   DbTransaction,
   DbUser,
+  LedgerEntryType,
+  LedgerJournalAudit,
+  LedgerJournalDiscrepancy,
   ProviderEventStatus,
   RecoveryCategory
 } from '../../domain/entities/ledger';
@@ -34,6 +38,7 @@ import {
   IdempotentSideEffects,
   IssueFiscalResult,
   LedgerCheckoutError,
+  LedgerJournalContext,
   LedgerState,
   RecoveryBatch,
   RecoveryPositions,
@@ -47,7 +52,8 @@ import {
   ScopedAgentMetrics,
   ScopedReconciliationSummary,
   SystemControls,
-  transactionStockAccount
+  transactionStockAccount,
+  withoutPinSecrets
 } from './ledgerStore';
 
 // Migration 005 defaulted old receipts to PROCESSED without completion evidence.
@@ -98,19 +104,36 @@ function createDefaultPgPool(config: Config): SqlPool {
   return pool;
 }
 
-function hydrateUserRow(row: { data: DbUser; balances?: Record<string, string | number> | null }): DbUser {
+function hydrateUserRow(
+  row: {
+    data: DbUser;
+    balances?: Record<string, string | number> | null;
+    pin_hash?: string;
+    pin_salt?: string;
+    pin_iterations?: number | string | null;
+  },
+  includePinSecrets = false
+): DbUser {
   const user: DbUser = { ...row.data };
   const balances = row.balances ?? {};
   const b1 = balances['1'] !== undefined ? Number(balances['1']) / 100 : user.walletBalanceZig;
   const b2 = balances['2'] !== undefined ? Number(balances['2']) / 100 : user.stockBalances?.[1] ?? 0;
   const b3 = balances['3'] !== undefined ? Number(balances['3']) / 100 : user.walletBalanceUsd;
   const b4 = balances['4'] !== undefined ? Number(balances['4']) / 100 : user.stockBalances?.[3] ?? 0;
-  return {
+  const hydrated: DbUser = {
     ...user,
+    ...(includePinSecrets
+      ? {
+          pinHash: row.pin_hash ?? user.pinHash,
+          salt: row.pin_salt ?? user.salt,
+          pinIterations: row.pin_iterations != null ? Number(row.pin_iterations) : user.pinIterations
+        }
+      : {}),
     walletBalanceZig: b1,
     walletBalanceUsd: b3,
     stockBalances: [b1, b2, b3, b4]
   };
+  return includePinSecrets ? hydrated : withoutPinSecrets(hydrated);
 }
 
 interface ReadAdmission {
@@ -129,6 +152,7 @@ export class PostgresLedgerStore implements LedgerStore {
   private readonly pool: SqlPool;
   private readonly checkouts?: PostgresCheckout;
   private readonly prepared: boolean;
+  private readonly allowDemoAliases: boolean;
   private ready: Promise<void> | null = null;
   private closed = false;
   private rejectedReads = 0;
@@ -147,6 +171,7 @@ export class PostgresLedgerStore implements LedgerStore {
     this.location = 'postgres://configured';
     this.pool = pool ?? createDefaultPgPool(config);
     this.prepared = config.preparedLedgerQueries && !pool;
+    this.allowDemoAliases = !config.restricted;
     // At most three statements per queue on a direct, sufficiently large pool.
     // Do not add work when other clients are already waiting for connections.
     const max = this.pool.options?.max ?? 0;
@@ -319,23 +344,57 @@ export class PostgresLedgerStore implements LedgerStore {
         normalized.failedAttempts ?? 0,
         normalized.lockedUntil ? new Date(normalized.lockedUntil).toISOString() : null,
         normalized.canReconcile === true,
-        JSON.stringify(normalized)
+        JSON.stringify(withoutPinSecrets(normalized))
       ]
     );
 
-    const accounts: Array<[number, 'ZiG' | 'USD', number]> = [
+    const accounts: Array<[1 | 2 | 3 | 4, 'ZiG' | 'USD', number]> = [
       [1, 'ZiG', zigCents],
       [2, 'ZiG', zigUtilCents],
       [3, 'USD', usdCents],
       [4, 'USD', usdUtilCents]
     ];
+    const createdAt = normalized.createdAt || new Date().toISOString();
     for (const [accountTypeId, currency, cents] of accounts) {
-      await client.query(
+      const inserted = await client.query(
         `INSERT INTO hot_ledger.stock_accounts (user_id, account_type_id, currency, balance_cents)
          VALUES ($1, $2, $3, $4)
-         ON CONFLICT (user_id, account_type_id) DO NOTHING`,
+         ON CONFLICT (user_id, account_type_id) DO NOTHING
+         RETURNING balance_cents`,
         [normalized.id, accountTypeId, currency, cents]
       );
+      if (inserted.rows.length > 0 && cents > 0) {
+        const entry: DbLedgerEntry = {
+          entryId: `JRN-OPEN-${normalized.id}-${accountTypeId}`,
+          userId: normalized.id,
+          accountTypeId,
+          currency,
+          entryType: 'OPENING_FLOAT',
+          deltaCents: cents,
+          balanceAfterCents: cents,
+          reference: 'USER-INIT',
+          createdAt
+        };
+        await client.query(
+          `INSERT INTO hot_ledger.ledger_entries
+           (entry_id, user_id, account_type_id, currency, entry_type, delta_cents, balance_after_cents, order_id, reference, created_at, data)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz, $11::jsonb)
+           ON CONFLICT (entry_id) DO NOTHING`,
+          [
+            entry.entryId,
+            entry.userId,
+            entry.accountTypeId,
+            entry.currency,
+            entry.entryType,
+            entry.deltaCents,
+            entry.balanceAfterCents,
+            null,
+            entry.reference,
+            entry.createdAt,
+            JSON.stringify(entry)
+          ]
+        );
+      }
     }
   }
 
@@ -346,8 +405,11 @@ export class PostgresLedgerStore implements LedgerStore {
     delta: number,
     accountTypeId?: 1 | 2 | 3 | 4,
     locked?: { account_type_id: number; balance_cents: string | number }[]
-  ): Promise<{ ok: true; balance: number; values: unknown[] } | { ok: false; reason: 'not_found' | 'insufficient_funds' }> {
-    const targetAccountType = accountTypeId ?? (currency === 'USD' ? 3 : 1);
+  ): Promise<
+    | { ok: true; balance: number; deltaCents: number; nextCents: number; targetAccountType: 1 | 2 | 3 | 4; values: unknown[] }
+    | { ok: false; reason: 'not_found' | 'insufficient_funds' }
+  > {
+    const targetAccountType: 1 | 2 | 3 | 4 = accountTypeId ?? (currency === 'USD' ? 3 : 1);
     const deltaCents = Money.minorUnits(delta);
     // Serialize the four mirrors in the same order even for concurrent USD
     // and ZiG changes. The locked rows are the only source of balances.
@@ -362,18 +424,40 @@ export class PostgresLedgerStore implements LedgerStore {
       ).rows;
       if (userRows.length === 0) return { ok: false, reason: 'not_found' };
       const u = userRows[0].data as DbUser;
-      const seedRows: Array<[number, 'ZiG' | 'USD', number]> = [
+      const seedRows: Array<[1 | 2 | 3 | 4, 'ZiG' | 'USD', number]> = [
         [1, 'ZiG', Money.minorUnits(u.stockBalances?.[0] ?? u.walletBalanceZig ?? 0)],
         [2, 'ZiG', Money.minorUnits(u.stockBalances?.[1] ?? 0)],
         [3, 'USD', Money.minorUnits(u.stockBalances?.[2] ?? u.walletBalanceUsd ?? 0)],
         [4, 'USD', Money.minorUnits(u.stockBalances?.[3] ?? 0)]
       ];
+      const createdAt = u.createdAt || new Date().toISOString();
       for (const [id, cur, cents] of seedRows) {
-        await client.query(
+        const seeded = await client.query(
           `INSERT INTO hot_ledger.stock_accounts (user_id, account_type_id, currency, balance_cents)
-           VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, account_type_id) DO NOTHING`,
+           VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, account_type_id) DO NOTHING
+           RETURNING balance_cents`,
           [userId, id, cur, cents]
         );
+        if (seeded.rows.length > 0 && cents > 0) {
+          const entry: DbLedgerEntry = {
+            entryId: `JRN-OPEN-${userId}-${id}`,
+            userId,
+            accountTypeId: id,
+            currency: cur,
+            entryType: 'OPENING_FLOAT',
+            deltaCents: cents,
+            balanceAfterCents: cents,
+            reference: 'LAZY-BACKFILL',
+            createdAt
+          };
+          await client.query(
+            `INSERT INTO hot_ledger.ledger_entries
+             (entry_id, user_id, account_type_id, currency, entry_type, delta_cents, balance_after_cents, order_id, reference, created_at, data)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::timestamptz, $11::jsonb)
+             ON CONFLICT (entry_id) DO NOTHING`,
+            [entry.entryId, entry.userId, entry.accountTypeId, entry.currency, entry.entryType, entry.deltaCents, entry.balanceAfterCents, null, entry.reference, entry.createdAt, JSON.stringify(entry)]
+          );
+        }
       }
       rows = (await lockAccounts()).rows;
     }
@@ -385,7 +469,11 @@ export class PostgresLedgerStore implements LedgerStore {
     for (const row of rows) balances[Number(row.account_type_id) - 1] = Number(row.balance_cents) / 100;
     balances[targetAccountType - 1] = nextCents / 100;
     return {
-      ok: true, balance: nextCents / 100,
+      ok: true,
+      balance: nextCents / 100,
+      deltaCents,
+      nextCents,
+      targetAccountType,
       values: [userId, targetAccountType, nextCents, JSON.stringify({
         stockBalances: balances, walletBalanceUsd: balances[2], walletBalanceZig: balances[0]
       })]
@@ -407,12 +495,49 @@ export class PostgresLedgerStore implements LedgerStore {
     userId: string,
     currency: 'USD' | 'ZiG',
     delta: number,
-    accountTypeId?: 1 | 2 | 3 | 4
+    accountTypeId?: 1 | 2 | 3 | 4,
+    journal?: LedgerJournalContext
   ): Promise<{ ok: true; balance: number } | { ok: false; reason: 'not_found' | 'insufficient_funds' }> {
     const plan = await this.planStockChange(client, userId, currency, delta, accountTypeId);
     if (!plan.ok) return plan;
-    const updated = await this.hotQuery(client, 'write_stock', this.writeStock + ' SELECT id FROM mirrored', plan.values);
-    if (updated.rows.length !== 1) throw new Error('Stock account mirror missing');
+    if (plan.deltaCents === 0) return { ok: true, balance: plan.balance };
+    const entryType: LedgerEntryType = journal?.entryType ?? (plan.deltaCents > 0 ? 'DEPOSIT' : 'MANUAL_ADJUSTMENT');
+    const entry: DbLedgerEntry = {
+      entryId: journal?.entryId ?? `JRN-${randomUUID()}`,
+      userId,
+      accountTypeId: plan.targetAccountType,
+      currency,
+      entryType,
+      deltaCents: plan.deltaCents,
+      balanceAfterCents: plan.nextCents,
+      ...(journal?.orderId ? { orderId: journal.orderId } : {}),
+      ...(journal?.reference ? { reference: journal.reference } : {}),
+      createdAt: journal?.createdAt ?? new Date().toISOString()
+    };
+    const updated = await this.hotQuery(
+      client,
+      'write_stock',
+      this.writeStock + `, journaled AS (
+        INSERT INTO hot_ledger.ledger_entries
+        (entry_id, user_id, account_type_id, currency, entry_type, delta_cents, balance_after_cents, order_id, reference, created_at, data)
+        SELECT $5, id, $2, $6, $7, $8, $3, $9, $10, $11, $12::jsonb
+        FROM mirrored RETURNING entry_id
+      ) SELECT id, (SELECT entry_id FROM journaled) AS entry_id FROM mirrored`,
+      [
+        ...plan.values,
+        entry.entryId,
+        entry.currency,
+        entry.entryType,
+        entry.deltaCents,
+        entry.orderId ?? null,
+        entry.reference ?? null,
+        entry.createdAt,
+        JSON.stringify(entry)
+      ]
+    );
+    if (updated.rows.length !== 1 || updated.rows[0]?.entry_id !== entry.entryId) {
+      throw new Error('Stock account mirror or journal entry missing');
+    }
     return { ok: true, balance: plan.balance };
   }
 
@@ -499,22 +624,22 @@ export class PostgresLedgerStore implements LedgerStore {
   async findUserByIdentifier(identifier: string): Promise<DbUser | undefined> {
     await this.ensureReady();
     const clean = identifier.trim().toLowerCase();
-    const isCandidateAlias = CANDIDATE_IDENTIFIERS.has(clean);
+    const isCandidateAlias = this.allowDemoAliases && CANDIDATE_IDENTIFIERS.has(clean);
     const sql = isCandidateAlias
-      ? `SELECT u.data,
+      ? `SELECT u.data, u.pin_hash, u.pin_salt, u.pin_iterations,
            COALESCE((SELECT json_object_agg(sa.account_type_id, sa.balance_cents) FROM hot_ledger.stock_accounts sa WHERE sa.user_id = u.id), '{}'::json) AS balances
          FROM hot_ledger.users u
          WHERE lower(u.phone) = $1 OR lower(u.email) = $1 OR lower(u.id) = $1 OR u.id = 'USR-AU-001'
          ORDER BY CASE WHEN lower(u.phone) = $1 OR lower(u.email) = $1 OR lower(u.id) = $1 THEN 0 ELSE 1 END
          LIMIT 1`
-      : `SELECT u.data,
+      : `SELECT u.data, u.pin_hash, u.pin_salt, u.pin_iterations,
            COALESCE((SELECT json_object_agg(sa.account_type_id, sa.balance_cents) FROM hot_ledger.stock_accounts sa WHERE sa.user_id = u.id), '{}'::json) AS balances
          FROM hot_ledger.users u
          WHERE lower(u.phone) = $1 OR lower(u.email) = $1 OR lower(u.id) = $1
          LIMIT 1`;
     return this.withClient(async client => {
       const { rows } = await client.query(sql, [clean]);
-      return rows[0] ? hydrateUserRow(rows[0]) : undefined;
+      return rows[0] ? hydrateUserRow(rows[0], true) : undefined;
     });
   }
 
@@ -551,7 +676,7 @@ export class PostgresLedgerStore implements LedgerStore {
           throw new Error('An account with this phone number or email already exists.');
         }
         await this.insertUserSql(client, user);
-        return user;
+        return withoutPinSecrets(user);
       });
     } catch (error: any) {
       if (error?.code === '23505') {
@@ -1181,7 +1306,11 @@ export class PostgresLedgerStore implements LedgerStore {
       }
       if (sideEffects?.balanceAdjustment) {
         const { userId, currency, delta, accountTypeId } = sideEffects.balanceAdjustment;
-        const adjusted = await this.adjustStockAccountSql(client, userId, currency, delta, accountTypeId);
+        const adjusted = await this.adjustStockAccountSql(client, userId, currency, delta, accountTypeId, {
+          entryId: 'JRN-IDM-' + key,
+          entryType: delta > 0 ? 'DEPOSIT' : 'MANUAL_ADJUSTMENT',
+          reference: key
+        });
         if (!adjusted.ok) {
           throw new Error(adjusted.reason === 'not_found' ? 'Account not found.' : 'Insufficient account balance.');
         }
@@ -1578,7 +1707,13 @@ export class PostgresLedgerStore implements LedgerStore {
       if (!inserted.rows.length) return 'duplicate' as const;
       if (order.status === 'DELIVERED') {
         if (!order.userId || !(await this.adjustStockAccountSql(client, order.userId, order.currency,
-          order.amount, order.accountTypeId)).ok) throw new Error('Sandbox deposit rejected');
+          order.amount, order.accountTypeId, {
+            entryId: 'JRN-SBX-' + order.orderId,
+            entryType: 'SANDBOX_DEPOSIT',
+            orderId: order.orderId,
+            reference: order.agentReference,
+            createdAt: order.updatedAt
+          })).ok) throw new Error('Sandbox deposit rejected');
       }
       return 'created' as const;
     });
@@ -1690,10 +1825,23 @@ export class PostgresLedgerStore implements LedgerStore {
         walletDebited: true,
         walletRefunded: false
       };
-      // The locked balance, order and optional new claim share a single
-      // statement. No ON CONFLICT overwrite. Check all row counts before
-      // COMMIT so any suppressed insert also rolls back the debit.
+      // The locked balance, order, journal entry and optional new claim share
+      // a single statement. No ON CONFLICT overwrite. Check all row counts
+      // before COMMIT so any suppressed insert also rolls back the debit.
       const claim = params.claim;
+      const debitCents = Money.minorUnits(persistedOrder.amount);
+      const debitEntry: DbLedgerEntry = {
+        entryId: `JRN-DEB-${persistedOrder.orderId}`,
+        userId: persistedOrder.userId!,
+        accountTypeId: adjusted.targetAccountType,
+        currency: persistedOrder.currency,
+        entryType: 'RECHARGE_DEBIT',
+        deltaCents: -debitCents,
+        balanceAfterCents: adjusted.nextCents,
+        orderId: persistedOrder.orderId,
+        reference: persistedOrder.agentReference,
+        createdAt: persistedOrder.createdAt
+      };
       const result = await this.hotQuery(client, 'place_order', this.writeStock + `, placed AS (
           INSERT INTO hot_ledger.payment_orders
           (order_id, agent_reference, user_id, purpose, payment_method, product_id, target,
@@ -1704,16 +1852,24 @@ export class PostgresLedgerStore implements LedgerStore {
         ), claimed AS (
           INSERT INTO hot_ledger.idempotency (key, expires_at, data)
           SELECT $19::text, $20, $21::jsonb FROM placed WHERE $19::text IS NOT NULL RETURNING key
+        ), journaled AS (
+          INSERT INTO hot_ledger.ledger_entries
+          (entry_id, user_id, account_type_id, currency, entry_type, delta_cents, balance_after_cents, order_id, reference, created_at, data)
+          SELECT $22, $1, $2, $12, 'RECHARGE_DEBIT', -$11::bigint, $3, $5, $6, $15, $23::jsonb
+          FROM placed RETURNING entry_id
         )
-        SELECT order_id, (SELECT key FROM claimed) AS claim_key FROM placed`,
+        SELECT order_id, (SELECT key FROM claimed) AS claim_key, (SELECT entry_id FROM journaled) AS journal_entry_id FROM placed`,
         [...adjusted.values, persistedOrder.orderId, persistedOrder.agentReference,
           persistedOrder.purpose, persistedOrder.paymentMethod, persistedOrder.productId ?? null,
-          persistedOrder.target ?? null, Money.minorUnits(persistedOrder.amount), persistedOrder.currency,
+          persistedOrder.target ?? null, debitCents, persistedOrder.currency,
           persistedOrder.providerReference ?? null, persistedOrder.rechargeReference ?? null,
           persistedOrder.createdAt, persistedOrder.updatedAt, persistedOrder.expiresAt ?? null,
           JSON.stringify(persistedOrder), claim?.key ?? null, claim?.expiresAt ?? null,
-          claim ? JSON.stringify({ owner: claim.owner, hash: claim.hash, expiresAt: claim.expiresAt }) : null]);
-      if (result.rows[0]?.order_id !== persistedOrder.orderId || result.rows[0].claim_key !== (claim?.key ?? null)) {
+          claim ? JSON.stringify({ owner: claim.owner, hash: claim.hash, expiresAt: claim.expiresAt }) : null,
+          debitEntry.entryId, JSON.stringify(debitEntry)]);
+      if (result.rows[0]?.order_id !== persistedOrder.orderId ||
+          result.rows[0].claim_key !== (claim?.key ?? null) ||
+          result.rows[0].journal_entry_id !== debitEntry.entryId) {
         throw new Error('Incomplete wallet order commit');
       }
       return { kind: 'created' as const, order: persistedOrder, balance: adjusted.balance };
@@ -2059,7 +2215,13 @@ export class PostgresLedgerStore implements LedgerStore {
       }
       if (params.balanceAdjustment) {
         const { userId, currency, delta, accountTypeId } = params.balanceAdjustment;
-        const adjusted = await this.adjustStockAccountSql(client, userId, currency, delta, accountTypeId);
+        const adjusted = await this.adjustStockAccountSql(client, userId, currency, delta, accountTypeId, {
+          entryId: 'JRN-EVT-' + params.eventKey,
+          entryType: params.purpose === 'late_expiry_refund' ? 'LATE_EXPIRY_CREDIT' : 'DEPOSIT',
+          orderId: params.orderId,
+          reference: params.eventKey,
+          createdAt: params.nowIso
+        });
         if (!adjusted.ok) {
           throw new Error(adjusted.reason === 'not_found' ? 'Account not found for provider event balance credit.' : 'Insufficient account balance.');
         }
@@ -2288,7 +2450,13 @@ export class PostgresLedgerStore implements LedgerStore {
     if (order.walletRefunded) return { refunded: false, alreadyRefunded: true };
     if (!order.walletDebited || !order.userId) return { refunded: false, alreadyRefunded: false };
 
-    const adjusted = await this.adjustStockAccountSql(client, order.userId, order.currency, order.amount, order.accountTypeId);
+    const adjusted = await this.adjustStockAccountSql(client, order.userId, order.currency, order.amount, order.accountTypeId, {
+      entryId: 'JRN-REF-' + order.orderId,
+      entryType: 'ORDER_REFUND',
+      orderId: order.orderId,
+      reference: order.agentReference,
+      createdAt: now
+    });
     if (!adjusted.ok) return { refunded: false, alreadyRefunded: false };
 
     const updatedOrder: DbPaymentOrder = {
@@ -2486,7 +2654,14 @@ export class PostgresLedgerStore implements LedgerStore {
     const suffix = lock ? ' FOR UPDATE' : '';
     const control = await client.query('SELECT meta FROM hot_ledger.ledger_control LIMIT 1' + suffix);
     const meta = control.rows[0]?.meta ?? DEFAULT_META();
-    const users = (await client.query('SELECT data FROM hot_ledger.users' + suffix)).rows.map(r => r.data);
+    const users = (
+      await client.query('SELECT data, pin_hash, pin_salt, pin_iterations FROM hot_ledger.users' + suffix)
+    ).rows.map(r => ({
+      ...(r.data as DbUser),
+      pinHash: r.pin_hash ?? r.data?.pinHash,
+      salt: r.pin_salt ?? r.data?.salt,
+      pinIterations: r.pin_iterations != null ? Number(r.pin_iterations) : r.data?.pinIterations
+    }));
     const transactions = (
       await client.query('SELECT data FROM hot_ledger.transactions ORDER BY timestamp DESC' + suffix)
     ).rows.map(r => r.data);
@@ -2705,6 +2880,63 @@ export class PostgresLedgerStore implements LedgerStore {
           rejectedReads: this.rejectedReads, auditRetries: this.auditRetries, auditFailures: this.auditFailures
         },
         alerts
+      };
+    });
+  }
+
+  async getLedgerEntries(userId: string, limit = 100): Promise<DbLedgerEntry[]> {
+    await this.ensureReady();
+    const safeLimit = Math.max(1, Math.min(Math.trunc(limit), 1_000));
+    return this.withClient(async client => {
+      const { rows } = await client.query(
+        'SELECT data FROM hot_ledger.ledger_entries WHERE user_id = $1 ORDER BY created_at DESC, entry_id DESC LIMIT $2',
+        [userId, safeLimit]
+      );
+      return rows.map(row => row.data as DbLedgerEntry);
+    });
+  }
+
+  async verifyLedgerJournal(): Promise<LedgerJournalAudit> {
+    await this.ensureReady();
+    return this.withClient(async client => {
+      const summary = await client.query(
+        `WITH journal AS (
+           SELECT user_id, account_type_id, currency, SUM(delta_cents)::bigint AS sum_cents, COUNT(*)::bigint AS cnt
+           FROM hot_ledger.ledger_entries
+           GROUP BY user_id, account_type_id, currency
+         ),
+         paired AS (
+           SELECT
+             COALESCE(sa.user_id, j.user_id) AS user_id,
+             COALESCE(sa.account_type_id, j.account_type_id) AS account_type_id,
+             COALESCE(sa.currency, j.currency) AS currency,
+             COALESCE(sa.balance_cents, -1)::bigint AS stock_cents,
+             COALESCE(j.sum_cents, 0)::bigint AS journal_cents
+           FROM hot_ledger.stock_accounts sa
+           FULL OUTER JOIN journal j
+             ON sa.user_id = j.user_id AND sa.account_type_id = j.account_type_id AND sa.currency = j.currency
+         )
+         SELECT
+           (SELECT COUNT(*)::int FROM paired) AS accounts_checked,
+           (SELECT COUNT(*)::int FROM hot_ledger.ledger_entries) AS journal_entries,
+           (SELECT COALESCE(json_agg(p ORDER BY user_id, account_type_id), '[]'::json)
+            FROM (SELECT * FROM paired WHERE stock_cents <> journal_cents LIMIT 100) p) AS discrepancies,
+           (SELECT COUNT(*)::int FROM paired WHERE stock_cents <> journal_cents) AS discrepancy_count`
+      );
+      const row = summary.rows[0];
+      const raw: Array<Record<string, unknown>> = row?.discrepancies ?? [];
+      const discrepancies: LedgerJournalDiscrepancy[] = raw.map(item => ({
+        userId: String(item.user_id),
+        accountTypeId: Number(item.account_type_id) as 1 | 2 | 3 | 4,
+        currency: item.currency as 'USD' | 'ZiG',
+        stockBalanceCents: Number(item.stock_cents),
+        journalSumCents: Number(item.journal_cents)
+      }));
+      return {
+        accountsChecked: Number(row?.accounts_checked ?? 0),
+        journalEntries: Number(row?.journal_entries ?? 0),
+        discrepancyCount: Number(row?.discrepancy_count ?? 0),
+        discrepancies
       };
     });
   }

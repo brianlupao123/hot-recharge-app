@@ -150,7 +150,11 @@ export class RechargeService {
               product.accountTypeId
             );
             pendingTx.paymentRail = reserve ? undefined : paymentMethod;
-            await this.database.saveTransaction(pendingTx).catch(() => undefined);
+            await this.database.saveTransaction(pendingTx).catch(() => {
+              console.warn('[Gateway] Pending transaction write deferred to durable order recovery', {
+                agentReference: reference
+              });
+            });
             throw error instanceof HttpError
               ? error
               : new HttpError(

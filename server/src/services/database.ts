@@ -20,7 +20,8 @@ import {
   LedgerStore,
   normalizeLedgerTransaction,
   transactionStockAccount,
-  TransactionQueryOptions
+  TransactionQueryOptions,
+  withoutPinSecrets
 } from '../infrastructure/persistence/ledgerStore';
 import type { WalletClaim } from '../infrastructure/persistence/ledgerStore';
 import { sanitizeLog } from '../infrastructure/security/piiMasker';
@@ -109,7 +110,7 @@ export class DatabaseService implements ILedgerRepository {
     user.failedAttempts = 0;
     user.lockedUntil = undefined;
     user.lastLogin = lastLogin;
-    return { user };
+    return { user: withoutPinSecrets(user) };
   }
 
   async authenticateUser(identifier: string, pin: string): Promise<DbUser | null> {
@@ -359,6 +360,14 @@ export class DatabaseService implements ILedgerRepository {
 
   getOperationalMetrics(nowIso = new Date().toISOString()) {
     return this.store.getOperationalMetrics(nowIso);
+  }
+
+  getLedgerEntries(userId: string, limit = 100) {
+    return this.store.getLedgerEntries(userId, limit);
+  }
+
+  verifyLedgerJournal() {
+    return this.store.verifyLedgerJournal();
   }
 }
 

@@ -255,7 +255,8 @@ export class ProviderEventProcessor {
         directRes ??
         (reservationRef ? await this.database.getReservation(reservationRef) : undefined);
 
-      const userId = transaction?.userId ?? linkedOrder?.userId ?? body.userId ?? (!this.required ? 'USR-AU-001' : undefined);
+      const allowPreviewFallback = !this.required && !this.options.config?.restricted;
+      const userId = transaction?.userId ?? linkedOrder?.userId ?? body.userId ?? (allowPreviewFallback ? 'USR-AU-001' : undefined);
       const conflictingLink =
         (body.userId !== undefined && body.userId !== userId) ||
         (related && !transaction && !linkedOrder) ||

@@ -3,12 +3,15 @@ import type { PilotPolicy } from '../../config/pilot';
 import type { FiscalInvoiceResult } from '../../domain/entities/fiscal';
 import type {
   DbAuditLog,
+  DbLedgerEntry,
   DbPaymentOrder,
   DbProviderEvent,
   DbRecoveryException,
   DbReservation,
   DbTransaction,
   DbUser,
+  LedgerEntryType,
+  LedgerJournalAudit,
   PaymentOrderStatus,
   ProviderEventStatus,
   RecoveryCategory
@@ -71,8 +74,22 @@ export interface LedgerState {
   paymentOrders?: Record<string, DbPaymentOrder>;
   providerEvents?: Record<string, DbProviderEvent>;
   recoveryExceptions?: DbRecoveryException[];
+  ledgerEntries?: DbLedgerEntry[];
   systemControls?: SystemControls;
   meta: LedgerMeta;
+}
+
+export interface LedgerJournalContext {
+  entryId?: string;
+  entryType?: LedgerEntryType;
+  orderId?: string;
+  reference?: string;
+  createdAt?: string;
+}
+
+export function withoutPinSecrets(user: DbUser): DbUser {
+  const { pinHash: _pinHash, salt: _salt, pinIterations: _pinIterations, ...safe } = user;
+  return safe as DbUser;
 }
 
 export interface SystemControls {
@@ -399,5 +416,7 @@ export interface LedgerStore {
   getSystemControls(): Promise<SystemControls>;
   setSystemControls(input: { pilotRelease?: string; purchasesPaused: boolean; pauseReason?: string | null; updatedBy?: string | null }): Promise<SystemControls>;
   getOperationalMetrics(nowIso?: string): Promise<OperationalMetrics>;
+  getLedgerEntries(userId: string, limit?: number): Promise<DbLedgerEntry[]>;
+  verifyLedgerJournal(): Promise<LedgerJournalAudit>;
   close(): Promise<void>;
 }

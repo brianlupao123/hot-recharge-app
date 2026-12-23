@@ -21,7 +21,17 @@ SELECT count(*) FILTER (WHERE status = 'PROCESSED' AND processed_at IS NULL
        (SELECT count(*) FROM hot_ledger.reservations WHERE status = 'RESERVED') AS reservations,
        (SELECT count(*) FROM hot_ledger.transactions WHERE status = 'PENDING') AS pending_transactions,
        (SELECT count(*) FROM hot_ledger.payment_orders WHERE status IN
-         ('INITIATED','COLLECTION_PENDING','COLLECTION_CONFIRMED','WALLET_DEBITED','FULFILLMENT_PENDING','EXCEPTION')) AS open_orders
+         ('INITIATED','COLLECTION_PENDING','COLLECTION_CONFIRMED','WALLET_DEBITED','FULFILLMENT_PENDING','EXCEPTION')) AS open_orders,
+       (SELECT count(*) FROM (
+         SELECT COALESCE(sa.user_id, j.user_id)
+         FROM hot_ledger.stock_accounts sa
+         FULL OUTER JOIN (
+           SELECT user_id, account_type_id, currency, sum(delta_cents)::bigint AS sum_cents
+           FROM hot_ledger.ledger_entries
+           GROUP BY 1, 2, 3
+         ) j ON sa.user_id = j.user_id AND sa.account_type_id = j.account_type_id AND sa.currency = j.currency
+         WHERE COALESCE(sa.balance_cents, -1) <> COALESCE(j.sum_cents, 0)
+       ) mismatches) AS journal_discrepancies
 FROM hot_ledger.provider_events;
 
 -- Gross debits include later refunds. The service also counts older orders
@@ -32,7 +42,9 @@ FROM hot_ledger.payment_orders
 WHERE wallet_debited AND data ? 'pilotApproval'
 GROUP BY 1,2,3 ORDER BY 1,2,3;
 
--- Keep currencies and general-purpose and utility accounts separate.
-SELECT currency, account_type_id, count(*) AS accounts, sum(balance_cents) AS balance_cents
-FROM hot_ledger.stock_accounts GROUP BY 1,2 ORDER BY 1,2;
+-- Keep currencies and general-purpose and utility accounts separate, and compare stock balances against journal sums.
+SELECT sa.currency, sa.account_type_id, count(*) AS accounts, sum(sa.balance_cents) AS balance_cents,
+       COALESCE((SELECT sum(le.delta_cents) FROM hot_ledger.ledger_entries le
+                 WHERE le.currency = sa.currency AND le.account_type_id = sa.account_type_id), 0) AS journal_cents
+FROM hot_ledger.stock_accounts sa GROUP BY 1,2 ORDER BY 1,2;
 COMMIT;

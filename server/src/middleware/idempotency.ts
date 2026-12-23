@@ -58,7 +58,16 @@ export async function idempotency(
     // A read permits replay even while paused. Only the atomic wallet write
     // below can win a new reference, so there is no separate claim to clean up.
     if (claimWithDebit) {
-      const existing = await database.store.lookupIdempotency(key);
+      let existing;
+      try {
+        existing = await database.store.lookupIdempotency(key);
+      } catch (error) {
+        if (error instanceof LedgerCheckoutError && !error.certificateFailure) {
+          throw new HttpError(503, 'Ledger busy. Retry with the same reference.',
+            { phase: 'PRE_DISPATCH', code: 'LEDGER_BUSY', retryable: true });
+        }
+        throw error;
+      }
       if (existing) {
         if (existing.owner !== owner || existing.hash !== hash) throw new HttpError(409, 'Agent reference is already in use.');
         if (!existing.response) throw new HttpError(409, 'Transaction confirmation is pending.');

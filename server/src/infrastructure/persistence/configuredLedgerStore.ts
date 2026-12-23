@@ -6,5 +6,9 @@ import { PostgresLedgerStore } from './postgresLedgerStore';
 
 export function configuredLedgerStore(config: Config, seed: () => LedgerState) {
   if (config.storeDriver === 'postgres') return new PostgresLedgerStore(config, seed);
-  return new AtomicJsonLedgerStore(config.ledgerPath || resolve(__dirname, '../../../data', config.production ? 'production_ledger.json' : 'hot_recharge_ledger.json'), seed);
+  return new AtomicJsonLedgerStore(
+    config.ledgerPath || resolve(__dirname, '../../../data', config.production ? 'production_ledger.json' : 'hot_recharge_ledger.json'),
+    seed,
+    { allowDemoAliases: !config.restricted }
+  );
 }

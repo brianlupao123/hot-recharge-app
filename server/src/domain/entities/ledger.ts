@@ -168,3 +168,40 @@ export interface DbRecoveryException {
   createdAt: string;
   detail: string;
 }
+
+export type LedgerEntryType =
+  | 'OPENING_FLOAT'
+  | 'DEPOSIT'
+  | 'SANDBOX_DEPOSIT'
+  | 'RECHARGE_DEBIT'
+  | 'ORDER_REFUND'
+  | 'LATE_EXPIRY_CREDIT'
+  | 'MANUAL_ADJUSTMENT';
+
+export interface DbLedgerEntry {
+  entryId: string;
+  userId: string;
+  accountTypeId: 1 | 2 | 3 | 4;
+  currency: 'USD' | 'ZiG';
+  entryType: LedgerEntryType;
+  deltaCents: number;
+  balanceAfterCents: number;
+  orderId?: string;
+  reference?: string;
+  createdAt: string;
+}
+
+export interface LedgerJournalDiscrepancy {
+  userId: string;
+  accountTypeId: 1 | 2 | 3 | 4;
+  currency: 'USD' | 'ZiG';
+  stockBalanceCents: number;
+  journalSumCents: number;
+}
+
+export interface LedgerJournalAudit {
+  accountsChecked: number;
+  journalEntries: number;
+  discrepancyCount: number;
+  discrepancies: LedgerJournalDiscrepancy[];
+}

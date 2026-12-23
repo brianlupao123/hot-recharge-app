@@ -16,8 +16,8 @@
 **🌐 Live Public Deployment (Vercel Production):** [https://hot-recharge-zimbabwe.vercel.app](https://hot-recharge-zimbabwe.vercel.app)  
 **⚙️ Live HTTPS HOT V3 Gateway (Render):** [https://hot-recharge-v3-gateway.onrender.com/api/ready](https://hot-recharge-v3-gateway.onrender.com/api/ready) ([Health](https://hot-recharge-v3-gateway.onrender.com/api/health) · [Payment Methods](https://hot-recharge-v3-gateway.onrender.com/api/v3/payments/methods))  
 **📲 Permanent Native Android APK Download Hub:** [https://hot-recharge-zimbabwe.vercel.app/download.html](https://hot-recharge-zimbabwe.vercel.app/download.html)  
-**🧭 Competition & Audit Command Hub (`00`–`16`):** [`Competition-Tracking-Hub/00_MASTER_INDEX_AND_TRACKING_DASHBOARD.md`](./Competition-Tracking-Hub/00_MASTER_INDEX_AND_TRACKING_DASHBOARD.md)  
-  - [Production Readiness Ledger (`13`)](./Competition-Tracking-Hub/13_ANTIGRAVITY_PRODUCTION_READINESS_LEDGER.md) · [Round 1 Pilot Pack (`14`)](./Competition-Tracking-Hub/14_ROUND_1_SUBMISSION_AND_PILOT_PACK.md) · [CSZ Submission & Pitch (`15`)](./Competition-Tracking-Hub/15_CSZ_ROUND_1_SUBMISSION_EMAIL_AND_PITCH_PACK.md) · [Env Vars & Cloud Config (`16`)](./Competition-Tracking-Hub/16_ENVIRONMENT_VARIABLES_SECRETS_AND_CLOUD_CONFIG_GUIDE.md)  
+**🧭 Competition & Audit Command Hub (`00`–`30`):** [`Competition-Tracking-Hub/00_MASTER_INDEX_AND_TRACKING_DASHBOARD.md`](./Competition-Tracking-Hub/00_MASTER_INDEX_AND_TRACKING_DASHBOARD.md)  
+  - [Production Readiness Ledger (`13`)](./Competition-Tracking-Hub/13_ANTIGRAVITY_PRODUCTION_READINESS_LEDGER.md) · [Round 1 Pilot Pack (`14`)](./Competition-Tracking-Hub/14_ROUND_1_SUBMISSION_AND_PILOT_PACK.md) · [CSZ Submission & Pitch (`15`)](./Competition-Tracking-Hub/15_CSZ_ROUND_1_SUBMISSION_EMAIL_AND_PITCH_PACK.md) · [Env Vars & Cloud Config (`16`)](./Competition-Tracking-Hub/16_ENVIRONMENT_VARIABLES_SECRETS_AND_CLOUD_CONFIG_GUIDE.md) · [Checkpoint 17 Audit & Hardening (`30`)](./Competition-Tracking-Hub/30_ANTIGRAVITY_CHECKPOINT_17_INDEPENDENT_AUDIT_AND_HARDENING.md)  
 **📋 Round 1 Done vs. Pending Register:** [`docs/ROUND_1_EXECUTION_REGISTER.md`](./docs/ROUND_1_EXECUTION_REGISTER.md)
 
 </div>
@@ -100,7 +100,7 @@ npm install
 npm run dev
 ```
 * Server runs at `http://localhost:5000` (`GET /api/health` and `GET /api/ready`)
-* Run automated unit, integration, DR (`pg_dump`/`psql`), rollback, and architecture suite (**76/76 passing**, including the original `suite.test.ts` at `17/17`):
+* Run automated unit, integration, DR (`pg_dump`/`psql`), rollback, double-entry journal, and architecture suite (**223/223 passing**, including the original `suite.test.ts` at `17/17`):
 ```powershell
 npm test
 ```
@@ -111,7 +111,7 @@ cd mobile
 npm install
 npm run web
 ```
-* Run mobile behavioral, MVVM, WCAG contrast, safe-area, and input/button guard tests (**26/26 passing**):
+* Run mobile behavioral, MVVM, WCAG contrast, safe-area, and input/button guard tests (**36/36 passing**):
 ```powershell
 npm test
 ```
@@ -138,9 +138,9 @@ docker compose up --build
 * Gateway health: `http://localhost:5000/api/health`
 * Production Compose requires `DATABASE_URL` for an external PostgreSQL service with verified TLS and a dedicated `JWT_SECRET`. The gateway binds to loopback behind an HTTPS proxy. Keep the pilot disabled while validating the deployment.
 
-### 4. PostgreSQL 16 National-Scale Benchmark & Disaster Recovery
-* **Isolated PG16 Benchmark (`scaleBenchmark.ts`):** Verified progressively up to **1,000,001 registered accounts** and **10,000,002 transaction records** (`7,925.08 MB`): `2.24 ms` login, `1.83 ms` reference lookup, `14.08 ms` pagination, `410.03 ms` full-history analytics, `52.06 TPS` across 24 workers (`0%` error rate), and exact `$20 = $20` idempotency protection.
-* **Verified Recovery & Rollbacks:** Automated integration suite executes real `pg_dump`/`psql` restoration and forward/rollback (`001`–`004`) migrations.
+### 4. PostgreSQL 16 Capacity, Financial Concurrency & Disaster Recovery
+* **Isolated PG16 Synthetic Benchmark (`scaleBenchmark.ts` & `financialConcurrencyBenchmark.ts`):** Verified against isolated PostgreSQL 16 (TLS 1.3, `fsync=on`, `synchronous_commit=on`) and JSON ledgers across multi-worker concurrency, atomic wallet debits/claims, append-only double-entry `ledger_entries` journal auditing, and `UNLOGGED` quota buckets. *(Synthetic benchmarks measure local/isolated infrastructure only and do not establish live carrier settlement capacity.)*
+* **Verified Recovery & Rollbacks:** Automated integration suite executes real `pg_dump`/`psql` restoration and forward/rollback (`001`–`007`) migrations.
 
 ### 5. Environment Variables, Secrets & Cloud Config Summary
 Full reference, secret rules, and Render / Vercel / EAS checklists live in [`16_ENVIRONMENT_VARIABLES_SECRETS_AND_CLOUD_CONFIG_GUIDE.md`](./Competition-Tracking-Hub/16_ENVIRONMENT_VARIABLES_SECRETS_AND_CLOUD_CONFIG_GUIDE.md):
@@ -151,7 +151,7 @@ Full reference, secret rules, and Render / Vercel / EAS checklists live in [`16_
 | **Render Cloud Gateway** | [`render.yaml`](./render.yaml) + Render Dashboard (`sync: false` secrets) | Pre-wires PostgreSQL + TLS + `JWT_SECRET` + `CORS_ORIGIN`; set `HOT_RECHARGE_*` and operator/reconciler IDs in Render Dashboard *(renew Free DB before `~12 Jan 2027`)* |
 | **Vercel Web PWA (`hot-recharge-zimbabwe`)** | Vercel Project Env (`Production`; `Preview` optional per branch) | `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_WS_URL`, `EXPO_PUBLIC_APP_ENV` (public non-sensitive URLs pointing to Render) |
 | **Mobile / EAS APK** | [`mobile/eas.json`](./mobile/eas.json) (`preview` & `production`) | `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_WS_URL`, `EXPO_PUBLIC_APP_ENV` *(rebuild APK before `30 Dec 2026` expiry)* |
-| **CI Pipelines** | [`.github/workflows/`](./.github/workflows) | `Server CI`: `TEST_POSTGRES_URL` with isolated per-test PG16 DBs + Docker/Compose checks; `Mobile CI`: TypeScript + `26/26` guards + Docker/Compose |
+| **CI Pipelines** | [`.github/workflows/`](./.github/workflows) | `Server CI`: `TEST_POSTGRES_URL` with isolated per-test PG16 DBs, JSON concurrency stress check, and Docker/Compose checks; `Mobile CI`: TypeScript + `36/36` guards + Docker/Compose |
 
 ---
 
@@ -171,7 +171,7 @@ hot-recharge-app/
 │   │   ├── services/               # Backward-compatible api.ts and auth.ts re-export shims
 │   │   ├── theme/                  # Dark and Sunlight palettes and shared tokens
 │   │   └── viewmodels/             # Screen behavior, session, recharge, wallet, and analytics
-│   ├── tests/                      # 26 MVVM, behavioral, contrast, safe-area, and guard checks
+│   ├── tests/                      # 36 MVVM, behavioral, contrast, safe-area, and guard checks
 │   ├── Dockerfile                  # Expo web export served by Nginx
 │   ├── nginx.conf
 │   ├── app.json                    # Native configuration (Android API 24+, backups disabled)
@@ -187,15 +187,15 @@ hot-recharge-app/
 │   │   ├── __tests__/suite.test.ts # Original compatibility suite (17/17 passing)
 │   │   ├── app.ts, router.ts       # Express factory and modular route wiring
 │   │   └── server.ts               # HTTP/WebSocket listener and graceful shutdown
-│   ├── migrations/                 # Forward & rollback SQL schemas (001-004)
+│   ├── migrations/                 # Forward & rollback SQL schemas (001-007)
 │   ├── tests/                      # Unit, integration, DR, PG16 scale, and route guards
 │   ├── Dockerfile                  # Multi-stage Node 20, non-root, health-checked gateway
-│   └── package.json                # Server test suite (76/76 passing)
+│   └── package.json                # Server test suite (223/223 passing)
 │
 ├── .github/workflows/              # Path-filtered server and mobile CI
 ├── docker-compose.yml              # PostgreSQL 16, gateway, and mobile-web services
 ├── docker-compose.prod.yml         # Gateway with externally managed PostgreSQL
-├── Competition-Tracking-Hub/       # Baseline docs (00-12), readiness ledger & guides (13-16)
+├── Competition-Tracking-Hub/       # Baseline docs (00-12) and checkpoint ledgers & guides (13-30)
 └── docs/                           # Canonical specifications, dossier, and execution register
 ```
 

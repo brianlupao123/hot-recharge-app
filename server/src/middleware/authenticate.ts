@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express';
 import type { DbUser } from '../domain/entities/ledger';
+import { withoutPinSecrets } from '../infrastructure/persistence/ledgerStore';
 import type { DatabaseService } from '../services/database';
 import { verifyToken } from '../modules/auth/service';
 import { asyncHandler, HttpError } from './errorHandler';
@@ -24,7 +25,7 @@ export function authenticate(database: DatabaseService, secret: string, maxAgeSe
     // this subject on this request, never a previous request's wallet.
     const user = req.sessionLookup?.id === id ? req.sessionLookup.user : await database.getUserById(id);
     if (!user || user.id !== id) throw new HttpError(401, 'Invalid or expired session token.');
-    req.user = user;
+    req.user = withoutPinSecrets(user);
     next();
   });
 }

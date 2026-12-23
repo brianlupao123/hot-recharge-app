@@ -321,6 +321,9 @@ async function runBenchmark() {
     // Re-run once to ensure idempotency on zero leftover work
     const drain2 = await worker.runCycle();
     const metrics = await db.getOperationalMetrics();
+    const recordedStatements = { ...statements };
+    const recordedWrites = { ...writes };
+    const journal = await db.verifyLedgerJournal();
 
     const dbStatsAfter = await inspector?.query('SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()');
     const deadlocksAfter = Number(dbStatsAfter?.rows[0]?.deadlocks ?? 0);
@@ -396,8 +399,8 @@ async function runBenchmark() {
     const report = {
       phases: Object.fromEntries(Object.entries(samples).map(([name, ms]) =>
         [name, { count: ms.length, p95: pct(ms, 95) }])),
-      statements: json ? undefined : statements,
-      snapshotWrites: json ? writes : undefined,
+      statements: json ? undefined : recordedStatements,
+      snapshotWrites: json ? recordedWrites : undefined,
       store: db.store.driver, tls, simulated: true, uniqueOrders: expectedOrders.size, orderMismatches,
       pool: pg ? Number(process.env.PG_POOL_MAX ?? 20) : null,
       checkout: (db.store as any).checkouts?.metrics, prepared: cfg.preparedLedgerQueries, simulatedDispatches: dispatches.size, diagnostics, readFailures,
@@ -446,6 +449,8 @@ async function runBenchmark() {
         mismatchedReferences: mismatched.size, unexpectedResponses: unexpected.size,
         acknowledged: acknowledged.size, workloadBalanceViolations,
         balanceInvariantViolations,
+        journalDiscrepancies: journal.discrepancyCount,
+        journalEntries: journal.journalEntries,
         fullLoadCount: db.store instanceof PostgresLedgerStore ? db.store.getFullLoadCount() : null,
         maxObservedLockWaits: pg ? maxLockWaits : null,
         deadlocksDelta: pg ? deadlocksAfter - deadlocksBefore : null
@@ -473,6 +478,7 @@ async function runBenchmark() {
     for (const n of Object.values(drain2)) assert.equal(n, 0);
     assert.equal(balanceInvariantViolations, 0);
     assert.equal(workloadBalanceViolations, 0);
+    assert.equal(journal.discrepancyCount, 0);
     if (pg) {
       assert.equal(report.integrity.fullLoadCount, 0);
       assert.equal(report.integrity.deadlocksDelta, 0);

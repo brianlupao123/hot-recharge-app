@@ -58,6 +58,8 @@ jobs:
         run: npm test
         env:
           TEST_POSTGRES_URL: postgresql://hot_ci_user:hot_ci_password@127.0.0.1:5432/hot_ci_test
+      - name: Run JSON financial concurrency stress verification
+        run: node --require ./tests/setup.cjs --require ts-node/register/transpile-only tests/perf/financialConcurrencyBenchmark.ts --json
       - name: Compile gateway entry point
         run: npm run build
       - name: Build production gateway image

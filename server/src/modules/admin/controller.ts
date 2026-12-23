@@ -3,7 +3,11 @@ import { statutoryTaxPolicy } from '../../domain/tariffs/statutoryTaxPolicy';
 import { AppServices } from '../serviceContext';
 
 export async function reconciliationReport({ database, liveGateway }: AppServices) {
-  const [stock, summary] = await Promise.all([liveGateway.getStockAccounts(), database.getReconciliationSummary()]);
+  const [stock, summary, journal] = await Promise.all([
+    liveGateway.getStockAccounts(),
+    database.getReconciliationSummary(),
+    database.verifyLedgerJournal()
+  ]);
   const aggByAccount = new Map(summary.byAccount.map(item => [item.accountTypeId, item]));
   const rows = STOCK_ACCOUNTS_DEFAULT.map(account => {
     const accountTypeId = account.accountTypeId as 1 | 2 | 3 | 4;
@@ -39,6 +43,7 @@ export async function reconciliationReport({ database, liveGateway }: AppService
     accounts: rows,
     counts: summary.counts,
     vat: [...vatSummary(0), ...vatSummary(0.15)],
+    journal,
     upstream: liveGateway.getTelemetry(),
     authStatus: liveGateway.getAuthStatus()
   };

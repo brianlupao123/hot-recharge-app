@@ -96,10 +96,14 @@ export function adminRoutes(services: AppServices) {
           pilot.fundingRef !== req.body.fundingRef) {
         throw new HttpError(403, 'Active pilot and matching approval and funding references required.');
       }
-      const metrics = await services.database.getOperationalMetrics();
-      const queue = await services.database.store.reviewQueue();
+      const [metrics, queue, journal] = await Promise.all([
+        services.database.getOperationalMetrics(),
+        services.database.store.reviewQueue(),
+        services.database.verifyLedgerJournal()
+      ]);
       if (metrics.unresolvedRecoveryExceptions || metrics.pendingTransactions || queue.outstandingOrders ||
-          metrics.activeReservations || metrics.pendingProviderEvents || queue.receipts.length) {
+          metrics.activeReservations || metrics.pendingProviderEvents || queue.receipts.length ||
+          journal.discrepancyCount > 0) {
         throw new HttpError(409, 'Reconcile outstanding payments before opening the pilot.');
       }
     }

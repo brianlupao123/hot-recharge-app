@@ -9,12 +9,16 @@ import { dirname, resolve } from 'node:path';
 import type { FiscalInvoiceResult } from '../../domain/entities/fiscal';
 import type {
   DbAuditLog,
+  DbLedgerEntry,
   DbPaymentOrder,
   DbProviderEvent,
   DbRecoveryException,
   DbReservation,
   DbTransaction,
   DbUser,
+  LedgerEntryType,
+  LedgerJournalAudit,
+  LedgerJournalDiscrepancy,
   ProviderEventStatus,
   RecoveryCategory
 } from '../../domain/entities/ledger';
@@ -30,6 +34,7 @@ import {
   FleetMeterSummary,
   IdempotentSideEffects,
   IssueFiscalResult,
+  LedgerJournalContext,
   LedgerState,
   RecoveryBatch,
   RecoveryPositions,
@@ -43,7 +48,8 @@ import {
   ScopedAgentMetrics,
   ScopedReconciliationSummary,
   SystemControls,
-  transactionStockAccount
+  transactionStockAccount,
+  withoutPinSecrets
 } from './ledgerStore';
 
 function harareDayOf(iso: string): string {
@@ -65,9 +71,15 @@ export class AtomicJsonLedgerStore implements LedgerStore {
   private readonly rateBuckets = new Map<string, { count: number; windowEnd: number }>();
   private readonly maxRateBuckets = 50_000;
   private readonly resolvedLocation: string;
+  private readonly allowDemoAliases: boolean;
 
-  constructor(public readonly location: string, private readonly seed: () => LedgerState) {
+  constructor(
+    public readonly location: string,
+    private readonly seed: () => LedgerState,
+    options?: { allowDemoAliases?: boolean }
+  ) {
     this.resolvedLocation = resolve(location);
+    this.allowDemoAliases = options?.allowDemoAliases ?? true;
   }
 
   private enqueue<T>(work: () => Promise<T>): Promise<T> {
@@ -127,7 +139,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         throw new Error('Missing JSON ledger users or transactions');
       }
       const fallback = this.seed();
-      this.state = {
+      const loadedState: LedgerState = {
         users: parsed.users,
         transactions: parsed.transactions,
         reservations: parsed.reservations ?? fallback.reservations,
@@ -138,13 +150,21 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         paymentOrders: parsed.paymentOrders ?? {},
         providerEvents: parsed.providerEvents ?? {},
         recoveryExceptions: parsed.recoveryExceptions ?? [],
+        ledgerEntries: Array.isArray(parsed.ledgerEntries) ? parsed.ledgerEntries : undefined,
         systemControls: parsed.systemControls ?? fallback.systemControls,
         meta: parsed.meta ?? fallback.meta
       };
+      if (!loadedState.ledgerEntries) {
+        loadedState.ledgerEntries = [];
+        for (const u of loadedState.users) this.recordInitialUserJournal(loadedState, u);
+      }
+      this.state = loadedState;
     } catch (error: any) {
       // Never replace an unreadable, damaged or previously loaded ledger with demo balances.
       if (error?.code !== 'ENOENT' || this.loadedVersion !== -1 || currentVersion !== 0) throw error;
       const initial = this.seed();
+      initial.ledgerEntries ??= [];
+      for (const u of initial.users) this.recordInitialUserJournal(initial, u);
       await this.persist(initial);
       this.state = initial;
     }
@@ -207,17 +227,57 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         user.phone.toLowerCase() === clean
         || user.email.toLowerCase() === clean
         || user.id.toLowerCase() === clean
-        || (user.id === 'USR-AU-001' && CANDIDATE_IDENTIFIERS.has(clean))
+        || (this.allowDemoAliases && user.id === 'USR-AU-001' && CANDIDATE_IDENTIFIERS.has(clean))
     );
   }
 
+  private recordInitialUserJournal(state: LedgerState, user: DbUser): void {
+    const centsByAcct: [number, number, number, number] = [
+      Money.minorUnits(user.stockBalances?.[0] ?? user.walletBalanceZig ?? 0),
+      Money.minorUnits(user.stockBalances?.[1] ?? 0),
+      Money.minorUnits(user.stockBalances?.[2] ?? user.walletBalanceUsd ?? 0),
+      Money.minorUnits(user.stockBalances?.[3] ?? 0)
+    ];
+    user.stockBalances = [
+      centsByAcct[0] / 100,
+      centsByAcct[1] / 100,
+      centsByAcct[2] / 100,
+      centsByAcct[3] / 100
+    ];
+    user.walletBalanceZig = user.stockBalances[0];
+    user.walletBalanceUsd = user.stockBalances[2];
+    state.ledgerEntries ??= [];
+    const createdAt = user.createdAt || new Date().toISOString();
+    for (const accountTypeId of [1, 2, 3, 4] as const) {
+      const cents = centsByAcct[accountTypeId - 1];
+      if (cents <= 0) continue;
+      const entryId = `JRN-OPEN-${user.id}-${accountTypeId}`;
+      if (state.ledgerEntries.some(e => e.entryId === entryId || (e.userId === user.id && e.accountTypeId === accountTypeId))) {
+        continue;
+      }
+      state.ledgerEntries.push({
+        entryId,
+        userId: user.id,
+        accountTypeId,
+        currency: accountTypeId < 3 ? 'ZiG' : 'USD',
+        entryType: 'OPENING_FLOAT',
+        deltaCents: cents,
+        balanceAfterCents: cents,
+        reference: 'USER-INIT',
+        createdAt
+      });
+    }
+  }
+
   private applyBalanceDelta(
+    state: LedgerState,
     user: DbUser,
     currency: 'USD' | 'ZiG',
     delta: number,
-    accountTypeId?: 1 | 2 | 3 | 4
+    accountTypeId?: 1 | 2 | 3 | 4,
+    journal?: LedgerJournalContext
   ): { ok: true; balance: number } | { ok: false; reason: 'insufficient_funds' } {
-    const targetAccount = accountTypeId ?? (currency === 'USD' ? 3 : 1);
+    const targetAccount: 1 | 2 | 3 | 4 = accountTypeId ?? (currency === 'USD' ? 3 : 1);
     const deltaCents = Money.minorUnits(delta);
     const balances: NonNullable<DbUser['stockBalances']> = user.stockBalances ?? [user.walletBalanceZig, 0, user.walletBalanceUsd, 0];
     const index = targetAccount - 1;
@@ -229,6 +289,22 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     user.stockBalances[index] = nextBalance;
     if (targetAccount === 3) user.walletBalanceUsd = nextBalance;
     if (targetAccount === 1) user.walletBalanceZig = nextBalance;
+    if (deltaCents !== 0) {
+      const entryType: LedgerEntryType = journal?.entryType ?? (deltaCents > 0 ? 'DEPOSIT' : 'MANUAL_ADJUSTMENT');
+      state.ledgerEntries ??= [];
+      state.ledgerEntries.push({
+        entryId: journal?.entryId ?? `JRN-${randomUUID()}`,
+        userId: user.id,
+        accountTypeId: targetAccount,
+        currency,
+        entryType,
+        deltaCents,
+        balanceAfterCents: nextCents,
+        ...(journal?.orderId ? { orderId: journal.orderId } : {}),
+        ...(journal?.reference ? { reference: journal.reference } : {}),
+        createdAt: journal?.createdAt ?? new Date().toISOString()
+      });
+    }
     return { ok: true, balance: nextBalance };
   }
 
@@ -251,7 +327,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
   getUserById(id: string): Promise<DbUser | undefined> {
     return this.snapshotStep(state => {
       const user = state.users.find(item => item.id === id);
-      return user ? structuredClone(user) : undefined;
+      return user ? withoutPinSecrets(structuredClone(user)) : undefined;
     }, true);
   }
 
@@ -260,8 +336,10 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       if (state.users.some(item => item.phone.toLowerCase() === user.phone.toLowerCase() || item.email.toLowerCase() === user.email.toLowerCase())) {
         throw new Error('An account with this phone number or email already exists.');
       }
-      state.users.push(user);
-      return user;
+      const persisted = structuredClone(user);
+      state.users.push(persisted);
+      this.recordInitialUserJournal(state, persisted);
+      return withoutPinSecrets(structuredClone(persisted));
     });
   }
 
@@ -310,7 +388,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     return this.mutate(state => {
       const user = state.users.find(item => item.id === userId);
       if (!user) return { ok: false as const, reason: 'not_found' as const };
-      return this.applyBalanceDelta(user, currency, delta, accountTypeId);
+      return this.applyBalanceDelta(state, user, currency, delta, accountTypeId);
     });
   }
 
@@ -647,7 +725,11 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         const { userId, currency, delta, accountTypeId } = sideEffects.balanceAdjustment;
         const user = state.users.find(item => item.id === userId);
         if (!user) throw new Error('Account not found for balance adjustment.');
-        const res = this.applyBalanceDelta(user, currency, delta, accountTypeId);
+        const res = this.applyBalanceDelta(state, user, currency, delta, accountTypeId, {
+          entryId: 'JRN-IDM-' + key,
+          entryType: delta > 0 ? 'DEPOSIT' : 'MANUAL_ADJUSTMENT',
+          reference: key
+        });
         if (!res.ok) throw new Error('Insufficient account balance.');
       }
       if (sideEffects?.transaction) {
@@ -819,7 +901,13 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       }
       if (order.status === 'DELIVERED') {
         const user = state.users.find(item => item.id === order.userId);
-        if (!user || !this.applyBalanceDelta(user, order.currency, order.amount, order.accountTypeId).ok) {
+        if (!user || !this.applyBalanceDelta(state, user, order.currency, order.amount, order.accountTypeId, {
+          entryId: 'JRN-SBX-' + order.orderId,
+          entryType: 'SANDBOX_DEPOSIT',
+          orderId: order.orderId,
+          reference: order.agentReference,
+          createdAt: order.updatedAt
+        }).ok) {
           throw new Error('Sandbox deposit rejected');
         }
       }
@@ -898,7 +986,13 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       }
       const user = state.users.find(item => item.id === params.order.userId);
       if (!user) return { kind: 'not_found' as const };
-      const adjusted = this.applyBalanceDelta(user, params.order.currency, -params.order.amount, params.order.accountTypeId);
+      const adjusted = this.applyBalanceDelta(state, user, params.order.currency, -params.order.amount, params.order.accountTypeId, {
+        entryId: 'JRN-DEB-' + params.order.orderId,
+        entryType: 'RECHARGE_DEBIT',
+        orderId: params.order.orderId,
+        reference: params.order.agentReference,
+        createdAt: params.order.createdAt
+      });
       if (!adjusted.ok) return { kind: 'insufficient_funds' as const };
 
       const persistedOrder: DbPaymentOrder = {
@@ -950,7 +1044,13 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     if (!order.walletDebited || !order.userId) return { refunded: false, alreadyRefunded: false };
     const user = state.users.find(item => item.id === order.userId);
     if (!user) return { refunded: false, alreadyRefunded: false };
-    const adjusted = this.applyBalanceDelta(user, order.currency, order.amount, order.accountTypeId);
+    const adjusted = this.applyBalanceDelta(state, user, order.currency, order.amount, order.accountTypeId, {
+      entryId: 'JRN-REF-' + order.orderId,
+      entryType: 'ORDER_REFUND',
+      orderId: order.orderId,
+      reference: order.agentReference,
+      createdAt: nowIso
+    });
     if (!adjusted.ok) return { refunded: false, alreadyRefunded: false };
     order.walletRefunded = true;
     order.status = 'REFUNDED';
@@ -1215,7 +1315,13 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         const { userId, currency, delta, accountTypeId } = params.balanceAdjustment;
         const user = state.users.find(item => item.id === userId);
         if (!user) throw new Error('Account not found for provider event balance credit.');
-        const res = this.applyBalanceDelta(user, currency, delta, accountTypeId);
+        const res = this.applyBalanceDelta(state, user, currency, delta, accountTypeId, {
+          entryId: 'JRN-EVT-' + params.eventKey,
+          entryType: params.purpose === 'late_expiry_refund' ? 'LATE_EXPIRY_CREDIT' : 'DEPOSIT',
+          orderId: params.orderId,
+          reference: params.eventKey,
+          createdAt: params.nowIso
+        });
         if (!res.ok) throw new Error('Insufficient account balance for provider event adjustment.');
       }
       if (params.orderStatusUpdate) {
@@ -1267,12 +1373,14 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       const receipt = state.providerEvents?.[params.eventKey];
       const providerEvents: Record<string, DbProviderEvent> = {};
       if (receipt) providerEvents[params.eventKey] = structuredClone(receipt);
-      const draft = { ...state, users, providerEvents };
+      const draft: LedgerState = { ...state, users, providerEvents, ledgerEntries: [] };
       let result;
       try { result = complete(draft); }
       catch (error) { return { error }; }
       state.users[index] = users[0];
-      state.providerEvents![params.eventKey] = draft.providerEvents[params.eventKey];
+      state.providerEvents![params.eventKey] = draft.providerEvents![params.eventKey];
+      state.ledgerEntries ??= [];
+      state.ledgerEntries.push(...(draft.ledgerEntries ?? []));
       changed();
       return { result };
     }).then(outcome => {
@@ -1491,6 +1599,81 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         pendingProviderEvents,
         manualReviewProviderEvents,
         alerts
+      };
+    });
+  }
+
+  async getLedgerEntries(userId: string, limit = 100): Promise<DbLedgerEntry[]> {
+    const safeLimit = Math.max(1, Math.min(Math.trunc(limit), 1_000));
+    return this.read(state =>
+      structuredClone(
+        (state.ledgerEntries ?? [])
+          .filter(item => item.userId === userId)
+          .sort((a, b) => (Date.parse(b.createdAt) - Date.parse(a.createdAt)) || b.entryId.localeCompare(a.entryId))
+          .slice(0, safeLimit)
+      )
+    );
+  }
+
+  async verifyLedgerJournal(): Promise<LedgerJournalAudit> {
+    return this.read(state => {
+      const entries = state.ledgerEntries ?? [];
+      const sumMap = new Map<string, { userId: string; accountTypeId: 1 | 2 | 3 | 4; currency: 'USD' | 'ZiG'; sumCents: number }>();
+      for (const entry of entries) {
+        const key = `${entry.userId}:${entry.accountTypeId}:${entry.currency}`;
+        const cur = sumMap.get(key) ?? {
+          userId: entry.userId,
+          accountTypeId: entry.accountTypeId,
+          currency: entry.currency,
+          sumCents: 0
+        };
+        cur.sumCents += entry.deltaCents;
+        sumMap.set(key, cur);
+      }
+
+      const discrepancies: LedgerJournalDiscrepancy[] = [];
+      const seenKeys = new Set<string>();
+      let accountsChecked = 0;
+
+      for (const user of state.users) {
+        const balances = user.stockBalances ?? [user.walletBalanceZig, 0, user.walletBalanceUsd, 0];
+        for (const accountTypeId of [1, 2, 3, 4] as const) {
+          const currency: 'USD' | 'ZiG' = accountTypeId < 3 ? 'ZiG' : 'USD';
+          const key = `${user.id}:${accountTypeId}:${currency}`;
+          seenKeys.add(key);
+          accountsChecked++;
+          const stockCents = Money.minorUnits(balances[accountTypeId - 1] ?? 0);
+          const journalCents = sumMap.get(key)?.sumCents ?? 0;
+          if (stockCents !== journalCents) {
+            discrepancies.push({
+              userId: user.id,
+              accountTypeId,
+              currency,
+              stockBalanceCents: stockCents,
+              journalSumCents: journalCents
+            });
+          }
+        }
+      }
+
+      for (const [key, item] of sumMap.entries()) {
+        if (!seenKeys.has(key)) {
+          accountsChecked++;
+          discrepancies.push({
+            userId: item.userId,
+            accountTypeId: item.accountTypeId,
+            currency: item.currency,
+            stockBalanceCents: -1,
+            journalSumCents: item.sumCents
+          });
+        }
+      }
+
+      return {
+        accountsChecked,
+        journalEntries: entries.length,
+        discrepancyCount: discrepancies.length,
+        discrepancies: discrepancies.slice(0, 100)
       };
     });
   }
