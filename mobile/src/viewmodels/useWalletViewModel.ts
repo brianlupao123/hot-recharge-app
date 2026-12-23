@@ -1,3 +1,4 @@
+import { usePaymentMethods } from './usePaymentMethods';
 import { ApiService } from '../data/repositories/rechargeRepository';
 import { useState } from 'react';
 import { Alert } from 'react-native';
@@ -19,12 +20,16 @@ export function useWalletViewModel(onSignedOut?: () => void) {
   } = useWallet();
 
   const [depositAmount, setDepositAmount] = useState('25');
-  const [paymentRail, setPaymentRail] = useState('EcoCash');
+  const capabilities = usePaymentMethods();
+  const deposits = capabilities.methods.filter(method => method !== 'Wallet');
+  const [choice, setPaymentRail] = useState('EcoCash');
+  const paymentRail = deposits.find(method => method === choice) ?? deposits[0] ?? '';
   const [loading, setLoading] = useState(false);
 
   const handleDeposit = async () => {
     if (loading) return;
-    const num = parseFloat(depositAmount);
+    if (!paymentRail) return;
+    const num = Number(depositAmount);
     if (isNaN(num) || num <= 0) {
       Alert.alert('Invalid Amount', 'Please enter a valid deposit amount.');
       return;
@@ -36,6 +41,12 @@ export function useWalletViewModel(onSignedOut?: () => void) {
     }
     setLoading(true);
     try {
+      const latest = await ApiService.paymentMethods();
+      if (!latest.methods.includes(paymentRail)) {
+        capabilities.refresh();
+        Alert.alert('Deposit unavailable', latest.message);
+        return;
+      }
       const payment = await ApiService.initiateMobilePayment({ method: paymentRail, phone: user.phone,
         amount: num, currency, purpose: 'deposit' });
       await Promise.all([refreshUser(), refreshStockAccounts()]);
@@ -70,6 +81,8 @@ export function useWalletViewModel(onSignedOut?: () => void) {
     refreshStockAccounts,
     currency,
     setCurrency,
+    capabilities,
+    deposits,
     depositAmount,
     setDepositAmount,
     paymentRail,

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
 import { CurrencyType, StockAccountBalance } from '../types';
 import { useAuth } from './AuthContext';
 import { ApiService } from '../data/repositories/rechargeRepository';
@@ -25,14 +25,21 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [balanceZig, setBalanceZig] = useState<number>(user?.walletBalanceZig ?? 0);
   const [stockAccounts, setStockAccounts] = useState<StockAccountBalance[]>([]);
 
+  const requestNumber = useRef(0);
   const refreshStockAccounts = useCallback(async () => {
+    const ticket = ++requestNumber.current;
     if (!user) {
       setStockAccounts([]);
       return;
     }
     try {
       const list = await ApiService.getStockAccounts();
+      if (ticket !== requestNumber.current) return;
       setStockAccounts(list);
+      const usd = list.find(row => row.accountTypeId === 3);
+      const zig = list.find(row => row.accountTypeId === 1);
+      if (usd) setBalanceUsd(usd.balance);
+      if (zig) setBalanceZig(zig.balance);
     } catch {}
   }, [user]);
 
@@ -44,6 +51,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       return;
     }
     void refreshStockAccounts();
+    return () => { requestNumber.current++; };
   }, [user, refreshStockAccounts]);
 
   useEffect(() => {

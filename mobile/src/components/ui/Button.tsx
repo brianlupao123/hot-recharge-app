@@ -12,8 +12,10 @@ import {
   StyleProp
 } from 'react-native';
 import { Tokens } from '../../theme/tokens';
+import { buttonColors, type ButtonVariant } from '../../theme/componentColors';
+import { Icon, type IconName } from './Icon';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
+export type { ButtonVariant };
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 export interface ButtonProps {
@@ -25,6 +27,8 @@ export interface ButtonProps {
   disabled?: boolean;
   fullWidth?: boolean;
   icon?: React.ReactNode;
+  /** Icon from the shared set, drawn in the label colour. Prefer this over `icon`. */
+  iconName?: IconName;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
   labelStyle?: StyleProp<TextStyle>;
@@ -39,6 +43,7 @@ export function Button({
   disabled = false,
   fullWidth = false,
   icon,
+  iconName,
   style,
   accessibilityLabel,
   labelStyle
@@ -66,10 +71,11 @@ export function Button({
       {loading ? (
         <ActivityIndicator
           size="small"
-          color={variant === 'outline' || variant === 'ghost' ? palette.primary : '#FFFFFF'}
+          color={buttonColors(palette, variant).spinner}
         />
       ) : (
         <>
+          {iconName ? <Icon name={iconName} size={size === 'sm' ? 18 : 20} color={buttonColors(palette, variant).text} /> : null}
           {icon && <>{icon}</>}
           <Text
             style={[
@@ -111,21 +117,21 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   secondary: {
     backgroundColor: palette.surfaceElevated,
     borderWidth: 1,
-    borderColor: palette.surfaceBorderStrong
+    borderColor: palette.controlBorder
   },
   outline: {
     backgroundColor: 'transparent',
     borderWidth: 1,
-    borderColor: palette.surfaceBorderStrong
+    borderColor: palette.controlBorder
   },
   ghost: {
     backgroundColor: 'transparent',
     borderWidth: 0
   },
   danger: {
-    backgroundColor: palette.alertRed,
+    backgroundColor: palette.dangerFill,
     borderWidth: 1,
-    borderColor: palette.alertRed
+    borderColor: palette.dangerFill
   },
 
   // Sizes
@@ -151,7 +157,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     textAlign: 'center'
   },
   primaryLabel: {
-    color: '#FFFFFF'
+    color: palette.onPrimary
   },
   secondaryLabel: {
     color: palette.textPrimary
@@ -160,18 +166,18 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     color: palette.textPrimary
   },
   ghostLabel: {
-    color: palette.textSecondary
+    color: palette.accent
   },
   dangerLabel: {
-    color: '#FFFFFF'
+    color: palette.onPrimary
   },
 
   // Size Labels
   smLabel: {
-    fontSize: 12
+    fontSize: 14
   },
   mdLabel: {
-    fontSize: 14
+    fontSize: 16
   },
   lgLabel: {
     fontSize: 16

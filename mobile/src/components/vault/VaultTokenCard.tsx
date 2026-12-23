@@ -41,20 +41,18 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatu
       ? 'error'
       : 'warning';
 
-  const statusBadgeText =
-    outcome.kind === 'DELIVERED'
-      ? 'DELIVERED'
-      : outcome.kind === 'FULFILLMENT_PENDING'
-      ? 'FULFILLMENT PENDING'
-      : outcome.kind === 'RESERVED'
-      ? 'RESERVED'
-      : outcome.kind === 'QUEUED_OR_UNCERTAIN'
-      ? item.syncStatus === 'QUEUED_OFFLINE'
-        ? 'QUEUED OFFLINE'
-        : 'PENDING'
-      : outcome.kind === 'DECLINED'
-      ? 'FAILED'
-      : 'DRAFT';
+  const statusBadgeText = {
+    DELIVERED: 'DELIVERED',
+    FULFILLMENT_PENDING: 'FULFILLMENT PENDING',
+    RESERVED: 'RESERVED',
+    PAUSED: 'PAUSED',
+    QUEUED_OR_UNCERTAIN: item.status === 'FAILED' ? 'UNDER REVIEW' : 'CHECK STATUS',
+    AWAITING_PROVIDER: 'AWAITING PROVIDER',
+    REFUND_PENDING: 'REFUND PENDING',
+    REFUNDED: 'REFUNDED',
+    DECLINED: 'FAILED',
+    DRAFT: 'DRAFT'
+  }[outcome.kind];
 
   const provenanceLabel =
     item.verificationSource === 'SERVER_VERIFIED'
@@ -62,13 +60,13 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatu
       : item.verificationSource === 'NOT_FOUND_ON_SERVER'
       ? 'Not found on server — recovery needed'
       : item.syncStatus === 'QUEUED_OFFLINE'
-      ? 'Queued locally (not yet sent)'
+      ? 'Saved locally. Check status before paying again.'
       : 'Cached copy (tap Check Status to verify)';
 
   const secretCode = item.token || item.pin;
 
   return (
-    <Card style={[styles.tokenCard, isFailed && { borderColor: 'rgba(239, 68, 68, 0.5)' }]}>
+    <Card style={[styles.tokenCard, isFailed && { borderColor: palette.dangerBorder }]}>
       <Card.Header>
         <View style={styles.tokenCardTop}>
           <View style={{ flex: 1, paddingRight: 8 }}>
@@ -90,7 +88,7 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatu
             <Text style={styles.provenanceText}>{provenanceLabel}</Text>
           </View>
           <View style={{ alignItems: 'flex-end' }}>
-            <Text style={[styles.tokenAmount, isFailed && { color: '#EF4444' }]}>
+            <Text style={[styles.tokenAmount, isFailed && { color: palette.dangerText }]}>
               {item.currency === 'USD' ? `$${item.amount.toFixed(2)}` : `${item.amount.toFixed(2)} ZiG`}
             </Text>
             <Text style={styles.tokenTime}>
@@ -132,19 +130,21 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatu
             <Button
               variant="outline"
               size="sm"
+              iconName="copy"
               onPress={() => onCopyToken(secretCode)}
               style={styles.actionBtn}
             >
-              📋 Copy {item.pin ? 'PIN' : 'Digits'}
+              Copy {item.pin ? 'PIN' : 'digits'}
             </Button>
           )}
           <Button
             variant="secondary"
             size="sm"
+            iconName="message"
             onPress={() => onShareToken(item)}
             style={styles.actionBtn}
           >
-            💬 Share
+            Share
           </Button>
           {onRecheckStatus && (
             <Button
@@ -167,7 +167,7 @@ const createStyles = (palette: HotPalette) =>
   StyleSheet.create({
     tokenCard: {
       marginBottom: Tokens.spacing.md,
-      borderColor: 'rgba(255, 255, 255, 0.08)'
+      borderColor: palette.surfaceBorder
     },
     tokenCardTop: {
       flexDirection: 'row',
@@ -181,17 +181,17 @@ const createStyles = (palette: HotPalette) =>
       marginTop: 8
     },
     targetNum: {
-      fontSize: 12,
+      fontSize: 14,
       color: palette.textSecondary,
       marginTop: 2
     },
     agentRef: {
-      fontSize: 11,
+      fontSize: 14,
       color: palette.textMuted,
       marginTop: 2
     },
     provenanceText: {
-      fontSize: 11,
+      fontSize: 14,
       color: palette.hotGold,
       marginTop: 3,
       fontWeight: '600'
@@ -202,7 +202,7 @@ const createStyles = (palette: HotPalette) =>
       color: palette.zesaGreen
     },
     tokenTime: {
-      fontSize: 11,
+      fontSize: 14,
       color: palette.textMuted,
       marginTop: 4
     },
@@ -211,11 +211,11 @@ const createStyles = (palette: HotPalette) =>
       borderRadius: Tokens.radii.md,
       padding: Tokens.spacing.md,
       borderWidth: 1,
-      borderColor: 'rgba(245, 166, 35, 0.3)',
+      borderColor: palette.warningBorder,
       marginBottom: Tokens.spacing.md
     },
     tokenLabel: {
-      fontSize: 10,
+      fontSize: 14,
       fontWeight: '800',
       color: palette.hotGold,
       letterSpacing: 0.8,
@@ -233,37 +233,37 @@ const createStyles = (palette: HotPalette) =>
       marginTop: 8
     },
     tokenKwh: {
-      fontSize: 12,
+      fontSize: 14,
       fontWeight: '700',
       color: palette.zesaGreen
     },
     receiptText: {
-      fontSize: 11,
+      fontSize: 14,
       color: palette.textSecondary
     },
     pendingBox: {
-      backgroundColor: 'rgba(245, 166, 35, 0.12)',
+      backgroundColor: palette.warningBg,
       borderWidth: 1,
-      borderColor: 'rgba(245, 166, 35, 0.35)',
+      borderColor: palette.warningBorder,
       borderRadius: Tokens.radii.sm,
       padding: 10,
       marginBottom: Tokens.spacing.sm
     },
     pendingText: {
-      fontSize: 12,
+      fontSize: 14,
       color: palette.textPrimary
     },
     errorBox: {
-      backgroundColor: 'rgba(239, 68, 68, 0.1)',
+      backgroundColor: palette.dangerBg,
       borderWidth: 1,
-      borderColor: 'rgba(239, 68, 68, 0.3)',
+      borderColor: palette.dangerBorder,
       borderRadius: Tokens.radii.sm,
       padding: 10,
       marginBottom: Tokens.spacing.sm
     },
     errorText: {
-      fontSize: 12,
-      color: '#EF4444'
+      fontSize: 14,
+      color: palette.dangerText
     },
     actionsRow: {
       flexDirection: 'row',

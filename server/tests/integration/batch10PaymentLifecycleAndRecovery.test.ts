@@ -39,7 +39,6 @@ test('BATCH-10 live wallet accounting, customer/float separation, late-expiry re
   });
 
   const db = createDatabaseService(liveConfig);
-  const gateway = new HotRechargeV3Adapter(liveConfig.hot);
 
   // Mock upstream HOT V3 transport cleanly inside adapter
   let failNextDirect = false;
@@ -47,7 +46,7 @@ test('BATCH-10 live wallet accounting, customer/float separation, late-expiry re
   let recoveryMode: 'PENDING' | 'SUCCESS' | 'FAILED' = 'PENDING';
   let reserveCompleteCalls = 0;
 
-  (gateway as any).httpClient = {
+  const transport = {
     get: async (url: string) => {
       if (url.startsWith('account/balance')) {
         return {
@@ -144,6 +143,7 @@ test('BATCH-10 live wallet accounting, customer/float separation, late-expiry re
   };
 
   // Authorize a test operator in liveOperatorUsers for submitting live flow tests while customer account stays non-operator
+  const gateway = new HotRechargeV3Adapter(liveConfig.hot, transport as any);
   const customerConfig = liveConfig;
   const app = createApp({ config: customerConfig, database: db, gateway });
   const http = await startHttp(app);

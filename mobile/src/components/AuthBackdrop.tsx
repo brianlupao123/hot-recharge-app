@@ -11,7 +11,7 @@ export function AuthBackdrop() {
         <Defs>
           <LinearGradient id="horizon" x1="0" y1="0" x2="1" y2="1">
             <Stop offset="0" stopColor={colors.background} />
-            <Stop offset="1" stopColor={mode === 'dark' ? '#370E20' : '#F8DDE3'} />
+            <Stop offset="1" stopColor={colors.backdropEnd} />
           </LinearGradient>
         </Defs>
         <Rect width="960" height="700" fill="url(#horizon)" />

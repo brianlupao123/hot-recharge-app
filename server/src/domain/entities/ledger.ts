@@ -41,6 +41,8 @@ export interface DbTransaction {
   message?: string;
   timestamp: string;
   paymentRail?: string;
+  // Persisted with the transaction so delayed carrier failures also have an owner.
+  collection?: { eventKey: string; orderId?: string };
 }
 
 export interface DbReservation {
@@ -80,6 +82,10 @@ export type PaymentOrderStatus =
   | 'EXCEPTION';
 
 export interface DbPaymentOrder {
+  sandboxPayerTag?: string;
+  pilotApproval?: string;
+  pilotRelease?: string;
+  fundingRef?: string;
   orderId: string;
   agentReference: string;
   userId?: string;
@@ -101,13 +107,43 @@ export interface DbPaymentOrder {
   statusReason?: string;
 }
 
+export type ProviderEventStatus =
+  | 'RECEIVED'
+  | 'PROCESSING'
+  | 'PROCESSED'
+  | 'RETRY_PENDING'
+  | 'FAILED'
+  | 'MANUAL_REVIEW';
+
+export interface Review {
+  owner: string;
+  claimedAt: string;
+  evidenceRef?: string;
+  result?: 'DELIVERY_VERIFIED' | 'REFUND_VERIFIED' | 'NO_ADJUSTMENT_VERIFIED';
+  resolvedAt?: string;
+}
+
 export interface DbProviderEvent {
+  journalEntryId?: string;
+  review?: Review;
   eventKey: string;
   provider: 'ecocash' | 'onemoney' | 'innbucks' | 'card';
   providerReference: string;
   orderId?: string;
+  reservationReference?: string;
+  userId?: string;
+  amount?: number;
+  currency?: 'USD' | 'ZiG';
+  purpose?: 'deposit' | 'recharge_settlement' | 'late_expiry_refund' | 'status_update';
   receivedAt: string;
+  updatedAt?: string;
+  processedAt?: string;
   outcome: string;
+  status?: ProviderEventStatus;
+  attemptCount?: number;
+  leaseOwner?: string;
+  leaseExpiresAt?: string;
+  lastError?: string;
   payloadSummary?: Record<string, unknown>;
 }
 
@@ -115,9 +151,13 @@ export type RecoveryCategory =
   | 'LATE_PAYMENT_AFTER_EXPIRY'
   | 'CONFLICTING_PROVIDER_CALLBACK'
   | 'UPSTREAM_TIMEOUT_PENDING'
-  | 'REFUND_ISSUED';
+  | 'REFUND_ISSUED'
+  | 'PROVIDER_EVENT_RECOVERY_FAILED'
+  | 'PROVIDER_EVENT_MANUAL_REVIEW'
+  | 'PRE_DISPATCH_CRASH_REFUND';
 
 export interface DbRecoveryException {
+  review?: Review;
   id: string;
   orderId?: string;
   agentReference?: string;
@@ -128,4 +168,42 @@ export interface DbRecoveryException {
   resolved: boolean;
   createdAt: string;
   detail: string;
+}
+
+export type LedgerEntryType =
+  | 'OPENING_FLOAT'
+  | 'DEPOSIT'
+  | 'SANDBOX_DEPOSIT'
+  | 'RECHARGE_DEBIT'
+  | 'ORDER_REFUND'
+  | 'LATE_EXPIRY_CREDIT'
+  | 'MANUAL_ADJUSTMENT';
+
+export interface DbLedgerEntry {
+  entryId: string;
+  userId: string;
+  accountTypeId: 1 | 2 | 3 | 4;
+  currency: 'USD' | 'ZiG';
+  entryType: LedgerEntryType;
+  deltaCents: number;
+  balanceAfterCents: number;
+  orderId?: string;
+  reference?: string;
+  createdAt: string;
+}
+
+export interface LedgerJournalDiscrepancy {
+  userId: string;
+  accountTypeId: 1 | 2 | 3 | 4;
+  currency: 'USD' | 'ZiG';
+  stockBalanceCents: number;
+  journalSumCents: number;
+}
+
+export interface LedgerJournalAudit {
+  accountsChecked: number;
+  journalEntries: number;
+  postingCount: number;
+  discrepancyCount: number;
+  discrepancies: LedgerJournalDiscrepancy[];
 }

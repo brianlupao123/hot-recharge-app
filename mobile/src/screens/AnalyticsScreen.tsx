@@ -1,7 +1,8 @@
 import { useHotTheme } from '../context/ThemeContext';
 import React from 'react';
 import { View, Text } from 'react-native';
-import { Container, PageHeader, KpiCard, KeyboardSafeScroll } from '../components/ui';
+import { Container, PageHeader, KpiCard, KeyboardSafeScroll, Notice, Button, StatusSummary } from '../components/ui';
+import { REPORT_READ_ONLY_NOTE } from '../copy/plainWords';
 import { Tokens } from '../theme/tokens';
 import { useAnalyticsViewModel } from '../viewmodels/useAnalyticsViewModel';
 
@@ -24,18 +25,22 @@ export default function AnalyticsScreen() {
           ]}
         />
 
+        <Notice tone="info">{REPORT_READ_ONLY_NOTE}</Notice>
+
+        {vm.statusItems.length > 0 ? <StatusSummary items={vm.statusItems} /> : null}
+
         {vm.analytics?.isPartialOffline && (
           <View
             style={{
               padding: 12,
               borderRadius: 10,
               marginBottom: Tokens.spacing.md,
-              backgroundColor: 'rgba(245, 166, 35, 0.12)',
+              backgroundColor: palette.warningBg,
               borderWidth: 1,
-              borderColor: 'rgba(245, 166, 35, 0.35)'
+              borderColor: palette.warningBorder
             }}
           >
-            <Text style={{ color: palette.textPrimary, fontSize: 12, fontWeight: '700' }}>
+            <Text style={{ color: palette.textPrimary, fontSize: 14, fontWeight: '700' }}>
               Partial Offline Report — showing cached device records only. Connect online for authoritative server totals.
             </Text>
           </View>
@@ -57,8 +62,19 @@ export default function AnalyticsScreen() {
             value={vm.analytics ? 'USD ' + vm.analytics.monthlySavingsLifeline.toFixed(2) : '—'}
             subtitle="Tier 1 Subsidized Tariff Estimate"
             valueColor={palette.zesaGreen}
-            borderColor="rgba(16, 185, 129, 0.4)"
+            borderColor={palette.successBorder}
           />
+        </View>
+
+        <View style={{ marginBottom: Tokens.spacing.lg }}>
+          <Button variant="secondary" iconName="download" onPress={() => void vm.exportReportCsv()} fullWidth>
+            Export / Share CSV
+          </Button>
+          {vm.exportMessage ? (
+            <Text accessibilityLiveRegion="polite" style={{ color: palette.textSecondary, fontSize: 14, marginTop: Tokens.spacing.sm }}>
+              {vm.exportMessage}
+            </Text>
+          ) : null}
         </View>
 
         <CategoryBreakdownCard analytics={vm.analytics} />

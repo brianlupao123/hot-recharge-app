@@ -83,13 +83,11 @@ test('BATCH-12 purchase pause kill-switch, multi-instance crash/timeout recovery
 
   const dbA = createDatabaseService(config);
   const dbB = createDatabaseService(config);
-  const gatewayA = new HotRechargeV3Adapter(config.hot);
-  const gatewayB = new HotRechargeV3Adapter(config.hot);
 
   let upstreamModeA: 'SUCCESS' | 'TIMEOUT' = 'SUCCESS';
   let upstreamRecoveryB: 'PENDING' | 'SUCCESS' | 'FAILED' = 'FAILED';
 
-  (gatewayA as any).httpClient = {
+  const transportA = {
     get: async (url: string) => {
       if (url.startsWith('account/balance')) return { data: [] };
       if (url.startsWith('query/transaction/')) {
@@ -120,7 +118,7 @@ test('BATCH-12 purchase pause kill-switch, multi-instance crash/timeout recovery
     }
   };
 
-  (gatewayB as any).httpClient = {
+  const transportB = {
     get: async (url: string) => {
       if (url.startsWith('query/transaction/')) {
         if (upstreamRecoveryB === 'SUCCESS') {
@@ -157,6 +155,8 @@ test('BATCH-12 purchase pause kill-switch, multi-instance crash/timeout recovery
     }
   };
 
+  const gatewayA = new HotRechargeV3Adapter(config.hot, transportA as any);
+  const gatewayB = new HotRechargeV3Adapter(config.hot, transportB as any);
   const appA = createApp({ config, database: dbA, gateway: gatewayA });
   const appB = createApp({ config, database: dbB, gateway: gatewayB });
   const httpA = await startHttp(appA);

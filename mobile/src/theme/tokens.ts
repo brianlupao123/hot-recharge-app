@@ -6,10 +6,39 @@
 export const Tokens = {
   colors: {
     // Brand Core
-    primary: '#E51937',
+    // `primary` is the ONE filled call-to-action colour per screen (white text >= 4.5:1).
+    // `hotRed` is the brand mark only (logo, decorative strokes). Never use it for text or borders.
+    primary: '#C8102E',
     hotRed: '#E51937',
-    primaryHover: '#C4132D',
-    primarySubtle: 'rgba(229, 25, 55, 0.12)',
+    primaryHover: '#A10F26',
+    primarySubtle: 'rgba(200, 16, 46, 0.14)',
+    onPrimary: '#FFFFFF',
+
+    // Interaction accent: links, selected tabs/chips, focus ring. Never red, so selection never looks like an error.
+    accent: '#60A5FA',
+    accentSubtle: '#13284A',
+    focusRing: '#93C5FD',
+    controlBorder: '#718096',
+    scrim: 'rgba(5, 8, 15, 0.7)',
+    viewfinder: '#000000',
+    backdropEnd: '#370E20',
+    qrPaper: '#FFFFFF',
+
+    // Status groups (text / background / border). Always pair with an icon and plain words.
+    successText: '#6EE7B7',
+    successBg: '#0E2A22',
+    successBorder: '#2F8A66',
+    warningText: '#FCD34D',
+    warningBg: '#2E2208',
+    warningBorder: '#9A6A14',
+    dangerText: '#FCA5A5',
+    dangerBg: '#341416',
+    dangerBorder: '#A8433D',
+    dangerFill: '#B91C1C',
+    infoText: '#93C5FD',
+    infoBg: '#0F2440',
+    infoBorder: '#2F6FB0',
+
     secondary: '#F5A623',
     hotGold: '#F5A623',
     secondarySubtle: 'rgba(245, 166, 35, 0.12)',
@@ -22,8 +51,8 @@ export const Tokens = {
     zesaAmberSubtle: 'rgba(255, 184, 0, 0.12)',
     zesaGreen: '#10B981',
     zesaGreenSubtle: 'rgba(16, 185, 129, 0.12)',
-    alertRed: '#EF4444',
-    alertRedSubtle: 'rgba(239, 68, 68, 0.12)',
+    alertRed: '#F87171',
+    alertRedSubtle: 'rgba(248, 113, 113, 0.14)',
 
     // Carrier Colors
     econet: '#002B7F',
@@ -70,21 +99,22 @@ export const Tokens = {
     full: 9999
   },
 
+  // Scale: 14 / 16 / 18 / 20 / 24 / 28 / 36. Body is 16; hints, labels and captions never go below 14.
   typography: {
-    h1: { fontSize: 36, fontWeight: '900' as const, lineHeight: 44, letterSpacing: -0.5 },
+    h1: { fontSize: 36, fontWeight: '800' as const, lineHeight: 44, letterSpacing: -0.5 },
     h2: { fontSize: 24, fontWeight: '800' as const, lineHeight: 32, letterSpacing: -0.3 },
-    h3: { fontSize: 18, fontWeight: '700' as const, lineHeight: 26 },
-    h4: { fontSize: 15, fontWeight: '700' as const, lineHeight: 22 },
+    h3: { fontSize: 20, fontWeight: '700' as const, lineHeight: 28 },
+    h4: { fontSize: 16, fontWeight: '700' as const, lineHeight: 24 },
     titleLarge: { fontSize: 22, fontWeight: '800' as const, lineHeight: 28, letterSpacing: -0.4 },
     titleMedium: { fontSize: 18, fontWeight: '700' as const, lineHeight: 24 },
-    titleSmall: { fontSize: 15, fontWeight: '700' as const, lineHeight: 20 },
-    body: { fontSize: 14, fontWeight: '400' as const, lineHeight: 22 },
-    bodyMedium: { fontSize: 14, fontWeight: '600' as const, lineHeight: 22 },
-    bodySmall: { fontSize: 12, fontWeight: '400' as const, lineHeight: 18 },
-    labelSmall: { fontSize: 11, fontWeight: '600' as const, lineHeight: 16 },
-    labelMedium: { fontSize: 13, fontWeight: '600' as const, lineHeight: 18 },
-    caption: { fontSize: 12, fontWeight: '500' as const, lineHeight: 18 },
-    mono: { fontSize: 13, fontWeight: '700' as const, letterSpacing: 1 }
+    titleSmall: { fontSize: 16, fontWeight: '700' as const, lineHeight: 22 },
+    body: { fontSize: 16, fontWeight: '400' as const, lineHeight: 24 },
+    bodyMedium: { fontSize: 16, fontWeight: '600' as const, lineHeight: 24 },
+    bodySmall: { fontSize: 14, fontWeight: '400' as const, lineHeight: 20 },
+    labelSmall: { fontSize: 14, fontWeight: '600' as const, lineHeight: 20 },
+    labelMedium: { fontSize: 14, fontWeight: '600' as const, lineHeight: 20 },
+    caption: { fontSize: 14, fontWeight: '500' as const, lineHeight: 20 },
+    mono: { fontSize: 14, fontWeight: '700' as const, letterSpacing: 1 }
   },
 
   shadows: {
@@ -106,3 +136,6 @@ export const Tokens = {
 } as const;
 
 export type ThemeTokens = typeof Tokens;
+
+/** Spread into any money, token, meter or count text so USD and ZiG digits line up. */
+export const tabularNums: { fontVariant: 'tabular-nums'[] } = { fontVariant: ['tabular-nums'] };

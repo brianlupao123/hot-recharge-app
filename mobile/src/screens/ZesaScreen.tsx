@@ -2,6 +2,7 @@ import { PreDebitConfirmModal } from '../components/PreDebitConfirmModal';
 import React from 'react';
 import { Container, Button, PageHeader, KeyboardSafeScroll } from '../components/ui';
 import { Tokens } from '../theme/tokens';
+import { SCREEN_COPY } from '../copy/plainWords';
 import CameraMeterScannerModal from '../components/CameraMeterScannerModal';
 import PaymentStateMachineModal from '../components/PaymentStateMachineModal';
 import { useZesaViewModel } from '../viewmodels/useZesaViewModel';
@@ -18,12 +19,8 @@ export default function ZesaScreen({ route }: any) {
     <KeyboardSafeScroll>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
-          title="Buy ZESA Prepaid Electricity"
-          subtitle="Official real-time token dispensation from ZETDC national grid infrastructure via HOT Recharge V3 API (0% VAT Utility StockAccounts #4 USD & #2 ZiG)."
-          badges={[
-            { label: 'ZETDC PREPAID GATEWAY', variant: 'warning' },
-            { label: 'HOT V3 MVVM PROTOCOL', variant: 'success' }
-          ]}
+          title={SCREEN_COPY.zesa.title}
+          subtitle={SCREEN_COPY.zesa.subtitle}
         />
 
         <MeterVerificationCard
@@ -47,6 +44,7 @@ export default function ZesaScreen({ route }: any) {
         />
 
         <PaymentRailSelector
+          {...vm.capabilities}
           selectedRail={vm.paymentMethod}
           onSelectRail={vm.setPaymentMethod}
         />
@@ -54,7 +52,7 @@ export default function ZesaScreen({ route }: any) {
         <Button
           variant="primary"
           size="lg"
-          disabled={!vm.meterNumber.trim() || !vm.amount.trim() || vm.validating}
+          disabled={!vm.capabilities.methods.includes(vm.paymentMethod) || !vm.meterNumber.trim() || !vm.amount.trim() || vm.validating}
           onPress={vm.handleStartPurchase}
         >
           Review {vm.currency === 'USD' ? `$${vm.amount || '0.00'}` : `${vm.amount || '0'} ZiG`} ZETDC Purchase

@@ -1,0 +1,58 @@
+name: Private locked resilience
+
+on:
+  workflow_dispatch:
+    inputs:
+      recovery_only:
+        type: boolean
+        description: Repeat two short ramps and the full million-user restore
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-locked-resilience
+  cancel-in-progress: false
+
+jobs:
+  resilience:
+    if: github.event.repository.private == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.recovery_only && 5 || 13 }}
+    env:
+      DOTENV_CONFIG_PATH: /dev/null
+      PG_BIN_DIR: /usr/lib/postgresql/16/bin
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check private database tools and build server
+        run: |
+          set -euo pipefail
+          if [ ! -x "$PG_BIN_DIR/pg_restore" ] || [ ! -x "$PG_BIN_DIR/initdb" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y postgresql-16 postgresql-client-16
+          fi
+          "$PG_BIN_DIR/postgres" --version
+          npm ci --prefix server --no-audit --no-fund
+          npm --prefix server run build
+          node --test scripts/locked-capacity/*.test.cjs
+          df -h /tmp
+      - name: Seed one million users, exercise two locked gateways and restore
+        run: |
+          set -euo pipefail
+          node scripts/locked-capacity/run.cjs ${{ inputs.recovery_only && '--resilience-recovery' || '--resilience' }} | tee resilience.jsonl
+          grep -q '"stage":"recovered"' resilience.jsonl
+          grep -q '"stage":"closed"' resilience.jsonl
+      - name: Save aggregate results only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: locked-resilience
+          path: resilience.jsonl
+          retention-days: 3
+          if-no-files-found: warn

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Alert } from 'react-native';
 import { ApiService } from '../data/repositories/rechargeRepository';
-import { classifyPurchaseOutcome, type ClassifiedPurchaseOutcome } from '../domain/services/purchaseOutcome';
+import { classifyPurchaseError, classifyPurchaseOutcome, type ClassifiedPurchaseOutcome } from '../domain/services/purchaseOutcome';
 import { rechargeProblems } from '../domain/validation/rechargeFormModel';
 import type { AgentMetrics } from '../domain/entities/recharge';
 import { useDebitReview } from './useDebitReview';
@@ -103,16 +103,9 @@ export function useAgentViewModel() {
               );
             }
           } catch (err: any) {
-            setLastOutcome({
-              kind: 'DECLINED',
-              isDelivered: false,
-              requiresFulfillmentRecovery: false,
-              earnedCommissionUsd: 0,
-              reference: '—',
-              headline: 'POS Sale Declined',
-              detail: err?.message || 'Unable to complete walk-in sale.'
-            });
-            Alert.alert('POS Sale Declined', err?.message || 'Unable to complete walk-in sale.');
+            const outcome = classifyPurchaseError(err);
+            setLastOutcome(outcome);
+            Alert.alert(outcome.headline, outcome.detail);
           } finally {
             setDispensing(false);
           }

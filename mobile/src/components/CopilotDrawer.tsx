@@ -13,7 +13,7 @@ export function CopilotDrawer({ visible, onClose, onNavigate }: { visible: boole
   const route = vm.response?.route;
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' }}>
+      <View style={{ flex: 1, backgroundColor: colors.scrim, justifyContent: 'flex-end' }}>
         <View accessibilityViewIsModal style={{ maxHeight: '90%', width: '100%', maxWidth: 640, alignSelf: 'center', backgroundColor: colors.surface,
           padding: 20, borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
           <ScrollView keyboardShouldPersistTaps="handled">

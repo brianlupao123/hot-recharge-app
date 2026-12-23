@@ -1,3 +1,4 @@
+import { paymentCapabilities } from '../../domain/services/paymentCapabilities';
 import { randomUUID } from 'expo-crypto';
 import { hotV3 as defaultHotV3 } from '../datasources/hotV3RemoteDataSource';
 import { DEFAULT_STOCK_ACCOUNTS, FALLBACK_BUNDLES, FALLBACK_PRODUCTS, FALLBACK_STOCK_BY_PRODUCT } from '../datasources/v3CatalogSeed';
@@ -6,6 +7,7 @@ import { getSession as defaultGetSession } from '../../core/storage/secureSessio
 import { readLocal as defaultReadLocal, updateLocal as defaultUpdateLocal } from '../../core/storage/localStorage';
 import { vaultStorage as defaultVaultStorage } from '../../core/storage/vaultStorage';
 import { getSavedMeters as defaultGetSavedMeters, saveSavedMeters as defaultSaveSavedMeters } from '../../core/storage/meterFleetStorage';
+import { intentKey, nextPaymentAttempt, pendingList, type PaymentIntent } from '../../domain/services/paymentIntents';
 import { syncOnce } from '../../core/sync/singleFlightOutbox';
 import { lifelineEstimator } from '../../domain/services/lifelineEstimator';
 import { spendingAnalytics } from '../../domain/services/spendingAnalytics';
@@ -33,6 +35,7 @@ export interface RechargeRepositoryDeps {
   getSavedMeters?: typeof defaultGetSavedMeters;
   saveSavedMeters?: typeof defaultSaveSavedMeters;
   uuid?: () => string;
+  now?: () => number;
 }
 
 function typeFor(productId: number, productCode?: string): StoredToken['type'] {
@@ -85,6 +88,12 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
   const getSavedMeters = deps.getSavedMeters ?? defaultGetSavedMeters;
   const saveSavedMeters = deps.saveSavedMeters ?? defaultSaveSavedMeters;
   const uuid = deps.uuid ?? randomUUID;
+  const now = deps.now ?? Date.now;
+  const submissions = new Map<string, Promise<RechargeResult>>();
+  type Pending = PaymentIntent | PaymentIntent[] | null;
+  const revise = (scope: string, ref: string, change?: Partial<PaymentIntent>) =>
+    updateLocal<Pending>(draftKey(scope, 'pending_order'), null, value =>
+      pendingList(value).flatMap(row => row.agentReference !== ref ? [row] : change ? [{ ...row, ...change }] : []));
 
   async function identity() {
     const session = await getSession();
@@ -92,6 +101,51 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
     if (session.mode === 'preview' || session.user?.id.startsWith('PREVIEW')) return 'preview';
     if (session.user?.id) return 'acct:' + session.user.id;
     return 'preview';
+  }
+
+  async function submit(scope: string, payload: RechargeInput & { agentReference: string }, uncertain: boolean) {
+    const key = scope + ':' + payload.agentReference;
+    const existing = submissions.get(key);
+    if (existing) return existing;
+    const run = (async (): Promise<RechargeResult> => {
+      if (scope !== await identity()) throw new Error('Session changed. Check Vault after signing in.');
+      if (uncertain && typeof hotV3.transaction === 'function') {
+        try {
+          const transaction = await hotV3.transaction(payload.agentReference);
+          if (!transaction || (transaction.agentReference && transaction.agentReference !== payload.agentReference)) {
+            throw new HttpError('Could not verify the original reference.', 502, null, 'UPSTREAM_UNCERTAIN');
+          }
+          return transaction;
+        } catch (error) {
+          // Only an authoritative absence permits the original idempotent submission.
+          if (!(error instanceof HttpError && error.status === 404)) {
+            if (error instanceof HttpError && ![429, 503].includes(error.status)) {
+              throw new HttpError('Unable to confirm the previous payment.', 502, error.retryAfter, 'UPSTREAM_UNCERTAIN');
+            }
+            throw error;
+          }
+        }
+      }
+      if (scope !== await identity()) throw new Error('Session changed. Check Vault after signing in.');
+      const active = await getSession();
+      if (scope.startsWith('acct:') && active.tokenExpired) {
+        throw new HttpError('Sign in to verify the payment.', 401, null);
+      }
+      const result = await hotV3.recharge(payload);
+      if (!result?.status || !result.reference) {
+        throw new HttpError('The payment could not be confirmed.', 502, null, 'UPSTREAM_UNCERTAIN');
+      }
+      return result;
+    })();
+    submissions.set(key, run);
+    try { return await run; }
+    finally { submissions.delete(key); }
+  }
+
+  async function finish(scope: string, reference: string, result: RechargeResult) {
+    await revise(scope, reference, result.status === 'PENDING' ? { uncertain: true } : undefined).catch(() => undefined);
+    await updateLocal<QueuedTransaction[]>(outboxKey(scope), [], queue =>
+      queue.filter(row => row.id !== reference)).catch(() => undefined);
   }
 
   async function isSandboxPreview() {
@@ -115,11 +169,11 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
     } catch {
       storageSaved = false;
       const ref = result.agentReference || result.reference;
-      storageWarning =
+      storageWarning = queued ? `Payment unconfirmed. Keep Reference ${ref} and check status before retrying.` :
         `Confirmed on server (Reference ${ref}), but the local offline copy could not be saved on this device. ` +
         `Do NOT pay again — recover your receipt anytime in Vault using Reference ${ref}.`;
     }
-    if (result.status === 'FAILED') {
+    if (result.status === 'FAILED' && !result.collection) {
       throw new Error(result.message || 'The recharge was declined.');
     }
     return {
@@ -132,6 +186,10 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
 
   const service = {
     isSandboxPreview,
+    async paymentMethods() {
+      try { return paymentCapabilities(await hotV3.methods()); }
+      catch { return paymentCapabilities(undefined); }
+    },
 
     async getStockAccounts(): Promise<StockAccountItem[]> {
       const scope = await identity();
@@ -180,59 +238,73 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
     async recharge(input: RechargeInput) {
       const scope = await identity();
       if (scope === 'signed_out') throw new Error('Sign in required before submitting a recharge.');
+      const fingerprint = intentKey(input);
       const pendingKey = draftKey(scope, 'pending_order');
-      const existingDraft = await readLocal<{ agentReference: string; productId: number; target: string; amount: number; currency: Currency } | null>(pendingKey, null).catch(() => null);
-      const matchesDraft =
-        existingDraft
-        && existingDraft.productId === input.productId
-        && existingDraft.target === input.target
-        && existingDraft.amount === input.amount
-        && existingDraft.currency === input.currency;
-      const agentReference = input.agentReference || (matchesDraft ? existingDraft.agentReference : 'APP-' + uuid());
-      const payload = { ...input, agentReference };
-      await updateLocal(pendingKey, null, () => ({
-        agentReference,
-        productId: input.productId,
-        target: input.target,
-        amount: input.amount,
-        currency: input.currency
-      })).catch(() => undefined);
-
-      let result: RechargeResult;
-      try {
-        result = await hotV3.recharge(payload);
-        await updateLocal(pendingKey, null, () => null).catch(() => undefined);
-      } catch (error) {
-        if (!(error instanceof TransportError)) {
-          await updateLocal(pendingKey, null, () => null).catch(() => undefined);
-          throw error;
+      let prepared: PaymentIntent[] | undefined;
+      let uncertain = false;
+      const rows = await updateLocal<Pending>(pendingKey, null, current => {
+        const intents = pendingList(current);
+        const matches = intents.filter(row => input.agentReference
+          ? row.agentReference === input.agentReference
+          : intentKey(row) === fingerprint);
+        if (matches.length > 1) throw new Error('Select the original reference in Vault before retrying.');
+        const original = matches[0];
+        if (original && intentKey(original) !== fingerprint) throw new Error('Reference belongs to a different order.');
+        if (original && (original.nextAttemptAt ?? 0) > now()) {
+          throw Object.assign(new HttpError('Please wait until ' + new Date(original.nextAttemptAt!).toISOString() +
+            ' before checking this payment.', 429, null), { agentReference: original.agentReference });
         }
-        let queuedSaved = true;
-        try {
-          await updateLocal<QueuedTransaction[]>(outboxKey(scope), [], (queue) =>
-            queue.some((q) => q.id === agentReference)
-              ? queue
-              : [...queue, { id: agentReference, payload, createdAt: new Date().toISOString(), retryCount: 0 }]
-          );
-        } catch {
-          queuedSaved = false;
-        }
-        if (!queuedSaved) {
-          throw new Error('No network connection and device storage is full — order could not be queued.');
-        }
-        await updateLocal(pendingKey, null, () => null).catch(() => undefined);
-        result = {
-          ...payload,
-          reference: agentReference,
-          agentReference,
-          status: 'PENDING',
-          syncStatus: 'QUEUED_OFFLINE',
-          timestamp: new Date().toISOString(),
-          message: 'Queued offline for submission when connected. Not yet charged or delivered.'
+        uncertain = !!original && original.uncertain !== false;
+        const row: PaymentIntent = {
+          ...(original ?? input), agentReference: original?.agentReference || input.agentReference || 'APP-' + uuid(),
+          createdAt: original?.createdAt ?? new Date(now()).toISOString(), uncertain: true
         };
-        return record(scope, result, input, true);
-      }
-      return record(scope, result, input, false);
+        prepared = [row, ...intents.filter(item => item.agentReference !== row.agentReference)];
+        return prepared;
+      }).catch(error => {
+        // A simulated preview can show a receipt-storage warning. A real purchase
+        // cannot start without a durable reference to reconcile after interruption.
+        if (scope === 'preview' && prepared) return prepared;
+        throw error;
+      });
+      const intent = pendingList(rows)[0];
+      const { agentReference } = intent;
+      const payload = { ...input, agentReference };
+      const result = await submit(scope, payload, uncertain).catch(async error => {
+        if (error instanceof HttpError) {
+          const paused = error.code === 'PURCHASES_PAUSED';
+          const keep = paused || error.status === 401 || error.status === 429 || error.status === 409 || error.status >= 500 || error.retryable;
+          const count = intent.retryCount ?? 0;
+          const nextAttemptAt = error.retryAfter || error.status === 429 || count > 0
+            ? nextPaymentAttempt(error.retryAfter, count, now()) : undefined;
+          const changes = { uncertain: uncertain || (!paused && error.status !== 429),
+            retryCount: count + 1, lastAttemptAt: now(), nextAttemptAt };
+          await revise(scope, agentReference, keep ? changes : undefined).catch(() => undefined);
+          await updateLocal<QueuedTransaction[]>(outboxKey(scope), [], queue =>
+            queue.flatMap(row => row.id !== agentReference ? [row] :
+              keep ? [{ ...row, ...changes, paused, lastError: error.message }] : [])
+          ).catch(() => undefined);
+          throw Object.assign(error, { agentReference });
+        }
+        if (!(error instanceof TransportError)) throw error;
+        try {
+          await updateLocal<QueuedTransaction[]>(outboxKey(scope), [], queue =>
+            queue.some(row => row.id === agentReference) ? queue : [...queue, {
+              id: agentReference, payload, uncertain: true, createdAt: new Date(now()).toISOString(), retryCount: 0
+            }]);
+        } catch {
+          throw Object.assign(new HttpError('Could not save the queue. Check the payment in Vault.', 502, null, 'UPSTREAM_UNCERTAIN'),
+            { agentReference });
+        }
+        return {
+          ...payload, reference: agentReference, status: 'PENDING' as const, syncStatus: 'QUEUED_OFFLINE' as const,
+          timestamp: new Date(now()).toISOString(),
+          message: 'Payment outcome unknown. Do not pay again. Check Vault using reference ' + agentReference + '.'
+        };
+      });
+      const queued = result.syncStatus === 'QUEUED_OFFLINE';
+      if (!queued) await finish(scope, agentReference, result);
+      return record(scope, result, input, queued);
     },
 
     async reserveRecharge(input: RechargeInput) {
@@ -296,7 +368,7 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
             lastVerifiedAt: stored?.lastVerifiedAt,
             recoveryHint:
               stored?.syncStatus === 'QUEUED_OFFLINE'
-                ? `Reference ${reference} is still queued on this phone and has not reached the server yet. Connect and tap Sync Outbox.`
+                ? `Reference ${reference} is queued. The server has no matching record yet. Check status before retrying.`
                 : `Reference ${reference} has no matching server record. Keep this reference and contact support before retrying payment.`
           };
         }
@@ -337,13 +409,39 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
       return syncOnce(scope, async () => {
         let synced = 0;
         for (const item of await readLocal<QueuedTransaction[]>(outboxKey(scope), [])) {
+          if ((item.nextAttemptAt ?? 0) > now()) continue;
           const latestSession = await getSession();
           if (scope !== (await identity()) || latestSession.token !== startToken || latestSession.tokenExpired) {
             break;
           }
           try {
-            const result = await hotV3.recharge(item.payload);
+            if (hotV3.statusOnlyOutbox) {
+              // Device queues may predate approval or a change of environment.
+              // Background synchronization can retrieve a receipt, never initiate payment.
+              let result: RechargeResult;
+              try {
+                result = await hotV3.transaction(item.id);
+              } catch (error) {
+                if (error instanceof HttpError && error.status === 401) break;
+                if (!(error instanceof HttpError || error instanceof TransportError)) throw error;
+                const after = error instanceof HttpError ? error.retryAfter : null;
+                await updateLocal<QueuedTransaction[]>(outboxKey(scope), [], queue => queue.map(row =>
+                  row.id !== item.id ? row : { ...row, retryCount: row.retryCount + 1, lastAttemptAt: now(),
+                    nextAttemptAt: nextPaymentAttempt(after, row.retryCount, now()),
+                    lastError: 'Status unconfirmed. Check the reference before making a purchase.' }));
+                continue;
+              }
+              if (result?.agentReference !== item.id || !['SUCCESS', 'FAILED'].includes(result.status)) continue;
+              await vaultStorage(scope).save(toVault(result, item.payload, false, true));
+              await finish(scope, item.id, result);
+              synced++;
+              continue;
+            }
+            const result = await submit(scope, item.payload, item.uncertain === true);
+            await finish(scope, item.id, result);
             await vaultStorage(scope).save(toVault(result, item.payload, false, true)).catch(() => undefined);
+            synced++;
+            continue;
           } catch (error) {
             if (error instanceof HttpError && [400, 403, 422].includes(error.status)) {
               await vaultStorage(scope)
@@ -363,17 +461,29 @@ export function createRechargeRepository(deps: RechargeRepositoryDeps = {}) {
                   )
                 )
                 .catch(() => undefined);
-            } else if (error instanceof HttpError && error.status === 409) {
-              // 409 Conflict / Pending: check status instead of crashing and blocking later orders!
-              const existing = await service.auditTransactionStatus(item.id).catch(() => null);
-              if (existing?.verificationSource === 'SERVER_VERIFIED' && existing.item) {
-                await updateLocal<QueuedTransaction[]>(outboxKey(scope), [], (queue) => queue.filter((row) => row.id !== item.id));
-                synced++;
-              }
-              continue;
+              await revise(scope, item.id);
             } else {
-              if (!(error instanceof TransportError)) throw error;
-              break;
+              if (!(error instanceof HttpError || error instanceof TransportError)) throw error;
+              const paused = error instanceof HttpError && error.status === 503 &&
+                (error.code === 'PURCHASES_PAUSED' || /paused/i.test(error.message));
+              const uncertain = item.uncertain === true || (!paused && !(error instanceof HttpError && error.status === 429));
+              if (!paused && uncertain && error instanceof HttpError && (error.status === 409 || error.status >= 500)) {
+                const verified = await service.auditTransactionStatus(item.id).catch(() => null);
+                if (verified?.verificationSource === 'SERVER_VERIFIED' && verified.item) {
+                  if (verified.item.status !== 'PENDING') await revise(scope, item.id);
+                  await updateLocal<QueuedTransaction[]>(outboxKey(scope), [], queue => queue.filter(row => row.id !== item.id));
+                  synced++;
+                  continue;
+                }
+              }
+              const after = error instanceof HttpError ? error.retryAfter : null;
+              const delay = paused && !after && !item.retryCount ? undefined : nextPaymentAttempt(after, item.retryCount, now());
+              const patch = { uncertain, retryCount: item.retryCount + 1, lastAttemptAt: now(), nextAttemptAt: delay };
+              await updateLocal<QueuedTransaction[]>(outboxKey(scope), [], queue =>
+                queue.map(row => row.id === item.id ? { ...row, ...patch, paused, lastError: error.message } : row));
+              await revise(scope, item.id, patch);
+              if (error instanceof TransportError || error.status === 401) break;
+              continue;
             }
           }
           await updateLocal<QueuedTransaction[]>(outboxKey(scope), [], (queue) => queue.filter((row) => row.id !== item.id));

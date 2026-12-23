@@ -14,9 +14,9 @@ const createZesaStyles = (palette: HotPalette) => StyleSheet.create({
     marginTop: Tokens.spacing.xs
   },
   verifiedBox: {
-    backgroundColor: 'rgba(16, 185, 129, 0.08)',
+    backgroundColor: palette.successBg,
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.4)',
+    borderColor: palette.successBorder,
     padding: Tokens.spacing.md,
     borderRadius: Tokens.radii.md,
     marginTop: Tokens.spacing.xs
@@ -32,12 +32,12 @@ const createZesaStyles = (palette: HotPalette) => StyleSheet.create({
     color: palette.zesaGreen
   },
   verifiedAddress: {
-    fontSize: 12,
+    fontSize: 14,
     color: palette.textPrimary,
     marginTop: 2
   },
   verifiedMeter: {
-    fontSize: 11,
+    fontSize: 14,
     color: palette.textSecondary,
     marginTop: 2
   },
@@ -48,7 +48,8 @@ const createZesaStyles = (palette: HotPalette) => StyleSheet.create({
     marginTop: Tokens.spacing.xs
   },
   amountChip: {
-    paddingVertical: 8,
+    minHeight: 48,
+    justifyContent: 'center',
     paddingHorizontal: 16,
     borderRadius: Tokens.radii.full,
     backgroundColor: palette.surfaceElevated,
@@ -56,16 +57,17 @@ const createZesaStyles = (palette: HotPalette) => StyleSheet.create({
     borderColor: palette.border
   },
   amountChipActive: {
-    borderColor: palette.hotRed,
-    backgroundColor: 'rgba(229, 25, 55, 0.15)'
+    borderColor: palette.accent,
+    borderWidth: 2,
+    backgroundColor: palette.accentSubtle
   },
   amountChipText: {
-    fontSize: 12,
+    fontSize: 14,
     color: palette.textSecondary,
     fontWeight: '600'
   },
   amountChipTextActive: {
-    color: palette.hotRed,
+    color: palette.accent,
     fontWeight: '800'
   },
   tariffBox: {
@@ -82,7 +84,7 @@ const createZesaStyles = (palette: HotPalette) => StyleSheet.create({
     alignItems: 'center'
   },
   tariffTitle: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '700',
     color: palette.zesaAmber
   },
@@ -104,9 +106,9 @@ const createZesaStyles = (palette: HotPalette) => StyleSheet.create({
     borderRadius: 3
   },
   tariffSub: {
-    fontSize: 11,
+    fontSize: 14,
     color: palette.textSecondary,
-    lineHeight: 16
+    lineHeight: 20
   },
   paymentRails: {
     flexDirection: 'row',
@@ -125,10 +127,10 @@ const createZesaStyles = (palette: HotPalette) => StyleSheet.create({
   },
   railItemActive: {
     borderColor: palette.hotGold,
-    backgroundColor: 'rgba(245, 166, 35, 0.15)'
+    backgroundColor: palette.warningBg
   },
   railText: {
-    fontSize: 12,
+    fontSize: 14,
     color: palette.textSecondary,
     fontWeight: '600'
   },
@@ -142,7 +144,7 @@ const createZesaStyles = (palette: HotPalette) => StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.85)',
+    backgroundColor: palette.scrim,
     justifyContent: 'center',
     alignItems: 'center',
     padding: Tokens.spacing.md,
@@ -168,11 +170,11 @@ const createZesaStyles = (palette: HotPalette) => StyleSheet.create({
   },
   modalSub: {
     color: palette.textSecondary,
-    fontSize: 13,
+    fontSize: 14,
     marginTop: 2
   },
   tokenBox: {
-    backgroundColor: '#000000',
+    backgroundColor: palette.viewfinder,
     padding: Tokens.spacing.md,
     borderRadius: Tokens.radii.md,
     borderWidth: 1.5,
@@ -193,12 +195,12 @@ const createZesaStyles = (palette: HotPalette) => StyleSheet.create({
     marginBottom: 8
   },
   tokenMeta: {
-    fontSize: 13,
+    fontSize: 14,
     color: palette.textPrimary,
     fontWeight: '600'
   },
   vaultNote: {
-    fontSize: 11,
+    fontSize: 14,
     color: palette.zesaGreen,
     marginBottom: Tokens.spacing.md
   },

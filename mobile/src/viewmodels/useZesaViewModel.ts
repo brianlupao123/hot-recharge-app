@@ -1,3 +1,4 @@
+import { usePaymentMethods } from './usePaymentMethods';
 import { useDebitReview } from './useDebitReview';
 import { rechargeProblems } from '../domain/validation/rechargeFormModel';
 import { createVerificationTracker, type VerifiedRecipientRecord } from '../domain/services/verificationTracker';
@@ -16,6 +17,7 @@ import type { PaymentRailType } from '../domain/entities/recharge';
  */
 export function useZesaViewModel(initialMeter?: string) {
   const debit = useDebitReview();
+  const capabilities = usePaymentMethods();
   const trackerRef = useRef(createVerificationTracker());
   const { currency, toggleCurrency: walletToggleCurrency, refreshStockAccounts } = useWallet();
   const [isSandbox, setIsSandbox] = useState(false);
@@ -110,6 +112,10 @@ export function useZesaViewModel(initialMeter?: string) {
   };
 
   const handleStartPurchase = async () => {
+    if (!capabilities.methods.includes(paymentMethod)) {
+      Alert.alert('Payment unavailable', capabilities.message);
+      return;
+    }
     const cleanMeter = meterNumber.trim();
     const problems = rechargeProblems({ target: cleanMeter, amount, currency, productId });
     debit.setProblems(problems);
@@ -219,6 +225,7 @@ export function useZesaViewModel(initialMeter?: string) {
 
   return {
     isSandbox,
+    capabilities,
     currency,
     toggleCurrency,
     meterNumber,

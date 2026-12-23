@@ -33,7 +33,7 @@ export function CarrierInputCard({
           label="Mobile Number"
           required
           helperText="Econet 077/078, NetOne 071, Telecel 073. Product #100 works across all networks."
-          placeholder="e.g. 0784529134"
+          placeholder="07XX XXX XXX"
           value={phoneNumber}
           error={error}
           onChangeText={onPhoneChange}

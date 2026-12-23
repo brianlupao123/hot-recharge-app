@@ -1,6 +1,6 @@
 {
   "name": "hot-recharge-zimbabwe",
-  "buildCommand": "npx expo export -p web",
+  "buildCommand": "EXPO_NO_DOTENV=1 EXPO_PUBLIC_APP_ENV=production EXPO_PUBLIC_API_URL=https://hot-recharge-v3-gateway.onrender.com EXPO_PUBLIC_WS_URL=wss://hot-recharge-v3-gateway.onrender.com npm run build:web",
   "outputDirectory": "dist",
   "cleanUrls": true,
   "rewrites": [

@@ -1,12 +1,13 @@
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 WORKDIR /app
 
 COPY package.json package-lock.json ./
 RUN npm ci
 
-ARG EXPO_PUBLIC_API_URL=http://localhost:5000
-ARG EXPO_PUBLIC_WS_URL=ws://localhost:5000
+ARG EXPO_PUBLIC_API_URL=https://hot-recharge-v3-gateway.onrender.com
+ARG EXPO_PUBLIC_WS_URL=wss://hot-recharge-v3-gateway.onrender.com
 ARG EXPO_PUBLIC_APP_ENV=production
+ENV EXPO_NO_DOTENV=1
 ENV EXPO_PUBLIC_API_URL=${EXPO_PUBLIC_API_URL}
 ENV EXPO_PUBLIC_WS_URL=${EXPO_PUBLIC_WS_URL}
 ENV EXPO_PUBLIC_APP_ENV=${EXPO_PUBLIC_APP_ENV}

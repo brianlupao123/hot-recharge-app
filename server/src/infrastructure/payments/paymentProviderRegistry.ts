@@ -31,144 +31,33 @@ export interface IPaymentProviderAdapter {
   initiateCollection(req: ProviderCollectionRequest, config: Config, isSandboxPreview: boolean): Promise<ProviderCollectionResponse>;
 }
 
-const REGISTRY: IPaymentProviderAdapter[] = [
-  {
-    method: 'Wallet',
-    requiresAsyncCallback: false,
-    getAvailability: (_config, isSandboxPreview) => ({
-      method: 'Wallet',
-      available: true,
-      mode: isSandboxPreview ? 'SANDBOX_SIMULATED' : 'LIVE_PROVIDER',
-      requiresAsyncCallback: false
-    }),
-    async initiateCollection(req) {
-      return {
-        accepted: true,
-        status: 'SUCCESS',
-        providerReference: `WAL-${req.orderId}`,
-        message: 'Debited directly from customer wallet balance.'
-      };
-    }
+// Configuration and webhook secrets alone cannot initiate a merchant collection.
+const rails: PaymentMethodType[] = ['Wallet', 'EcoCash', 'OneMoney', 'InnBucks', 'Card'];
+const REGISTRY = rails.map((method): IPaymentProviderAdapter => ({
+  method,
+  requiresAsyncCallback: method !== 'Wallet',
+  getAvailability(config, isSandboxPreview) {
+    const preview = isSandboxPreview && !config.restricted;
+    const wallet = method === 'Wallet' && !config.restricted;
+    const available = preview || wallet;
+    return {
+      method, available, requiresAsyncCallback: method !== 'Wallet',
+      mode: preview ? 'SANDBOX_SIMULATED' : wallet ? 'LIVE_PROVIDER' : 'UNCONFIGURED',
+      ...(!available ? { reason: method === 'Wallet'
+        ? 'Wallet purchases require an active pilot and an authorized account.'
+        : method + ' collections are unavailable until the merchant integration is verified.' } : {})
+    };
   },
-  {
-    method: 'EcoCash',
-    requiresAsyncCallback: true,
-    getAvailability: (config, isSandboxPreview) => {
-      if (config.ecocashApiUrl && config.ecocashSecret) {
-        return { method: 'EcoCash', available: true, mode: 'LIVE_PROVIDER', requiresAsyncCallback: true };
-      }
-      if (!config.production && isSandboxPreview) {
-        return { method: 'EcoCash', available: true, mode: 'SANDBOX_SIMULATED', requiresAsyncCallback: true };
-      }
-      return {
-        method: 'EcoCash',
-        available: false,
-        mode: 'UNCONFIGURED',
-        requiresAsyncCallback: true,
-        reason: 'Live EcoCash collection API (ECOCASH_API_URL + ECOCASH_WEBHOOK_SECRET) is not configured.'
-      };
-    },
-    async initiateCollection(req, _config, isSandboxPreview) {
-      if (isSandboxPreview) {
-        return {
-          accepted: true,
-          status: 'SUCCESS',
-          providerReference: req.orderId,
-          message: `Sandbox EcoCash payment of ${req.currency} ${req.amount.toFixed(2)} recorded.`
-        };
-      }
-      return {
-        accepted: true,
-        status: 'PENDING',
-        providerReference: req.orderId,
-        message: 'EcoCash collection prompt initiated. Awaiting signed callback confirmation.'
-      };
+  async initiateCollection(req, config, isSandboxPreview) {
+    if (config.restricted || !isSandboxPreview || method === 'Wallet') {
+      throw new Error('Merchant collection is unavailable.');
     }
-  },
-  {
-    method: 'OneMoney',
-    requiresAsyncCallback: true,
-    getAvailability: (config, isSandboxPreview) => {
-      if (config.onemoneyApiUrl && config.onemoneySecret) {
-        return { method: 'OneMoney', available: true, mode: 'LIVE_PROVIDER', requiresAsyncCallback: true };
-      }
-      if (!config.production && isSandboxPreview) {
-        return { method: 'OneMoney', available: true, mode: 'SANDBOX_SIMULATED', requiresAsyncCallback: true };
-      }
-      return {
-        method: 'OneMoney',
-        available: false,
-        mode: 'UNCONFIGURED',
-        requiresAsyncCallback: true,
-        reason: 'Live OneMoney collection API (ONEMONEY_API_URL + ONEMONEY_WEBHOOK_SECRET) is not configured.'
-      };
-    },
-    async initiateCollection(req, _config, isSandboxPreview) {
-      if (isSandboxPreview) {
-        return {
-          accepted: true,
-          status: 'SUCCESS',
-          providerReference: req.orderId,
-          message: `Sandbox OneMoney payment of ${req.currency} ${req.amount.toFixed(2)} recorded.`
-        };
-      }
-      return {
-        accepted: true,
-        status: 'PENDING',
-        providerReference: req.orderId,
-        message: 'OneMoney collection initiated. Awaiting signed callback confirmation.'
-      };
-    }
-  },
-  {
-    method: 'InnBucks',
-    requiresAsyncCallback: true,
-    getAvailability: (_config, isSandboxPreview) => {
-      if (isSandboxPreview) {
-        return { method: 'InnBucks', available: true, mode: 'SANDBOX_SIMULATED', requiresAsyncCallback: true };
-      }
-      return {
-        method: 'InnBucks',
-        available: false,
-        mode: 'UNCONFIGURED',
-        requiresAsyncCallback: true,
-        reason: 'Live InnBucks merchant API credentials are not configured in this environment.'
-      };
-    },
-    async initiateCollection(req) {
-      return {
-        accepted: true,
-        status: 'SUCCESS',
-        providerReference: req.orderId,
-        message: `Sandbox InnBucks payment of ${req.currency} ${req.amount.toFixed(2)} recorded.`
-      };
-    }
-  },
-  {
-    method: 'Card',
-    requiresAsyncCallback: true,
-    getAvailability: (_config, isSandboxPreview) => {
-      if (isSandboxPreview) {
-        return { method: 'Card', available: true, mode: 'SANDBOX_SIMULATED', requiresAsyncCallback: true };
-      }
-      return {
-        method: 'Card',
-        available: false,
-        mode: 'UNCONFIGURED',
-        requiresAsyncCallback: true,
-        reason: 'Live ZimSwitch / Card acquiring credentials are not configured in this environment.'
-      };
-    },
-    async initiateCollection(req) {
-      return {
-        accepted: true,
-        status: 'SUCCESS',
-        providerReference: req.orderId,
-        message: `Sandbox Card payment of ${req.currency} ${req.amount.toFixed(2)} recorded.`
-      };
-    }
+    return {
+      accepted: true, status: 'SUCCESS', providerReference: req.orderId,
+      message: 'Sandbox ' + method + ' payment recorded.'
+    };
   }
-];
+}));
 
 export function listPaymentProviderAvailability(config: Config, isSandboxPreview: boolean): PaymentProviderAvailability[] {
   return REGISTRY.map(adapter => adapter.getAvailability(config, isSandboxPreview));

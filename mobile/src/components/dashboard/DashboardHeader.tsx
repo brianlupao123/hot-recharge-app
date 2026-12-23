@@ -14,18 +14,18 @@ export interface DashboardHeaderProps {
 export function DashboardHeader({ user, currency, onToggleCurrency }: DashboardHeaderProps) {
   const { colors: palette } = useHotTheme();
   const dashboardStyles = useDashboardStyles();
-  const displayName = user?.name || user?.fullName || 'Brian Lupao';
-  const displayPhone = user?.phone || user?.phoneNumber || '0784529134';
+  const displayName = user?.name || user?.fullName || 'My account';
+  const displayPhone = user?.phone || user?.phoneNumber || '';
 
   return (
     <View style={dashboardStyles.header}>
-      <View>
+      <View style={dashboardStyles.headerBrand}>
         <Text style={dashboardStyles.appName}>HOT<Text style={{ color: palette.textPrimary }}>recharge</Text></Text>
         <Text style={dashboardStyles.appSub}>
-          {`${displayName} (${displayPhone})`}
+          {displayPhone ? `${displayName} (${displayPhone})` : displayName}
         </Text>
       </View>
-      <ThemeToggle />
+      <ThemeToggle compact />
       <TouchableOpacity
         style={dashboardStyles.currencyToggle}
         onPress={onToggleCurrency}

@@ -14,7 +14,7 @@ import {
   Clipboard,
   Alert
 } from 'react-native';
-import { Button, Badge } from './ui';
+import { Button, Badge, Icon } from './ui';
 import { Tokens } from '../theme/tokens';
 
 export const PERMANENT_DOWNLOAD_HUB_URL = 'https://hot-recharge-zimbabwe.vercel.app/download.html';
@@ -38,7 +38,7 @@ export function ApkDownloadQrModal({ visible, onClose }: ApkDownloadQrModalProps
     } else if (Clipboard && Clipboard.setString) {
       Clipboard.setString(PERMANENT_DOWNLOAD_HUB_URL);
     }
-    Alert.alert('Install Link Copied! 📲', PERMANENT_DOWNLOAD_HUB_URL);
+    Alert.alert('Install link copied', PERMANENT_DOWNLOAD_HUB_URL);
   };
 
   return (
@@ -46,16 +46,16 @@ export function ApkDownloadQrModal({ visible, onClose }: ApkDownloadQrModalProps
       <View style={styles.backdrop}>
         <View style={styles.card}>
           <View style={styles.topRow}>
-            <Badge variant="success" label="✓ SIGNED ANDROID APK READY" size="sm" />
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Text style={styles.closeText}>✕</Text>
+            <Badge variant="success" icon="check" label="SIGNED ANDROID APK READY" size="sm" />
+            <TouchableOpacity onPress={onClose} style={styles.closeBtn} accessibilityRole="button" accessibilityLabel="Close">
+              <Icon name="x" size={20} color={palette.textSecondary} />
             </TouchableOpacity>
           </View>
 
-          <Text style={styles.title}>Scan to Install Native Android App</Text>
+          <Text style={styles.title}>Scan to install the Android app</Text>
           <Text style={styles.subtitle}>
-            Point your Android phone camera at this QR code to install HOT Recharge natively
-            (Android 7.0+ API 24, &lt;2GB RAM optimized, MVVM V3 API).
+            Point your Android phone camera at this QR code to install HOT Recharge.
+            It works on Android 7.0 and newer, including phones with little memory.
           </Text>
 
           <View style={styles.qrFrame}>
@@ -69,11 +69,11 @@ export function ApkDownloadQrModal({ visible, onClose }: ApkDownloadQrModalProps
           <Text style={styles.urlCaption}>{PERMANENT_DOWNLOAD_HUB_URL}</Text>
 
           <View style={styles.actions}>
-            <Button variant="primary" size="md" onPress={handleOpenDownload} fullWidth>
-              ⬇ Direct Download Signed Android APK
+            <Button variant="primary" size="md" iconName="download" onPress={handleOpenDownload} fullWidth>
+              Download signed Android APK
             </Button>
-            <Button variant="outline" size="sm" onPress={handleCopyLink} fullWidth>
-              📋 Copy Permanent QR Install URL
+            <Button variant="outline" size="sm" iconName="copy" onPress={handleCopyLink} fullWidth>
+              Copy install link
             </Button>
           </View>
         </View>
@@ -85,7 +85,7 @@ export function ApkDownloadQrModal({ visible, onClose }: ApkDownloadQrModalProps
 const createStyles = (palette: HotPalette) => StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(5, 8, 15, 0.84)',
+    backgroundColor: palette.scrim,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20
@@ -93,11 +93,11 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 420,
-    backgroundColor: '#0F1522',
+    backgroundColor: palette.surface,
     borderRadius: 18,
     padding: 22,
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.14)',
+    borderColor: palette.surfaceBorderStrong,
     alignItems: 'center'
   },
   topRow: {
@@ -108,17 +108,12 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     marginBottom: 12
   },
   closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: palette.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center'
-  },
-  closeText: {
-    color: '#CBD5E1',
-    fontSize: 14,
-    fontWeight: '800'
   },
   title: {
     color: palette.textPrimary,
@@ -128,14 +123,14 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   },
   subtitle: {
     color: palette.textSecondary,
-    fontSize: 12,
-    lineHeight: 18,
+    fontSize: 14,
+    lineHeight: 20,
     textAlign: 'center',
     marginTop: 6,
     marginBottom: 16
   },
   qrFrame: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: palette.qrPaper,
     padding: 12,
     borderRadius: 16,
     width: 210,
@@ -150,7 +145,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   },
   urlCaption: {
     color: palette.hotGold,
-    fontSize: 11,
+    fontSize: 14,
     fontFamily: 'monospace',
     marginBottom: 16,
     textAlign: 'center'

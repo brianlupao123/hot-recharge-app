@@ -91,7 +91,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   },
   stepDesc: {
     color: palette.textSecondary,
-    fontSize: 12,
+    fontSize: 14,
     lineHeight: 18
   }
 });

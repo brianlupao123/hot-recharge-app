@@ -4,7 +4,7 @@ import { useHotTheme } from '../context/ThemeContext';
 import { HelperBanner } from '../components/ui/HelperBanner';
 import React from 'react';
 import { View, Text, StyleSheet, FlatList, Platform } from 'react-native';
-import { Container, Card, Input, Tabs, PageHeader } from '../components/ui';
+import { Container, Card, Input, Tabs, PageHeader, Icon, StatusSummary } from '../components/ui';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tokens } from '../theme/tokens';
 import { VaultTokenCard } from '../components/vault/VaultTokenCard';
@@ -61,6 +61,8 @@ export default function VaultScreen() {
           />
         </View>
 
+        {vm.statusItems.length > 0 ? <StatusSummary items={vm.statusItems} /> : null}
+
         <HelperBanner>Tokens and PINs stay available offline. Use Check Status on a pending or failed transaction to refresh its result.</HelperBanner>
         <View style={styles.countRow}>
           <Text style={styles.countText}>
@@ -74,7 +76,7 @@ export default function VaultScreen() {
         <Container maxWidth={920}>
           <Card style={styles.emptyCard}>
             <Card.Content>
-              <Text style={styles.emptyIcon}>📂</Text>
+              <View style={{ alignItems: 'center', marginBottom: 8 }}><Icon name="folder" size={36} color={palette.textSecondary} /></View>
               <Text style={styles.emptyTitle}>No matching transactions found</Text>
               <Text style={styles.emptySub}>
                 Completed or failed recharges across ZESA, Airtime, PIN Vouchers, TelOne, and Nyaradzo appear here automatically.
@@ -103,7 +105,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     marginBottom: Tokens.spacing.sm
   },
   countText: {
-    fontSize: 12,
+    fontSize: 14,
     color: palette.textMuted,
     fontWeight: '600'
   },
@@ -123,7 +125,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     textAlign: 'center'
   },
   emptySub: {
-    fontSize: 13,
+    fontSize: 14,
     color: palette.textSecondary,
     textAlign: 'center',
     marginTop: 4

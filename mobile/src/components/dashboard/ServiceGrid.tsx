@@ -1,91 +1,42 @@
 import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
-import { Tokens } from '../../theme/tokens';
+import { Icon, type IconName } from '../ui';
 import { useDashboardStyles } from './dashboard.styles';
 
 export interface ServiceGridProps {
   onNavigate: (screen: string, params?: any) => void;
 }
 
+const SERVICES: Array<{ icon: IconName; title: string; subtitle: string; screen: string; params?: object }> = [
+  { icon: 'zap', title: 'ZESA electricity', subtitle: 'Buy a prepaid token', screen: 'ZESA' },
+  { icon: 'phone', title: 'Airtime', subtitle: 'Econet, NetOne, Telecel', screen: 'Airtime' },
+  { icon: 'globe', title: 'Data and bundles', subtitle: 'WhatsApp and monthly data', screen: 'Airtime', params: { tab: 'bundles' } },
+  { icon: 'lock', title: 'Vault', subtitle: 'Saved tokens and receipts', screen: 'Vault' },
+  { icon: 'wifi', title: 'TelOne', subtitle: 'Landline, fibre and LTE', screen: 'Utilities', params: { provider: 'TELONE' } },
+  { icon: 'shield', title: 'Nyaradzo', subtitle: 'Funeral policy payments', screen: 'Utilities', params: { provider: 'NYARADZO' } }
+];
+
 export function ServiceGrid({ onNavigate }: ServiceGridProps) {
   const { colors: palette } = useHotTheme();
   const dashboardStyles = useDashboardStyles();
   return (
     <View>
-      <Text style={dashboardStyles.sectionTitle}>Recharge Services</Text>
+      <Text accessibilityRole="header" style={dashboardStyles.sectionTitle}>Services</Text>
       <View style={dashboardStyles.tilesGrid}>
-        {/* ZESA */}
-        <TouchableOpacity
-          style={[dashboardStyles.tile, { borderColor: palette.zesaAmber }]}
-          onPress={() => onNavigate('ZESA')}
-        >
-          <Text style={dashboardStyles.tileEmoji}>⚡</Text>
-          <Text style={dashboardStyles.tileTitle}>ZESA Prepaid</Text>
-          <Text style={dashboardStyles.tileSubtitle}>Instant 20-digit tokens</Text>
-        </TouchableOpacity>
-
-        {/* Airtime */}
-        <TouchableOpacity
-          style={[dashboardStyles.tile, { borderColor: palette.hotRed }]}
-          onPress={() => onNavigate('Airtime')}
-        >
-          <Text style={dashboardStyles.tileEmoji}>📱</Text>
-          <Text style={dashboardStyles.tileTitle}>Airtime</Text>
-          <Text style={dashboardStyles.tileSubtitle}>Econet, NetOne, Telecel</Text>
-        </TouchableOpacity>
-
-        {/* Bundles */}
-        <TouchableOpacity
-          style={[dashboardStyles.tile, { borderColor: palette.hotGold }]}
-          onPress={() => onNavigate('Airtime', { tab: 'bundles' })}
-        >
-          <Text style={dashboardStyles.tileEmoji}>🌐</Text>
-          <Text style={dashboardStyles.tileTitle}>Data & Bundles</Text>
-          <Text style={dashboardStyles.tileSubtitle}>WhatsApp, Monthly data</Text>
-        </TouchableOpacity>
-
-        {/* Offline Vault */}
-        <TouchableOpacity
-          style={[dashboardStyles.tile, { borderColor: palette.zesaGreen }]}
-          onPress={() => onNavigate('Vault')}
-        >
-          <Text style={dashboardStyles.tileEmoji}>🔒</Text>
-          <Text style={dashboardStyles.tileTitle}>Tokens & PINs Vault</Text>
-          <Text style={dashboardStyles.tileSubtitle}>Tokens, PINs & Last Txn Status</Text>
-        </TouchableOpacity>
-
-        {/* TelOne Fixed & Broadband */}
-        <TouchableOpacity
-          style={[dashboardStyles.tile, { borderColor: '#3B82F6' }]}
-          onPress={() => onNavigate('Utilities', { provider: 'TELONE' })}
-        >
-          <Text style={dashboardStyles.tileEmoji}>📡</Text>
-          <Text style={dashboardStyles.tileTitle}>TelOne</Text>
-          <Text style={dashboardStyles.tileSubtitle}>Voice, Fiber & LTE (USD/ZiG)</Text>
-        </TouchableOpacity>
-
-        {/* Nyaradzo Funeral Policy */}
-        <TouchableOpacity
-          style={[dashboardStyles.tile, { borderColor: '#10B981' }]}
-          onPress={() => onNavigate('Utilities', { provider: 'NYARADZO' })}
-        >
-          <Text style={dashboardStyles.tileEmoji}>🛡️</Text>
-          <Text style={dashboardStyles.tileTitle}>Nyaradzo</Text>
-          <Text style={dashboardStyles.tileSubtitle}>Funeral Policy Payments</Text>
-        </TouchableOpacity>
-
-        {/* All V3 Dynamic Products Explorer */}
-        <TouchableOpacity
-          style={[dashboardStyles.tile, { borderColor: '#8B5CF6', minWidth: '100%' }]}
-          onPress={() => onNavigate('Catalog')}
-        >
-          <Text style={dashboardStyles.tileEmoji}>🧩</Text>
-          <Text style={dashboardStyles.tileTitle}>All Live HOT V3 Products (Dynamic Explorer)</Text>
-          <Text style={dashboardStyles.tileSubtitle}>
-            Auto-renders requiredOptions, metaData & /query/stock packages across all V3 products
-          </Text>
-        </TouchableOpacity>
+        {SERVICES.map(service => (
+          <TouchableOpacity
+            key={service.title}
+            style={dashboardStyles.tile}
+            accessibilityRole="button"
+            accessibilityLabel={`${service.title}. ${service.subtitle}`}
+            onPress={() => onNavigate(service.screen, service.params)}
+          >
+            <View style={{ marginBottom: 6 }}><Icon name={service.icon} size={26} color={palette.accent} /></View>
+            <Text style={dashboardStyles.tileTitle}>{service.title}</Text>
+            <Text style={dashboardStyles.tileSubtitle}>{service.subtitle}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
     </View>
   );

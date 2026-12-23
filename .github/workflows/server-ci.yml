@@ -44,12 +44,12 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
-          cache-dependency-path: server/package.json
+          cache-dependency-path: server/package-lock.json
       - name: Install locked dependencies
         run: npm ci
       - name: Check server TypeScript
@@ -58,6 +58,10 @@ jobs:
         run: npm test
         env:
           TEST_POSTGRES_URL: postgresql://hot_ci_user:hot_ci_password@127.0.0.1:5432/hot_ci_test
+      - name: Run JSON financial concurrency stress verification
+        run: node --require ./tests/setup.cjs --require ts-node/register/transpile-only tests/perf/financialConcurrencyBenchmark.ts --json
+      - name: Compile gateway entry point
+        run: npm run build
       - name: Build production gateway image
         working-directory: .
         run: docker build --file server/Dockerfile --tag hot-recharge-gateway:ci server
@@ -65,6 +69,7 @@ jobs:
         working-directory: .
         run: docker compose --file docker-compose.prod.yml config --quiet
         env:
+          HOT_RELEASE_SHA: ${{ github.sha }}
           POSTGRES_USER: ci_user
           POSTGRES_PASSWORD: ci_only_validation_value
           POSTGRES_DB: ci_db

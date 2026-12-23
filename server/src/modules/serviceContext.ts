@@ -30,5 +30,6 @@ export function requestGateway(req: Request, services: AppServices, debit = fals
 }
 
 export function requestDatabase(req: Request, services: AppServices) {
+  if (services.config.restricted) return services.database;
   return requestGateway(req, services) === services.previewGateway ? services.previewDatabase : services.database;
 }

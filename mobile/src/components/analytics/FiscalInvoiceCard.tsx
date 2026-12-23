@@ -114,10 +114,11 @@ export function FiscalInvoiceCard({
             <Button
               variant="secondary"
               size="lg"
+              iconName="file"
               onPress={() => onShareInvoice(selectedToken)}
               style={analyticsStyles.shareInvoiceBtn}
             >
-              📄 Export / Share Transaction Receipt
+              Share receipt
             </Button>
           </Card.Content>
         </Card>

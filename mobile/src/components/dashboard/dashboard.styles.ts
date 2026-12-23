@@ -8,10 +8,16 @@ import { Colors } from '../../theme/theme';
 const createDashboardStyles = (palette: HotPalette) => StyleSheet.create({
   header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: Tokens.spacing.sm,
     marginBottom: Tokens.spacing.md,
     paddingTop: 4
+  },
+  headerBrand: {
+    flex: 1,
+    minWidth: 160
   },
   appName: {
     fontSize: 22,
@@ -20,21 +26,22 @@ const createDashboardStyles = (palette: HotPalette) => StyleSheet.create({
     letterSpacing: -0.5
   },
   appSub: {
-    fontSize: 12,
+    fontSize: 14,
     color: palette.textSecondary,
     marginTop: 2
   },
   currencyToggle: {
     backgroundColor: palette.surfaceElevated,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
     borderRadius: Tokens.radii.full,
     borderWidth: 1,
-    borderColor: palette.hotGold
+    borderColor: palette.controlBorder
   },
   currencyToggleText: {
-    color: palette.hotGold,
-    fontSize: 11,
+    color: palette.textPrimary,
+    fontSize: 14,
     fontWeight: '700'
   },
   balanceCard: {
@@ -50,7 +57,7 @@ const createDashboardStyles = (palette: HotPalette) => StyleSheet.create({
     alignItems: 'center'
   },
   balanceLabel: {
-    fontSize: 11,
+    fontSize: 14,
     color: palette.textSecondary,
     fontWeight: '600'
   },
@@ -71,14 +78,14 @@ const createDashboardStyles = (palette: HotPalette) => StyleSheet.create({
     marginTop: 12,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 255, 255, 0.05)'
+    borderTopColor: palette.surfaceBorder
   },
   balanceMeta: {
-    fontSize: 11,
+    fontSize: 14,
     color: palette.textMuted
   },
   balanceNetwork: {
-    fontSize: 11,
+    fontSize: 14,
     color: palette.zesaGreen,
     fontWeight: '600'
   },
@@ -98,7 +105,9 @@ const createDashboardStyles = (palette: HotPalette) => StyleSheet.create({
   tile: {
     flex: 1,
     minWidth: 140,
+    minHeight: 48,
     backgroundColor: palette.surface,
+    borderColor: palette.surfaceBorderStrong,
     borderWidth: 1,
     borderRadius: Tokens.radii.md,
     padding: Tokens.spacing.md
@@ -113,7 +122,7 @@ const createDashboardStyles = (palette: HotPalette) => StyleSheet.create({
     color: palette.textPrimary
   },
   tileSubtitle: {
-    fontSize: 11,
+    fontSize: 14,
     color: palette.textSecondary,
     marginTop: 2
   },
@@ -127,6 +136,7 @@ const createDashboardStyles = (palette: HotPalette) => StyleSheet.create({
     flex: 1,
     minWidth: 140,
     backgroundColor: palette.surfaceElevated,
+    borderColor: palette.surfaceBorderStrong,
     borderWidth: 1,
     borderRadius: Tokens.radii.md,
     padding: Tokens.spacing.md
@@ -136,12 +146,12 @@ const createDashboardStyles = (palette: HotPalette) => StyleSheet.create({
     marginBottom: 4
   },
   entTitle: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
     color: palette.textPrimary
   },
   entSub: {
-    fontSize: 10,
+    fontSize: 14,
     color: palette.textMuted,
     marginTop: 2
   },
@@ -160,7 +170,7 @@ const createDashboardStyles = (palette: HotPalette) => StyleSheet.create({
     marginBottom: 6
   },
   seeAllText: {
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '700',
     color: palette.hotGold
   },
@@ -177,17 +187,17 @@ const createDashboardStyles = (palette: HotPalette) => StyleSheet.create({
     alignItems: 'center'
   },
   txTitle: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
     color: palette.textPrimary
   },
   txTarget: {
-    fontSize: 11,
+    fontSize: 14,
     color: palette.textSecondary,
     marginTop: 2
   },
   txToken: {
-    fontSize: 10,
+    fontSize: 14,
     color: palette.hotGold,
     fontFamily: 'monospace',
     marginTop: 2
@@ -198,7 +208,7 @@ const createDashboardStyles = (palette: HotPalette) => StyleSheet.create({
     color: palette.textPrimary
   },
   txKwh: {
-    fontSize: 11,
+    fontSize: 14,
     color: palette.zesaGreen,
     fontWeight: '700',
     marginTop: 2

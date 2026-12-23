@@ -2,9 +2,18 @@ import { randomUUID } from 'expo-crypto';
 import { API_V3_BASE_URL, AUTH_BASE_URL, SERVER_ROOT_URL } from '../config/endpoints';
 import { expireSession, getSession } from '../storage/secureSessionStore';
 
-export class TransportError extends Error {}
+export class TransportError extends Error {
+  readonly code = 'UPSTREAM_UNCERTAIN';
+}
 export class HttpError extends Error {
-  constructor(message: string, public readonly status: number, public readonly retryAfter: string | null) {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly retryAfter: string | null,
+    public readonly code?: string,
+    public readonly retryable?: boolean,
+    public readonly phase?: string
+  ) {
     super(message);
   }
 }
@@ -58,11 +67,20 @@ function createClient(base: string) {
     }
     if (!response.ok) {
       const retryAfter = response.headers.get('Retry-After');
+      const code =
+        data && typeof data === 'object' && typeof (data as Record<string, unknown>).code === 'string'
+          ? String((data as Record<string, unknown>).code)
+          : undefined;
       emitNetwork({ kind: 'http_error', status: response.status, retryAfter });
       if (response.status === 401 && token) await expireSession(token).catch(() => undefined);
-      throw new HttpError(errorMessage(data) ?? ('The gateway returned HTTP ' + response.status + '.'), response.status, retryAfter);
+      const info = data && typeof data === 'object' ? data as Record<string, unknown> : {};
+      throw new HttpError(errorMessage(data) ?? ('The gateway returned HTTP ' + response.status + '.'), response.status, retryAfter, code,
+        typeof info.retryable === 'boolean' ? info.retryable : undefined,
+        typeof info.phase === 'string' ? info.phase : undefined);
     }
-    if (raw.trim() && (data === undefined || typeof data === 'string')) throw new Error('The gateway returned an unexpected response.');
+    if (raw.trim() && (data === undefined || typeof data === 'string')) {
+      throw new HttpError('The gateway returned an unexpected response.', 502, null, 'UPSTREAM_UNCERTAIN');
+    }
     emitNetwork({ kind: 'ok' });
     return { data: data as T };
   }

@@ -1,3 +1,4 @@
+import { readPilotPolicy } from './pilot';
 import { readFileSync } from 'node:fs';
 
 export function readConfig(env = process.env) {
@@ -31,6 +32,15 @@ export function readConfig(env = process.env) {
     throw new Error('DATABASE_SSL_REJECT_UNAUTHORIZED must be true or false.');
   }
 
+  if (production) {
+    if (storeDriver !== 'postgres' || !databaseUrl) throw new Error('Production requires PostgreSQL.');
+    const url = new URL(databaseUrl);
+    if (env.DATABASE_SSL === 'false' || env.DATABASE_SSL_REJECT_UNAUTHORIZED === 'false' ||
+        env.NODE_TLS_REJECT_UNAUTHORIZED === '0' || !url.hostname || url.search || url.hash) {
+      throw new Error('Production requires verified database TLS and a dedicated PostgreSQL URL without connection overrides.');
+    }
+  }
+
   const trustProxyHops = Number(env.TRUST_PROXY_HOPS ?? (env.RENDER === 'true' ? 1 : 0));
   if (!Number.isSafeInteger(trustProxyHops) || trustProxyHops < 0 || trustProxyHops > 4) throw new Error('Invalid TRUST_PROXY_HOPS.');
   const identifiers = (value?: string) => new Set((value ?? '').split(',').map(id => id.trim()).filter(Boolean));
@@ -49,21 +59,29 @@ export function readConfig(env = process.env) {
     }
   }
 
+  const liveOperatorUsers = identifiers(env.HOT_LIVE_OPERATOR_USER_IDS);
+  const reconciliationUsers = identifiers(env.RECONCILIATION_USER_IDS);
+  const pilot = readPilotPolicy(env, liveOperatorUsers, reconciliationUsers, hotUrl, Boolean(accessCode || apiToken));
+  const restricted = production || (env.NODE_ENV !== 'test' && Boolean(accessCode || apiToken));
+  // Never echo arbitrary environment strings on public probes.
+  const commit = env.RENDER_GIT_COMMIT || env.HOT_RELEASE_SHA || '';
+  const revision = /^[a-f0-9]{40}$/i.test(commit) ? commit.toLowerCase() : null;
   return Object.freeze({
+    revision, restricted, pilot, liveOperatorUsers, reconciliationUsers,
     port, production, storeDriver, databaseUrl, trustProxyHops,
-    liveOperatorUsers: identifiers(env.HOT_LIVE_OPERATOR_USER_IDS),
-    reconciliationUsers: identifiers(env.RECONCILIATION_USER_IDS),
     ecocashApiUrl: env.ECOCASH_API_URL,
     onemoneyApiUrl: env.ONEMONEY_API_URL,
     ecocashSecret: env.ECOCASH_WEBHOOK_SECRET,
     onemoneySecret: env.ONEMONEY_WEBHOOK_SECRET,
     databaseSsl: env.DATABASE_SSL ? env.DATABASE_SSL === 'true' : production,
+    // Enable only on direct or session-affine PostgreSQL connections.
+    preparedLedgerQueries: env.PG_PREPARED_LEDGER_QUERIES === 'true',
     databaseSslRejectUnauthorized: env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
     databaseSslCa,
     ledgerPath: env.LEDGER_PATH,
     jwtSecret: env.JWT_SECRET,
     corsOrigin: env.CORS_ORIGIN,
-    hot: Object.freeze({ baseUrl: hotUrl.href.replace(/\/?$/, '/'), accessCode, password, apiToken })
+    hot: Object.freeze({ ...(pilot ? { pilot } : {}), baseUrl: hotUrl.href.replace(/\/?$/, '/'), accessCode, password, apiToken })
   });
 }
 

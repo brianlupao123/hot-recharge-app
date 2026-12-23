@@ -62,14 +62,14 @@ export default function AgentScreen() {
             label="Till Float Balance (USD)"
             value={floatDisplay}
             subtitle={tillDisplay}
-            borderColor="rgba(245, 166, 35, 0.4)"
+            borderColor={palette.warningBorder}
           />
           <KpiCard
             label="Settled Commissions Earned (USD)"
             value={commissionDisplay}
             subtitle={salesCountDisplay}
             valueColor={palette.zesaGreen}
-            borderColor="rgba(16, 185, 129, 0.4)"
+            borderColor={palette.successBorder}
           />
         </View>
 
@@ -97,7 +97,7 @@ export default function AgentScreen() {
         <Card style={{ marginBottom: Tokens.spacing.lg }}>
           <Card.Header>
             <Card.Title>Walk-in POS Dispenser</Card.Title>
-            <Card.Description>Issue Product #100 pinless airtime directly from merchant float</Card.Description>
+            <Card.Description>Sell airtime to a customer straight from your float</Card.Description>
           </Card.Header>
           <Card.Content>
             <Input
@@ -132,14 +132,14 @@ export default function AgentScreen() {
 
             {vm.lastOutcome && (
               <View style={{ marginTop: Tokens.spacing.md }}>
-                <Text style={{ color: palette.textPrimary, fontWeight: '800', fontSize: 13 }}>
+                <Text style={{ color: palette.textPrimary, fontWeight: '800', fontSize: 14 }}>
                   {vm.lastOutcome.headline} (Ref: {vm.lastOutcome.reference})
                 </Text>
-                <Text style={{ color: palette.textSecondary, fontSize: 12, marginTop: 4 }}>
+                <Text style={{ color: palette.textSecondary, fontSize: 14, marginTop: 4 }}>
                   {vm.lastOutcome.detail}
                 </Text>
                 {vm.lastOutcome.storageWarning && (
-                  <Text style={{ color: palette.hotGold, fontSize: 12, marginTop: 4 }}>
+                  <Text style={{ color: palette.hotGold, fontSize: 14, marginTop: 4 }}>
                     {vm.lastOutcome.storageWarning}
                   </Text>
                 )}

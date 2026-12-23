@@ -1,7 +1,8 @@
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
-import { Card, Input, Badge } from '../ui';
+import { Card, Input, Badge, Icon } from '../ui';
 import { CurrencyType } from '../../types';
+import { useHotTheme } from '../../context/ThemeContext';
 import { useZesaStyles } from './zesa.styles';
 
 export interface TariffOptimizerCardProps {
@@ -22,6 +23,7 @@ export function TariffOptimizerCard({
   estKwh
 }: TariffOptimizerCardProps) {
   const zesaStyles = useZesaStyles();
+  const { colors: palette } = useHotTheme();
   const quickOptions = currency === 'USD' ? ['5', '10', '20', '50'] : ['100', '250', '500', '1000'];
 
   return (
@@ -63,7 +65,10 @@ export function TariffOptimizerCard({
         {/* Stepped Lifeline Tariff Optimizer */}
         <View style={zesaStyles.tariffBox}>
           <View style={zesaStyles.tariffTop}>
-            <Text style={zesaStyles.tariffTitle}>📊 Lifeline Tariff Optimizer</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+              <Icon name="chart" size={18} color={palette.accent} />
+              <Text style={[zesaStyles.tariffTitle, { flexShrink: 1 }]}>Lifeline tariff estimate</Text>
+            </View>
             <Text style={zesaStyles.tariffUnits}>~ {estKwh} kWh</Text>
           </View>
           <View style={zesaStyles.progressTrack}>

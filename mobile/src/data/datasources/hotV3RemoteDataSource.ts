@@ -1,7 +1,10 @@
+import { productionBuild } from '../../core/config/endpoints';
 import { api } from '../../core/http/apiClient';
 import type { PaymentMethod, RechargeInput, RechargeResult, StockAccountItem } from '../../domain/entities/recharge';
 
 export const hotV3 = {
+  statusOnlyOutbox: productionBuild,
+  async methods() { return (await api.get<unknown>('/payments/methods')).data; },
   async accounts() { return (await api.get<{ accounts: StockAccountItem[] }>('/account/balance')).data.accounts; },
   async products() { return (await api.get('/products')).data.products; },
   async stock(id: number) { return (await api.get(`/stock/${id}`)).data.stock; },

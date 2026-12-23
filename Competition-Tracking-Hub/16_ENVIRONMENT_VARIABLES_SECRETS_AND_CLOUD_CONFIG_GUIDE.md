@@ -19,7 +19,7 @@ Template file: `server/.env.example` (copy to untracked `server/.env` for local 
 | `LEDGER_PATH` | When `json` | `./data/hot_recharge_ledger.json` | No | Atomic tempfile-rename JSON ledger storage path (`server/Dockerfile` uses `/app/data/production_ledger.json`). |
 | `DATABASE_URL` | When `postgres` | Unset (required if `STORE_DRIVER=postgres`) | **Yes** | PostgreSQL connection string (`postgres://` or `postgresql://`). On Render, auto-injected from `hot-recharge-ledger-db`. |
 | `DATABASE_SSL` | Optional | `true` in production, `false` otherwise | No | Enables TLS on `pg.Pool`. Set `'false'` only for local plain-TCP Compose/CI Postgres. |
-| `DATABASE_SSL_REJECT_UNAUTHORIZED` | Optional | `'true'` (`'false'` skips CA verification) | No | Default strict CA verification. Set `'false'` in `render.yaml` for Render internal PostgreSQL self-signed cert; never disable globally via `NODE_TLS_REJECT_UNAUTHORIZED=0`. |
+| `DATABASE_SSL_REJECT_UNAUTHORIZED` | Optional | `'true'` | No | The current blueprint enables TLS but skips certificate verification. Supply the trusted CA chain and confirm strict verification before processing customer money. |
 | `DATABASE_SSL_CA` | Optional | Unset | No | Inline PEM CA certificate string for PostgreSQL TLS verification. |
 | `DATABASE_SSL_CA_FILE` / `PGSSLROOTCERT` | Optional | Unset | No | Path to a valid `.pem` root CA certificate (`must contain -----BEGIN CERTIFICATE-----`). |
 | `PG_POOL_MAX` | Optional | `20` | No | Maximum PostgreSQL connection pool size (`postgresLedgerStore.ts`). |
@@ -34,9 +34,9 @@ Template file: `server/.env.example` (copy to untracked `server/.env` for local 
 | `HOT_RECHARGE_API_TOKEN` | Optional | Unset | **Yes** | Optional pre-issued upstream Bearer token override. |
 | `HOT_LIVE_OPERATOR_USER_IDS` | Operator gate | Empty set (live upstream disabled for users) | Sensitive | Comma-separated user IDs permitted to execute **real-float** HOT V3 transactions (keeps Guest Preview & normal traffic isolated). |
 | `RECONCILIATION_USER_IDS` | Admin gate | Empty set | Sensitive | Comma-separated user IDs permitted to access `/api/v3/admin/reconciliation`, `/api/v3/admin/controls`, `/api/v3/admin/metrics`, and `/api/v3/database/*`. |
-| `ECOCASH_API_URL` | Optional rail | Unset (`UNCONFIGURED`) | No | Live EcoCash merchant collection endpoint (remains `available: false` until configured). |
+| `ECOCASH_API_URL` | Optional rail | Unset (`UNCONFIGURED`) | No | Keep unset until an approved collection request, callback recovery and reconciliation have passed integration tests. The current adapter only returns a local pending response. |
 | `ECOCASH_WEBHOOK_SECRET` | Optional rail | Auto-generated on Render | **Yes** | HMAC webhook verification secret for EcoCash callbacks. |
-| `ONEMONEY_API_URL` | Optional rail | Unset (`UNCONFIGURED`) | No | Live OneMoney merchant collection endpoint (remains `available: false` until configured). |
+| `ONEMONEY_API_URL` | Optional rail | Unset (`UNCONFIGURED`) | No | Keep unset until the provider request and end-to-end settlement path are implemented and tested. The current adapter only returns a local pending response. |
 | `ONEMONEY_WEBHOOK_SECRET` | Optional rail | Auto-generated on Render | **Yes** | HMAC webhook verification secret for OneMoney callbacks. |
 | `ZIMRA_DEVICE_ID` | Optional | `'FDMS-HRE-0091'` | No | Fiscal receipt device identifier (`zimraFiscal.ts`). |
 | `ZIMRA_FDMS_ENDPOINT` | Optional | Unset | No | External ZIMRA FDMS endpoint (when set with `ZIMRA_PRIVATE_KEY` & `ZIMRA_DEVICE_ID`, switches status to `EXTERNAL_FDMS_CONFIGURED`). |
@@ -74,7 +74,7 @@ All `EXPO_PUBLIC_*` variables are **public build-time constants** inlined by Met
   - `HOT_RECHARGE_PASSWORD`
   - `HOT_LIVE_OPERATOR_USER_IDS` *(verify your operator user ID is included before running live ProductID `100` proof)*
   - `RECONCILIATION_USER_IDS` *(verify your admin user ID is included before querying `/api/v3/admin/reconciliation`)*
-- **Critical Free-Tier Warning:** `hot-recharge-ledger-db` (created `13 Dec 2026`) expires ~**`12 January 2027`** (before the `18 Jan 2027` deadline). Back up via `pg_dump` and renew/upgrade between `05–10 Jan 2027`, then verify `GET https://hot-recharge-v3-gateway.onrender.com/api/ready` returns `200 OK`.
+- **Free database continuity** — Confirm the reported 13 December 2026 creation date in Render. Access would stop around **12 January 2027** on Free. [Render allows 14 further days to upgrade before deletion](https://render.com/docs/free). Protect existing records now, rehearse restoration and complete any upgrade or verified migration by 10 January. Recheck `/api/ready` and reconcile balances.
 
 ### B. Vercel (`hot-recharge-zimbabwe`, `https://hot-recharge-zimbabwe.vercel.app`)
 - **Project Environment Variables (Configured on `Production`; add to `Preview` via Dashboard or per `<gitbranch>` if needed):**
@@ -85,8 +85,8 @@ All `EXPO_PUBLIC_*` variables are **public build-time constants** inlined by Met
 
 ### C. Expo EAS (`mobile/eas.json`, Project `5bf69ecb-87ef-4ed6-baaa-5e3ab8881b54`)
 - `preview` (`.apk`, Android API 24+) and `production` (`.aab` / iOS) profiles both inject `EXPO_PUBLIC_API_URL=https://hot-recharge-v3-gateway.onrender.com`, `EXPO_PUBLIC_WS_URL=wss://hot-recharge-v3-gateway.onrender.com`, and `EXPO_PUBLIC_APP_ENV=production`.
-- Signing credentials (Android Keystore) live safely on Expo EAS servers via remote credentials (`cli.appVersionSource: "remote"`).
-- **Critical Preview APK Expiry:** Internal preview APK `a704916b-259e-4a35-8e61-12c691b43e5b` expires **`30 December 2026`**. Rebuild `eas build -p android --profile preview` in early-to-mid January 2027 and update `mobile/public/download.html`.
+- **Android build numbers** — Keep `cli.appVersionSource: "remote"`. The 18 December build used `appBuildVersion: 4` despite local `versionCode: 5`. Confirm and increment the remote counter on every release. The preview profile currently has no automatic increment. Check signing credentials separately. See [Expo version management](https://docs.expo.dev/build-reference/app-versions/).
+- **Preview availability** — [Build ea4a5180-5560-4723-a642-50dd7d72070a](https://expo.dev/accounts/lupao/projects/hot-recharge-app/builds/ea4a5180-5560-4723-a642-50dd7d72070a) expires `2027-01-01T11:55:45.254Z`. Replace or durably host the signed artifact by 31 December. If necessary, repeat on 10–14 January for the judging period. Update `mobile/public/download.html`, rebuild with production overrides and check the deployed hub on a physical device.
 
 ### D. Docker Compose (`docker-compose.yml` & `docker-compose.prod.yml`)
 - **Local Stack (`docker-compose.yml`):** Defaults `POSTGRES_USER=hot_user`, `POSTGRES_PASSWORD=hot_local_dev_password`, `POSTGRES_DB=hot_recharge`, `STORE_DRIVER=postgres`, `EXPO_PUBLIC_API_URL=http://localhost:5000`, `EXPO_PUBLIC_WS_URL=ws://localhost:5000`.

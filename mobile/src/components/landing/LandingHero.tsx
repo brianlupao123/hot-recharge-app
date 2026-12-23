@@ -3,7 +3,7 @@ import type { HotPalette } from '../../theme/sunlightVendorTheme';
 import { useHotTheme } from '../../context/ThemeContext';
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Container, Button, Badge } from '../ui';
+import { Container, Button, Badge, Icon } from '../ui';
 import { Tokens } from '../../theme/tokens';
 import { useResponsive } from '../../hooks/useResponsive';
 
@@ -24,7 +24,7 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
         {/* Left Column: Headlines & Call to Actions */}
         <View style={[styles.heroLeft, isWide && styles.flexHeroLeft]}>
           <Badge variant="success" dot style={styles.statusBadge}>
-            HOT Recharge V3 Gateway Active
+            Service is running
           </Badge>
 
           <Text style={styles.headline}>
@@ -44,16 +44,19 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
               Create Account
             </Button>
             {onDownloadApkPress && (
-              <Button variant="secondary" size="md" onPress={onDownloadApkPress}>
-                📲 Scan QR for Android APK
+              <Button variant="secondary" size="md" iconName="qr" onPress={onDownloadApkPress}>
+                Scan QR for Android APK
               </Button>
             )}
           </View>
 
           <View style={styles.trustBadges}>
-            <Text style={styles.trustItem}>✓ 20-Second Delivery</Text>
-            <Text style={styles.trustItem}>✓ Offline Token Vault</Text>
-            <Text style={styles.trustItem}>✓ EcoCash & OneMoney</Text>
+            {['20-second delivery', 'Offline token vault', 'EcoCash and OneMoney'].map(item => (
+              <View key={item} style={styles.trustRow}>
+                <Icon name="check" size={16} color={palette.successText} strokeWidth={3} />
+                <Text style={styles.trustItem}>{item}</Text>
+              </View>
+            ))}
           </View>
         </View>
 
@@ -66,14 +69,14 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
             </View>
 
             <View style={styles.stepItem}>
-              <View style={[styles.stepBullet, { backgroundColor: '#3B82F6' }]}>
+              <View style={[styles.stepBullet, { backgroundColor: palette.accent }]}>
                 <Text style={styles.stepNumber}>1</Text>
               </View>
               <View style={styles.stepContent}>
                 <Text style={styles.stepTitle}>Meter Lookup & Name Query</Text>
                 <Text style={styles.stepSub}>Stand 448 Fairview · Verified</Text>
               </View>
-              <Text style={styles.stepCheck}>✓</Text>
+              <Icon name="check" size={18} color={palette.successText} strokeWidth={3} />
             </View>
 
             <View style={styles.stepItem}>
@@ -84,7 +87,7 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
                 <Text style={styles.stepTitle}>Lifeline Tariff Calculation</Text>
                 <Text style={styles.stepSub}>Subsidised domestic tier applied</Text>
               </View>
-              <Text style={styles.stepCheck}>✓</Text>
+              <Icon name="check" size={18} color={palette.successText} strokeWidth={3} />
             </View>
 
             <View style={styles.stepItem}>
@@ -95,12 +98,12 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
                 <Text style={styles.stepTitle}>Mobile Money Settlement</Text>
                 <Text style={styles.stepSub}>EcoCash USD $20.00</Text>
               </View>
-              <Text style={styles.stepCheck}>✓</Text>
+              <Icon name="check" size={18} color={palette.successText} strokeWidth={3} />
             </View>
 
             <View style={[styles.stepItem, styles.stepHighlight]}>
               <View style={[styles.stepBullet, { backgroundColor: palette.primary }]}>
-                <Text style={styles.stepNumber}>4</Text>
+                <Text style={[styles.stepNumber, { color: palette.onPrimary }]}>4</Text>
               </View>
               <View style={styles.stepContent}>
                 <Text style={[styles.stepTitle, { color: palette.hotGold }]}>20-Digit Token Delivered</Text>
@@ -170,6 +173,11 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     flexWrap: 'wrap',
     gap: Tokens.spacing.md
   },
+  trustRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6
+  },
   trustItem: {
     fontSize: Tokens.typography.caption.fontSize,
     color: palette.textMuted,
@@ -225,8 +233,8 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     justifyContent: 'center'
   },
   stepNumber: {
-    color: '#FFFFFF',
-    fontSize: 11,
+    color: palette.textInverse,
+    fontSize: 14,
     fontWeight: '800'
   },
   stepContent: {
@@ -234,12 +242,12 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   },
   stepTitle: {
     color: palette.textPrimary,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700'
   },
   stepSub: {
     color: palette.textSecondary,
-    fontSize: 11,
+    fontSize: 14,
     marginTop: 2
   },
   stepCheck: {
@@ -249,7 +257,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   },
   tokenCode: {
     color: palette.hotGold,
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '800',
     letterSpacing: 1,
     marginVertical: 2

@@ -3,8 +3,9 @@ import { Tokens } from './tokens';
 
 export const Colors = {
   // Brand
-  hotRed: Tokens.colors.primary,
+  hotRed: Tokens.colors.hotRed, // brand mark only, never text
   hotRedDark: Tokens.colors.primaryHover,
+  accent: Tokens.colors.accent,
   hotGold: Tokens.colors.secondary,
   cszNavy: Tokens.colors.navy,
   cszBlue: Tokens.colors.blue,
@@ -35,7 +36,7 @@ export const CustomDarkTheme = {
   ...MD3DarkTheme,
   colors: {
     ...MD3DarkTheme.colors,
-    primary: Tokens.colors.primary,
+    primary: Tokens.colors.accent,
     secondary: Tokens.colors.secondary,
     background: Tokens.colors.canvas,
     surface: Tokens.colors.surface,

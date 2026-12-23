@@ -5,7 +5,7 @@ import { ThemeToggle } from '../ThemeToggle';
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Container, Button } from '../ui';
+import { Container, Button, Icon } from '../ui';
 import { Tokens } from '../../theme/tokens';
 import { useResponsive } from '../../hooks/useResponsive';
 
@@ -33,7 +33,7 @@ export function LandingNavbar({
         {/* Brand Mark */}
         <View style={styles.brandGroup}>
           <View style={styles.brandBadge}>
-            <Text style={styles.brandIcon}>⚡</Text>
+            <Icon name="zap" size={18} color={palette.onPrimary} />
           </View>
           <View style={{ flexShrink: 1 }}>
             <Text style={styles.brandName} numberOfLines={1}>
@@ -57,7 +57,10 @@ export function LandingNavbar({
             </TouchableOpacity>
             {onDownloadApkPress && (
               <TouchableOpacity onPress={onDownloadApkPress} style={styles.apkNavPill}>
-                <Text style={styles.apkNavText}>📲 Android APK QR</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Icon name="qr" size={18} color={palette.successText} />
+                  <Text style={styles.apkNavText}>Android app QR</Text>
+                </View>
               </TouchableOpacity>
             )}
           </View>
@@ -65,16 +68,16 @@ export function LandingNavbar({
 
         {/* Action Buttons */}
         <View style={styles.actionGroup}>
-          <ThemeToggle />
+          <ThemeToggle compact />
           <Button variant="outline" size="sm" onPress={onSignInPress}>
             Sign In
           </Button>
           {isWide ? (
-            <Button variant="primary" size="sm" onPress={onGetStartedPress}>
+            <Button variant="secondary" size="sm" onPress={onGetStartedPress}>
               Get Started
             </Button>
           ) : (
-            <Button variant="primary" size="sm" onPress={onGetStartedPress}>
+            <Button variant="secondary" size="sm" onPress={onGetStartedPress}>
               Register
             </Button>
           )}
@@ -118,7 +121,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   brandName: {
     fontSize: 17,
     fontWeight: '900',
-    color: palette.primary,
+    color: palette.hotRed, // logotype: the one place brand crimson is used as text
     letterSpacing: 0.3
   },
   brandSubtitle: {
@@ -145,8 +148,8 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     borderColor: palette.zesaGreen
   },
   apkNavText: {
-    color: palette.zesaGreen,
-    fontSize: 12,
+    color: palette.successText,
+    fontSize: 14,
     fontWeight: '800'
   },
   actionGroup: {

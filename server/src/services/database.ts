@@ -7,7 +7,9 @@ import type {
   DbRecoveryException,
   DbReservation,
   DbTransaction,
-  DbUser
+  DbUser,
+  ProviderEventStatus,
+  RecoveryCategory
 } from '../domain/entities/ledger';
 import type { ILedgerRepository } from '../domain/repositories/ILedgerRepository';
 import { configuredLedgerStore } from '../infrastructure/persistence/configuredLedgerStore';
@@ -18,8 +20,10 @@ import {
   LedgerStore,
   normalizeLedgerTransaction,
   transactionStockAccount,
-  TransactionQueryOptions
+  TransactionQueryOptions,
+  withoutPinSecrets
 } from '../infrastructure/persistence/ledgerStore';
+import type { WalletClaim } from '../infrastructure/persistence/ledgerStore';
 import { sanitizeLog } from '../infrastructure/security/piiMasker';
 import { hashPinAsync, verifyPinAsync } from '../infrastructure/security/pinCrypto';
 
@@ -38,7 +42,8 @@ export function saveLedgerTransaction(state: LedgerState, tx: DbTransaction): Db
 export class DatabaseService implements ILedgerRepository {
   private readonly seedDemoRegistrationFloat: boolean;
 
-  constructor(public readonly store: LedgerStore, options?: { seedDemoRegistrationFloat?: boolean }) {
+  constructor(public readonly store: LedgerStore, options?: { seedDemoRegistrationFloat?: boolean },
+    public readonly pilot?: Config['pilot']) {
     this.seedDemoRegistrationFloat = options?.seedDemoRegistrationFloat ?? true;
   }
 
@@ -105,7 +110,7 @@ export class DatabaseService implements ILedgerRepository {
     user.failedAttempts = 0;
     user.lockedUntil = undefined;
     user.lastLogin = lastLogin;
-    return { user };
+    return { user: withoutPinSecrets(user) };
   }
 
   async authenticateUser(identifier: string, pin: string): Promise<DbUser | null> {
@@ -227,24 +232,106 @@ export class DatabaseService implements ILedgerRepository {
     return this.store.getFiscalInvoice(receiptNumber);
   }
 
-  consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now = Date.now()) {
-    return this.store.consumeRateLimit(bucketKey, limit, windowMs, now);
+  consumeRateLimit(bucketKey: string, limit: number, windowMs: number, now = Date.now(), readUserId?: string) {
+    return this.store.consumeRateLimit(bucketKey, limit, windowMs, now, readUserId);
   }
 
   upsertPaymentOrder(order: DbPaymentOrder) {
     return this.store.upsertPaymentOrder(order);
   }
 
+  recordSandboxCollection(order: DbPaymentOrder) {
+    if (!order.sandboxPayerTag || order.paymentMethod === 'Wallet' || order.purpose === 'recharge' ||
+        order.walletDebited || order.walletRefunded ||
+        (order.status === 'DELIVERED' && (!order.userId || order.purpose !== 'deposit' || order.rechargeReference))) {
+      throw new Error('Invalid simulated collection');
+    }
+    return this.store.recordSandboxCollection(order);
+  }
+
   getPaymentOrder(idOrRef: string) {
     return this.store.getPaymentOrder(idOrRef);
   }
 
-  listPendingOrders(limit = 100) {
-    return this.store.listPendingOrders(limit);
+  listPendingOrders(limit = 100, offset = 0) {
+    return this.store.listPendingOrders(limit, offset);
+  }
+
+  debitWalletAndCreateOrder(params: { order: DbPaymentOrder; checkNotPaused?: boolean; claim?: WalletClaim }) {
+    if (params.claim && (params.claim.owner !== params.order.userId ||
+        params.claim.key !== 'recharge:' + params.order.agentReference)) throw new Error('Invalid wallet claim');
+    return this.store.debitWalletAndCreateOrder({ ...params, pilot: this.pilot });
+  }
+
+  transitionOrderToDispatching(orderId: string, nowIso?: string) {
+    return this.store.transitionOrderToDispatching(orderId, nowIso, this.pilot);
+  }
+
+  finalizeOrderRecovery(params: {
+    orderId: string;
+    agentReference: string;
+    outcome: 'SUCCESS' | 'FAILED' | 'PRE_DISPATCH_REFUND';
+    nowIso: string;
+    transaction?: DbTransaction;
+    reason?: string;
+    idempotencyKey?: string;
+    idempotencyOwner?: string;
+    idempotencyResponse?: Record<string, any>;
+    refundExceptionCategory?: RecoveryCategory;
+  }) {
+    return this.store.finalizeOrderRecovery(params);
   }
 
   recordProviderEvent(event: DbProviderEvent) {
     return this.store.recordProviderEvent(event);
+  }
+
+  claimProviderEvent(event: DbProviderEvent, leaseOwner: string, leaseMs: number, nowIso = new Date().toISOString()) {
+    return this.store.claimProviderEvent(event, leaseOwner, leaseMs, nowIso);
+  }
+
+  markProviderEventStatus(
+    eventKey: string,
+    status: ProviderEventStatus,
+    options: {
+      claimId: string;
+      nowIso?: string;
+      lastError?: string | null;
+      userId?: string;
+      orderId?: string;
+      reservationReference?: string;
+      purpose?: DbProviderEvent['purpose'];
+      amount?: number;
+      currency?: 'USD' | 'ZiG';
+    }
+  ) {
+    return this.store.markProviderEventStatus(eventKey, status, options);
+  }
+
+  completeProviderEventWithEffects(params: {
+    claimId: string;
+    eventKey: string;
+    nowIso: string;
+    userId?: string;
+    orderId?: string;
+    reservationReference?: string;
+    purpose?: DbProviderEvent['purpose'];
+    amount?: number;
+    currency?: 'USD' | 'ZiG';
+    balanceAdjustment?: { userId: string; currency: 'USD' | 'ZiG'; delta: number; accountTypeId: 1 | 2 | 3 | 4 };
+    orderStatusUpdate?: IdempotentSideEffects['orderStatusUpdate'];
+    recoveryException?: DbRecoveryException;
+    idempotencyCommit?: { key: string; owner: string; hash: string; expiresAt: number; response: Record<string, any> };
+  }) {
+    return this.store.completeProviderEventWithEffects(params);
+  }
+
+  listRecoverableProviderEvents(nowIso = new Date().toISOString(), limit = 100, offset = 0) {
+    return this.store.listRecoverableProviderEvents(nowIso, limit, offset);
+  }
+
+  listProviderEventsByReference(provider: DbProviderEvent['provider'], providerReference: string) {
+    return this.store.listProviderEventsByReference(provider, providerReference);
   }
 
   recordRecoveryException(entry: DbRecoveryException) {
@@ -267,20 +354,28 @@ export class DatabaseService implements ILedgerRepository {
     return this.store.getSystemControls();
   }
 
-  setSystemControls(input: { purchasesPaused: boolean; pauseReason?: string | null; updatedBy?: string | null }) {
+  setSystemControls(input: { pilotRelease?: string; purchasesPaused: boolean; pauseReason?: string | null; updatedBy?: string | null }) {
     return this.store.setSystemControls(input);
   }
 
   getOperationalMetrics(nowIso = new Date().toISOString()) {
     return this.store.getOperationalMetrics(nowIso);
   }
+
+  getLedgerEntries(userId: string, limit = 100) {
+    return this.store.getLedgerEntries(userId, limit);
+  }
+
+  verifyLedgerJournal() {
+    return this.store.verifyLedgerJournal();
+  }
 }
 
 export function createDatabaseService(config: Config) {
   const seedDemoRegistrationFloat = !config.production && !(config.hot.apiToken || config.hot.accessCode);
-  return new DatabaseService(configuredLedgerStore(config, () => ledgerSeed(!config.production)), {
+  return new DatabaseService(configuredLedgerStore(config, () => ledgerSeed(!config.restricted)), {
     seedDemoRegistrationFloat
-  });
+  }, config.pilot);
 }
 
 export const createDatabase = createDatabaseService;

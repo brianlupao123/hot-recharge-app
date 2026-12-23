@@ -2,7 +2,7 @@ import { useHotTheme } from '../context/ThemeContext';
 import { PreDebitConfirmModal } from '../components/PreDebitConfirmModal';
 import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
-import { Container, Card, Input, Button, Tabs, Badge, PageHeader, KeyboardSafeScroll } from '../components/ui';
+import { Container, Card, Input, Button, Tabs, Badge, PageHeader, KeyboardSafeScroll, Icon } from '../components/ui';
 import { Tokens } from '../theme/tokens';
 import { useUtilitiesViewModel } from '../viewmodels/useUtilitiesViewModel';
 
@@ -15,7 +15,7 @@ export default function UtilitiesScreen({ route }: any) {
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
           title="TelOne & Nyaradzo Bill Payments"
-          subtitle="Direct HOT Recharge V3 integration for TelOne fixed-line/broadband/LTE packages and Nyaradzo Funeral Services policy payments."
+          subtitle="Pay for TelOne landline, broadband and LTE, or a Nyaradzo funeral policy."
           badges={[
             { label: 'TELONE FIXED & FIBER', variant: 'info' },
             { label: 'NYARADZO POLICIES', variant: 'success' }
@@ -43,7 +43,7 @@ export default function UtilitiesScreen({ route }: any) {
                 onPress={vm.toggleCurrency}
                 style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, backgroundColor: palette.surfaceElevated }}
               >
-                <Text style={{ color: palette.hotGold, fontSize: 11, fontWeight: '800' }}>
+                <Text style={{ color: palette.hotGold, fontSize: 14, fontWeight: '800' }}>
                   {vm.currency} Mode (Tap to Switch)
                 </Text>
               </TouchableOpacity>
@@ -69,8 +69,8 @@ export default function UtilitiesScreen({ route }: any) {
             )}
 
             <View style={{ marginTop: Tokens.spacing.sm }}>
-              <Button variant="outline" size="sm" loading={vm.verifying} onPress={vm.verifyAccount}>
-                🔍 Verify {vm.provider === 'TELONE' ? 'TelOne Account' : 'Policy Holder'} (V3 Query)
+              <Button variant="outline" size="sm" iconName="search" loading={vm.verifying} onPress={vm.verifyAccount}>
+                Check {vm.provider === 'TELONE' ? 'TelOne account' : 'policy holder'}
               </Button>
             </View>
 
@@ -80,16 +80,19 @@ export default function UtilitiesScreen({ route }: any) {
                   marginTop: Tokens.spacing.md,
                   padding: Tokens.spacing.md,
                   borderRadius: Tokens.radii.md,
-                  backgroundColor: 'rgba(16, 185, 129, 0.08)',
+                  backgroundColor: palette.successBg,
                   borderWidth: 1,
-                  borderColor: 'rgba(16, 185, 129, 0.3)'
+                  borderColor: palette.successBorder
                 }}
               >
-                <Text style={{ color: palette.zesaGreen, fontWeight: '800', fontSize: 13 }}>
-                  ✓ {vm.customerInfo.customerName}
-                </Text>
-                <Text style={{ color: palette.textSecondary, fontSize: 12, marginTop: 2 }}>
-                  {vm.customerInfo.address || 'Verified via HOT Recharge V3 API'}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Icon name="checkCircle" size={20} color={palette.successText} />
+                  <Text style={{ color: palette.successText, fontWeight: '800', fontSize: 14, flexShrink: 1 }}>
+                    {vm.customerInfo.customerName}
+                  </Text>
+                </View>
+                <Text style={{ color: palette.textSecondary, fontSize: 14, marginTop: 2 }}>
+                  {vm.customerInfo.address || 'Details confirmed'}
                   {vm.customerInfo.balance !== undefined
                     ? ` • Current Balance: ${vm.customerInfo.currency || vm.currency} ${vm.customerInfo.balance.toFixed(2)}`
                     : ''}
@@ -103,14 +106,17 @@ export default function UtilitiesScreen({ route }: any) {
                   marginTop: Tokens.spacing.md,
                   padding: Tokens.spacing.md,
                   borderRadius: Tokens.radii.md,
-                  backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                  backgroundColor: palette.dangerBg,
                   borderWidth: 1,
-                  borderColor: 'rgba(239, 68, 68, 0.4)'
+                  borderColor: palette.dangerBorder
                 }}
               >
-                <Text style={{ color: '#EF4444', fontWeight: '800', fontSize: 13 }}>
-                  ✕ {vm.customerInfo.customerName || 'Account not verified'}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Icon name="xCircle" size={20} color={palette.dangerText} />
+                  <Text style={{ color: palette.dangerText, fontWeight: '800', fontSize: 14, flexShrink: 1 }}>
+                    {vm.customerInfo.customerName || 'Account not verified'}
+                  </Text>
+                </View>
               </View>
             )}
           </Card.Content>
@@ -137,19 +143,19 @@ export default function UtilitiesScreen({ route }: any) {
                       padding: 12,
                       borderRadius: 10,
                       marginBottom: 8,
-                      backgroundColor: active ? 'rgba(229, 25, 55, 0.14)' : palette.surfaceElevated,
-                      borderWidth: 1,
-                      borderColor: active ? palette.primary : 'rgba(255,255,255,0.08)',
+                      backgroundColor: active ? palette.accentSubtle : palette.surfaceElevated,
+                      borderWidth: active ? 2 : 1,
+                      borderColor: active ? palette.accent : palette.surfaceBorder,
                       flexDirection: 'row',
                       justifyContent: 'space-between',
                       alignItems: 'center'
                     }}
                   >
                     <View style={{ flex: 1, paddingRight: 10 }}>
-                      <Text style={{ color: palette.textPrimary, fontWeight: '700', fontSize: 13 }}>
+                      <Text style={{ color: palette.textPrimary, fontWeight: '700', fontSize: 14 }}>
                         {pkg.name}
                       </Text>
-                      <Text style={{ color: palette.textMuted, fontSize: 11 }}>{pkg.description}</Text>
+                      <Text style={{ color: palette.textMuted, fontSize: 14 }}>{pkg.description}</Text>
                     </View>
                     <Text style={{ color: palette.hotGold, fontWeight: '900', fontSize: 14 }}>
                       {vm.currency} {Number(pkg.amount).toFixed(2)}

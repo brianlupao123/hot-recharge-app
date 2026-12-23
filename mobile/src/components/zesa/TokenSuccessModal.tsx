@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text } from 'react-native';
-import { Button, Badge } from '../ui';
+import { Button, Badge, Icon } from '../ui';
 import { classifyPurchaseOutcome, formatUnitsLabel } from '../../domain/services/purchaseOutcome';
 import { useZesaStyles } from './zesa.styles';
 
@@ -38,7 +38,7 @@ export function TokenSuccessModal({
             size="sm"
           />
           <Text style={zesaStyles.modalTitle}>
-            {hasRealToken ? '⚡ ZETDC Electricity Token' : '⏳ Payment Confirmed — Awaiting Token'}
+            {hasRealToken ? 'ZETDC electricity token' : 'Payment confirmed. Awaiting your token'}
           </Text>
           <Text style={zesaStyles.modalSub}>
             {hasRealToken
@@ -61,18 +61,18 @@ export function TokenSuccessModal({
           {tokenResult?.storageSaved === false
             ? tokenResult?.storageWarning
             : hasRealToken
-            ? '✓ Saved to your account Vault'
+            ? 'Saved to your account Vault'
             : outcome.detail}
         </Text>
 
         <View style={zesaStyles.actionButtonsRow}>
           {hasRealToken && (
-            <Button variant="outline" size="md" onPress={onCopyToken} style={zesaStyles.actionBtn}>
-              📋 Copy Token
+            <Button variant="outline" size="md" iconName="copy" onPress={onCopyToken} style={zesaStyles.actionBtn}>
+              Copy token
             </Button>
           )}
-          <Button variant="secondary" size="md" onPress={onShareToken} style={zesaStyles.actionBtn}>
-            💬 Share Receipt
+          <Button variant="secondary" size="md" iconName="message" onPress={onShareToken} style={zesaStyles.actionBtn}>
+            Share receipt
           </Button>
         </View>
 
