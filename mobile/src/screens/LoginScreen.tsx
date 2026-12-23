@@ -224,8 +224,8 @@ export default function LoginScreen({ navigation, route }: any) {
 
               {vm.signUpStep === 2 ? (
                 <>
-                  <View style={styles.pinRow}>
-                    <View style={styles.pinCol}>
+                  <View style={[styles.pinRow, !isWide && styles.pinRowStacked]}>
+                    <View style={[styles.pinCol, !isWide && styles.pinColStacked]}>
                       <Input
                         label="Security PIN"
                         required
@@ -239,7 +239,7 @@ export default function LoginScreen({ navigation, route }: any) {
                         isPassword
                       />
                     </View>
-                    <View style={styles.pinCol}>
+                    <View style={[styles.pinCol, !isWide && styles.pinColStacked]}>
                       <Input
                         label="Confirm PIN"
                         required
@@ -515,8 +515,15 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
     flexDirection: 'row',
     gap: Tokens.spacing.sm
   },
+  pinRowStacked: {
+    flexDirection: 'column'
+  },
   pinCol: {
     flex: 1
+  },
+  pinColStacked: {
+    flex: 0,
+    alignSelf: 'stretch'
   },
   globalError: {
     color: palette.dangerText,

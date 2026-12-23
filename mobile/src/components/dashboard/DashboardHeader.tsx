@@ -19,7 +19,7 @@ export function DashboardHeader({ user, currency, onToggleCurrency }: DashboardH
 
   return (
     <View style={dashboardStyles.header}>
-      <View>
+      <View style={dashboardStyles.headerBrand}>
         <Text style={dashboardStyles.appName}>HOT<Text style={{ color: palette.textPrimary }}>recharge</Text></Text>
         <Text style={dashboardStyles.appSub}>
           {displayPhone ? `${displayName} (${displayPhone})` : displayName}

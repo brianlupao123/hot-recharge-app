@@ -8,10 +8,16 @@ import { Colors } from '../../theme/theme';
 const createDashboardStyles = (palette: HotPalette) => StyleSheet.create({
   header: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: Tokens.spacing.sm,
     marginBottom: Tokens.spacing.md,
     paddingTop: 4
+  },
+  headerBrand: {
+    flex: 1,
+    minWidth: 160
   },
   appName: {
     fontSize: 22,

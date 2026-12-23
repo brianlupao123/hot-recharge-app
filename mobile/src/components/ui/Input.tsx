@@ -156,6 +156,7 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   },
   input: {
     flex: 1,
+    minWidth: 0,
     color: palette.textPrimary,
     fontSize: 16,
     paddingVertical: Tokens.spacing.sm

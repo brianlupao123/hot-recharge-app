@@ -106,6 +106,23 @@ test('screens wire the new pieces without leaving the MVVM pattern', async () =>
   assert.match(vm, /Share\.share\(/);
 });
 
+test('narrow-screen layout fixes: dashboard header wraps, input can shrink, PIN fields stack, demo button is secondary', async () => {
+  const styles = await src('components/dashboard/dashboard.styles.ts');
+  assert.match(styles, /header: \{[^}]*flexWrap: 'wrap'[^}]*gap: Tokens\.spacing\.sm/s);
+  assert.match(styles, /headerBrand: \{[^}]*flex: 1[^}]*minWidth: 160/s);
+  assert.match(await src('components/dashboard/DashboardHeader.tsx'), /dashboardStyles\.headerBrand/);
+
+  assert.match(await src('components/ui/Input.tsx'), /input: \{[^}]*minWidth: 0/s);
+
+  const login = await src('screens/LoginScreen.tsx');
+  assert.match(login, /styles\.pinRow, !isWide && styles\.pinRowStacked/);
+  assert.match(login, /pinRowStacked: \{\s*flexDirection: 'column'/);
+
+  const landing = await src('screens/LandingScreen.tsx');
+  assert.match(landing, /<Button variant="secondary"[\s\S]*?Open demo preview<\/Button>/);
+  assert.match(landing, /<Container[^>]*>\s*<Button variant="secondary"/);
+});
+
 test('page header is a banner card with a 4 dp accent rule, and the footer is non-personal', async () => {
   const header = await src('components/ui/PageHeader.tsx');
   assert.match(header, /borderLeftWidth: 4/);
