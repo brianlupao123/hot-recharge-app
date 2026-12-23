@@ -88,6 +88,7 @@ SELECT
     'entryType', 'OPENING_FLOAT',
     'deltaCents', sa.balance_cents,
     'balanceAfterCents', sa.balance_cents,
+    'createdAt', now(),
     'reference', 'MIGRATION-007-BACKFILL'
   )
 FROM hot_ledger.stock_accounts sa

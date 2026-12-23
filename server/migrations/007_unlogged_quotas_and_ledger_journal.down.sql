@@ -1,11 +1,6 @@
--- Rollback Migration 007: Restore LOGGED rate_limit_buckets and drop ledger_entries journal
-
+-- Only roll back quota persistence. An application downgrade must never
+-- discard a financial journal, its immutability triggers or the offsets.
 SET LOCAL search_path = hot_ledger, public;
-
-DROP TRIGGER IF EXISTS ledger_entry_no_truncate ON hot_ledger.ledger_entries;
-DROP TRIGGER IF EXISTS ledger_entry_immutable ON hot_ledger.ledger_entries;
-DROP TABLE IF EXISTS hot_ledger.ledger_entries;
-DROP FUNCTION IF EXISTS hot_ledger.ledger_entry_immutable();
 
 DO $$
 BEGIN

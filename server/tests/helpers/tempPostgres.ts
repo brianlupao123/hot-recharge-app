@@ -69,6 +69,11 @@ async function getFreePort(): Promise<number> {
 }
 
 async function resolveTempParent(): Promise<string> {
+  const configured = process.env.HOT_TEST_TEMP_PARENT;
+  if (configured) {
+    await mkdir(configured, { recursive: true });
+    return configured;
+  }
   const dRoot = 'D:\\ORAC-Test';
   if (process.platform === 'win32' && existsSync(dRoot)) {
     try {

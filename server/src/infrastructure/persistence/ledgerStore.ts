@@ -47,7 +47,10 @@ export interface LedgerMeta {
   fiscalCounter?: number;
 }
 
+export class ReleaseBlockedError extends Error {}
+
 export interface IdempotencyRecord {
+  adjustment?: string;
   owner: string;
   hash: string;
   expiresAt: number;
@@ -74,7 +77,9 @@ export interface LedgerState {
   paymentOrders?: Record<string, DbPaymentOrder>;
   providerEvents?: Record<string, DbProviderEvent>;
   recoveryExceptions?: DbRecoveryException[];
+  journalVersion?: 2;
   ledgerEntries?: DbLedgerEntry[];
+  ledgerOffsets?: { entryId: string; account: string; currency: 'USD' | 'ZiG'; deltaCents: number }[];
   systemControls?: SystemControls;
   meta: LedgerMeta;
 }

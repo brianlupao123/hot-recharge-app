@@ -100,7 +100,7 @@ npm install
 npm run dev
 ```
 * Server runs at `http://localhost:5000` (`GET /api/health` and `GET /api/ready`)
-* Run automated unit, integration, DR (`pg_dump`/`psql`), rollback, double-entry journal, and architecture suite (**223/223 passing**, including the original `suite.test.ts` at `17/17`):
+* Run automated unit, integration, DR (`pg_dump`/`psql`), rollback, double-entry journal, and architecture suite (**244/244 passing**, including the original `suite.test.ts` at `17/17`):
 ```powershell
 npm test
 ```
@@ -140,7 +140,7 @@ docker compose up --build
 
 ### 4. PostgreSQL 16 Capacity, Financial Concurrency & Disaster Recovery
 * **Isolated PG16 Synthetic Benchmark (`scaleBenchmark.ts` & `financialConcurrencyBenchmark.ts`):** Verified against isolated PostgreSQL 16 (TLS 1.3, `fsync=on`, `synchronous_commit=on`) and JSON ledgers across multi-worker concurrency, atomic wallet debits/claims, append-only double-entry `ledger_entries` journal auditing, and `UNLOGGED` quota buckets. *(Synthetic benchmarks measure local/isolated infrastructure only and do not establish live carrier settlement capacity.)*
-* **Verified Recovery & Rollbacks:** Automated integration suite executes real `pg_dump`/`psql` restoration and forward/rollback (`001`–`007`) migrations.
+* **Verified Recovery & Rollbacks:** Automated integration suite executes real `pg_dump`/`psql` restoration and forward and rollback (`001`–`009`) migrations.
 
 ### 5. Environment Variables, Secrets & Cloud Config Summary
 Full reference, secret rules, and Render / Vercel / EAS checklists live in [`16_ENVIRONMENT_VARIABLES_SECRETS_AND_CLOUD_CONFIG_GUIDE.md`](./Competition-Tracking-Hub/16_ENVIRONMENT_VARIABLES_SECRETS_AND_CLOUD_CONFIG_GUIDE.md):
@@ -187,10 +187,10 @@ hot-recharge-app/
 │   │   ├── __tests__/suite.test.ts # Original compatibility suite (17/17 passing)
 │   │   ├── app.ts, router.ts       # Express factory and modular route wiring
 │   │   └── server.ts               # HTTP/WebSocket listener and graceful shutdown
-│   ├── migrations/                 # Forward & rollback SQL schemas (001-007)
+│   ├── migrations/                 # Forward & rollback SQL schemas (001-009)
 │   ├── tests/                      # Unit, integration, DR, PG16 scale, and route guards
 │   ├── Dockerfile                  # Multi-stage Node 20, non-root, health-checked gateway
-│   └── package.json                # Server test suite (223/223 passing)
+│   └── package.json                # Server test suite (244/244 passing)
 │
 ├── .github/workflows/              # Path-filtered server and mobile CI
 ├── docker-compose.yml              # PostgreSQL 16, gateway, and mobile-web services

@@ -131,7 +131,8 @@ for (const driver of ['json', 'postgres'] as const) {
             const client = await innerPool.connect();
             return {
               async query(sql: string, params?: unknown[]) {
-                if (failOrderInsert && /INSERT INTO hot_ledger\.payment_orders/i.test(sql)) {
+                const statement = typeof sql === 'string' ? sql : (sql as any).text;
+                if (failOrderInsert && /hot_ledger\.book_wallet/i.test(statement)) {
                   throw new Error('simulated failure during payment_orders insert');
                 }
                 return client.query(sql, params);

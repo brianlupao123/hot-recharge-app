@@ -124,6 +124,7 @@ export interface Review {
 }
 
 export interface DbProviderEvent {
+  journalEntryId?: string;
   review?: Review;
   eventKey: string;
   provider: 'ecocash' | 'onemoney' | 'innbucks' | 'card';
@@ -202,6 +203,7 @@ export interface LedgerJournalDiscrepancy {
 export interface LedgerJournalAudit {
   accountsChecked: number;
   journalEntries: number;
+  postingCount: number;
   discrepancyCount: number;
   discrepancies: LedgerJournalDiscrepancy[];
 }

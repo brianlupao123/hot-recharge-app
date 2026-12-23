@@ -451,6 +451,7 @@ async function runBenchmark() {
         balanceInvariantViolations,
         journalDiscrepancies: journal.discrepancyCount,
         journalEntries: journal.journalEntries,
+        postingCount: journal.postingCount,
         fullLoadCount: db.store instanceof PostgresLedgerStore ? db.store.getFullLoadCount() : null,
         maxObservedLockWaits: pg ? maxLockWaits : null,
         deadlocksDelta: pg ? deadlocksAfter - deadlocksBefore : null
@@ -479,6 +480,8 @@ async function runBenchmark() {
     assert.equal(balanceInvariantViolations, 0);
     assert.equal(workloadBalanceViolations, 0);
     assert.equal(journal.discrepancyCount, 0);
+    assert.equal(journal.journalEntries, 154);
+    assert.equal(journal.postingCount, 308);
     if (pg) {
       assert.equal(report.integrity.fullLoadCount, 0);
       assert.equal(report.integrity.deadlocksDelta, 0);

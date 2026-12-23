@@ -1,4 +1,6 @@
 import { needsReview, nextReview, receiptForReview, type ReviewInput, type ReviewQueue } from '../../domain/services/review';
+import { appendMovement, auditJournal, offsetFor, adjustmentIdentity, replayAdjustment } from './journal';
+import { ReleaseBlockedError } from './ledgerStore';
 import { inPilotWindow, type PilotPolicy } from '../../config/pilot';
 import { withinBudget } from './pilotBudget';
 import { resolveDeliveryRace, walletDelivery } from './walletDelivery';
@@ -18,7 +20,6 @@ import type {
   DbUser,
   LedgerEntryType,
   LedgerJournalAudit,
-  LedgerJournalDiscrepancy,
   ProviderEventStatus,
   RecoveryCategory
 } from '../../domain/entities/ledger';
@@ -138,6 +139,13 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       if (!Array.isArray(parsed?.users) || !Array.isArray(parsed.transactions)) {
         throw new Error('Missing JSON ledger users or transactions');
       }
+      if (!Array.isArray(parsed.ledgerEntries)) {
+        throw new Error('Missing or malformed journal. Preserve the source and review the legacy snapshot offline.');
+      }
+      const upgrading = parsed.journalVersion === undefined && parsed.ledgerOffsets === undefined;
+      if (!upgrading && (parsed.journalVersion !== 2 || !Array.isArray(parsed.ledgerOffsets))) {
+        throw new Error('Unknown journal format or missing offset records');
+      }
       const fallback = this.seed();
       const loadedState: LedgerState = {
         users: parsed.users,
@@ -150,20 +158,21 @@ export class AtomicJsonLedgerStore implements LedgerStore {
         paymentOrders: parsed.paymentOrders ?? {},
         providerEvents: parsed.providerEvents ?? {},
         recoveryExceptions: parsed.recoveryExceptions ?? [],
-        ledgerEntries: Array.isArray(parsed.ledgerEntries) ? parsed.ledgerEntries : undefined,
+        journalVersion: 2,
+        ledgerEntries: parsed.ledgerEntries,
+        ledgerOffsets: upgrading ? parsed.ledgerEntries.map(offsetFor) : parsed.ledgerOffsets,
         systemControls: parsed.systemControls ?? fallback.systemControls,
         meta: parsed.meta ?? fallback.meta
       };
-      if (!loadedState.ledgerEntries) {
-        loadedState.ledgerEntries = [];
-        for (const u of loadedState.users) this.recordInitialUserJournal(loadedState, u);
-      }
+      if (auditJournal(loadedState, false).discrepancyCount) throw new Error('JSON journal reconciliation failed');
       this.state = loadedState;
     } catch (error: any) {
       // Never replace an unreadable, damaged or previously loaded ledger with demo balances.
       if (error?.code !== 'ENOENT' || this.loadedVersion !== -1 || currentVersion !== 0) throw error;
       const initial = this.seed();
+      initial.journalVersion = 2;
       initial.ledgerEntries ??= [];
+      initial.ledgerOffsets ??= [];
       for (const u of initial.users) this.recordInitialUserJournal(initial, u);
       await this.persist(initial);
       this.state = initial;
@@ -173,6 +182,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
   }
 
   private async persist(state: LedgerState): Promise<void> {
+    if (auditJournal(state, false).discrepancyCount) throw new Error('Refusing to persist an inconsistent journal');
     state.meta.lastUpdated = new Date().toISOString();
     await mkdir(dirname(this.location), { recursive: true });
     const temp = `${this.location}.${process.pid}.${randomUUID()}.tmp`;
@@ -255,7 +265,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       if (state.ledgerEntries.some(e => e.entryId === entryId || (e.userId === user.id && e.accountTypeId === accountTypeId))) {
         continue;
       }
-      state.ledgerEntries.push({
+      appendMovement(state, {
         entryId,
         userId: user.id,
         accountTypeId,
@@ -291,8 +301,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     if (targetAccount === 1) user.walletBalanceZig = nextBalance;
     if (deltaCents !== 0) {
       const entryType: LedgerEntryType = journal?.entryType ?? (deltaCents > 0 ? 'DEPOSIT' : 'MANUAL_ADJUSTMENT');
-      state.ledgerEntries ??= [];
-      state.ledgerEntries.push({
+      appendMovement(state, {
         entryId: journal?.entryId ?? `JRN-${randomUUID()}`,
         userId: user.id,
         accountTypeId: targetAccount,
@@ -716,6 +725,11 @@ export class AtomicJsonLedgerStore implements LedgerStore {
     sideEffects?: IdempotentSideEffects
   ): Promise<Record<string, any>> {
     const settle = (state: LedgerState) => {
+      const adjustment = sideEffects?.balanceAdjustment && adjustmentIdentity(sideEffects.balanceAdjustment);
+      if (adjustment) {
+        const replay = replayAdjustment(state.idempotency[key], owner, hash, adjustment);
+        if (replay) return replay;
+      }
       if (sideEffects?.providerClaim) {
         const event = state.providerEvents?.[sideEffects.providerClaim.eventKey];
         if (!event) throw new Error('Missing payment claim.');
@@ -772,7 +786,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
           'REFUND_ISSUED'
         );
       }
-      state.idempotency[key] = { owner, hash, expiresAt, response };
+      state.idempotency[key] = { owner, hash, expiresAt, response: structuredClone(response), adjustment };
       return response;
     };
     // Only combine straight-through delivered wallet receipts. Keep refunds,
@@ -1344,6 +1358,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       state.providerEvents[params.eventKey] = {
         ...existing,
         status: 'PROCESSED',
+        ...(params.balanceAdjustment ? { journalEntryId: 'JRN-EVT-' + params.eventKey } : {}),
         processedAt: params.nowIso,
         updatedAt: params.nowIso,
         leaseOwner: undefined,
@@ -1373,14 +1388,13 @@ export class AtomicJsonLedgerStore implements LedgerStore {
       const receipt = state.providerEvents?.[params.eventKey];
       const providerEvents: Record<string, DbProviderEvent> = {};
       if (receipt) providerEvents[params.eventKey] = structuredClone(receipt);
-      const draft: LedgerState = { ...state, users, providerEvents, ledgerEntries: [] };
+      const draft: LedgerState = { ...state, users, providerEvents, ledgerEntries: [], ledgerOffsets: [] };
       let result;
       try { result = complete(draft); }
       catch (error) { return { error }; }
       state.users[index] = users[0];
       state.providerEvents![params.eventKey] = draft.providerEvents![params.eventKey];
-      state.ledgerEntries ??= [];
-      state.ledgerEntries.push(...(draft.ledgerEntries ?? []));
+      for (const entry of draft.ledgerEntries ?? []) appendMovement(state, entry);
       changed();
       return { result };
     }).then(outcome => {
@@ -1513,6 +1527,16 @@ export class AtomicJsonLedgerStore implements LedgerStore {
 
   setSystemControls(input: { pilotRelease?: string; purchasesPaused: boolean; pauseReason?: string | null; updatedBy?: string | null }): Promise<SystemControls> {
     return this.mutate(state => {
+      if (!input.purchasesPaused && input.pilotRelease) {
+        const blocked = auditJournal(state).discrepancyCount ||
+          state.recoveryExceptions?.some(r => !r.resolved) || state.transactions.some(t => t.status === 'PENDING') ||
+          state.reservations.some(r => r.status === 'RESERVED') ||
+          Object.values(state.providerEvents ?? {}).some(e => needsReview(e) ||
+            ['RECEIVED','PROCESSING','RETRY_PENDING'].includes(e.status ?? '')) ||
+          Object.values(state.paymentOrders ?? {}).some(o =>
+            ['INITIATED','COLLECTION_PENDING','COLLECTION_CONFIRMED','WALLET_DEBITED','FULFILLMENT_PENDING','EXCEPTION'].includes(o.status));
+        if (blocked) throw new ReleaseBlockedError();
+      }
       const now = new Date().toISOString();
       const next: SystemControls = {
         pilotRelease: input.purchasesPaused ? undefined : input.pilotRelease,
@@ -1616,66 +1640,7 @@ export class AtomicJsonLedgerStore implements LedgerStore {
   }
 
   async verifyLedgerJournal(): Promise<LedgerJournalAudit> {
-    return this.read(state => {
-      const entries = state.ledgerEntries ?? [];
-      const sumMap = new Map<string, { userId: string; accountTypeId: 1 | 2 | 3 | 4; currency: 'USD' | 'ZiG'; sumCents: number }>();
-      for (const entry of entries) {
-        const key = `${entry.userId}:${entry.accountTypeId}:${entry.currency}`;
-        const cur = sumMap.get(key) ?? {
-          userId: entry.userId,
-          accountTypeId: entry.accountTypeId,
-          currency: entry.currency,
-          sumCents: 0
-        };
-        cur.sumCents += entry.deltaCents;
-        sumMap.set(key, cur);
-      }
-
-      const discrepancies: LedgerJournalDiscrepancy[] = [];
-      const seenKeys = new Set<string>();
-      let accountsChecked = 0;
-
-      for (const user of state.users) {
-        const balances = user.stockBalances ?? [user.walletBalanceZig, 0, user.walletBalanceUsd, 0];
-        for (const accountTypeId of [1, 2, 3, 4] as const) {
-          const currency: 'USD' | 'ZiG' = accountTypeId < 3 ? 'ZiG' : 'USD';
-          const key = `${user.id}:${accountTypeId}:${currency}`;
-          seenKeys.add(key);
-          accountsChecked++;
-          const stockCents = Money.minorUnits(balances[accountTypeId - 1] ?? 0);
-          const journalCents = sumMap.get(key)?.sumCents ?? 0;
-          if (stockCents !== journalCents) {
-            discrepancies.push({
-              userId: user.id,
-              accountTypeId,
-              currency,
-              stockBalanceCents: stockCents,
-              journalSumCents: journalCents
-            });
-          }
-        }
-      }
-
-      for (const [key, item] of sumMap.entries()) {
-        if (!seenKeys.has(key)) {
-          accountsChecked++;
-          discrepancies.push({
-            userId: item.userId,
-            accountTypeId: item.accountTypeId,
-            currency: item.currency,
-            stockBalanceCents: -1,
-            journalSumCents: item.sumCents
-          });
-        }
-      }
-
-      return {
-        accountsChecked,
-        journalEntries: entries.length,
-        discrepancyCount: discrepancies.length,
-        discrepancies: discrepancies.slice(0, 100)
-      };
-    });
+    return this.read(auditJournal);
   }
 
   async close(): Promise<void> {

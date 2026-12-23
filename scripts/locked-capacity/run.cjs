@@ -150,7 +150,7 @@ async function exercise(pg, conn, keys) {
       (SELECT COUNT(*)::int FROM pg_stat_ssl WHERE pid<>pg_backend_pid() AND ssl) AS gateway_connections`);
     assert.ok(config.tls, 'Missing verified SQL inspection session');
     assert.ok(config.gateway_connections > 0, 'Missing gateway TLS connection');
-    assert.ok(config.migrations >= 5, 'Incomplete schema');
+    assert.ok(config.migrations >= 9, 'Incomplete schema');
     for (const key of ['fsync','synchronous_commit','full_page_writes']) assert.equal(config[key], 'on', key);
     emit({ stage: 'initializing', users, ...config });
     const pin = await populate(conn, users, hashPin);

@@ -42,20 +42,36 @@ async function populate(conn, users, hashPin, { active = users, progress = () =>
   // Keep transactions bounded and never truncate the seventh digit of an ID.
   for (let first = 1; first <= users; first += 25000) {
     const last = Math.min(first + 24999, users);
-    await conn.query(`
+    await conn.query('BEGIN');
+    try {
+      await conn.query(`
     INSERT INTO hot_ledger.users (id,name,phone,email,pin_hash,pin_salt,pin_iterations,data)
     SELECT id,'Synthetic',phone,email,$2::text,$3::text,$4::int,
       jsonb_build_object('id',id,'name','Synthetic','phone',phone,'email',email,
-        'accountType','Individuals','pinHash',$2::text,'salt',$3::text,'pinIterations',$4::int,
+        'accountType','Individuals','stockBalances',jsonb_build_array(0,0,g / 100.0,0),
         'walletBalanceUsd',g / 100.0,'walletBalanceZig',0,'createdAt',now())
     FROM (SELECT g, 'TEST-' || lpad(g::text,greatest(6,length(g::text)),'0') AS id,
       '000' || lpad(g::text,7,'0') AS phone, 'test' || g || '@example.invalid' AS email
       FROM generate_series($5::int,$1::int) g) t`, [last, hash.pinHash, hash.salt, hash.pinIterations, first]);
-    await conn.query(`
+      await conn.query(`
+    WITH created AS (
     INSERT INTO hot_ledger.stock_accounts (user_id,account_type_id,currency,balance_cents)
     SELECT 'TEST-' || lpad(g::text,greatest(6,length(g::text)),'0'),
       n,CASE WHEN n<3 THEN 'ZiG' ELSE 'USD' END, CASE WHEN n=3 THEN g ELSE 0 END
-    FROM generate_series($1::int,$2::int) g CROSS JOIN generate_series(1,4) n`, [first, last]);
+    FROM generate_series($1::int,$2::int) g CROSS JOIN generate_series(1,4) n
+    RETURNING user_id,account_type_id,balance_cents,'JRN-OPEN-'||user_id||'-3' AS eid)
+    INSERT INTO hot_ledger.ledger_entries
+      (entry_id,user_id,account_type_id,currency,entry_type,delta_cents,balance_after_cents,reference,data)
+    SELECT eid,user_id,3,'USD','OPENING_FLOAT',balance_cents,balance_cents,'CAPACITY',
+      jsonb_build_object('entryId',eid,'userId',user_id,'accountTypeId',3,'currency','USD',
+        'entryType','OPENING_FLOAT','deltaCents',balance_cents,'balanceAfterCents',balance_cents,
+        'reference','CAPACITY','createdAt',now())
+    FROM created WHERE account_type_id=3`, [first, last]);
+      await conn.query('COMMIT');
+    } catch (error) {
+      await conn.query('ROLLBACK');
+      throw error;
+    }
     await progress(last);
   }
   // Only the active cohort has prior purchase history.
@@ -91,6 +107,11 @@ async function verifyLedger(conn, users, active = users) {
       (SELECT meta ? 'pilotRelease' FROM hot_ledger.ledger_control WHERE singleton) AS released`);
   assert.deepEqual(state, { users, history: active * 10, accounts: users * 4,
     orders: 0, events: 0, reservations: 0, changed: 0, paused: true, released: false });
+  const { rows: [journal] } = await conn.query(`
+    SELECT (SELECT count(*)::int FROM hot_ledger.ledger_entries) AS openings,
+      (SELECT count(*)::int FROM hot_ledger.ledger_offsets) AS offsets,
+      (SELECT count(*)::int FROM hot_ledger.journal_issues()) AS issues`);
+  assert.deepEqual(journal, { openings: users, offsets: users, issues: 0 });
   return state;
 }
 module.exports = { certificates, populate, verifyLedger };

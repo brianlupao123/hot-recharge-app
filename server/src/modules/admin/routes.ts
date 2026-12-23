@@ -2,7 +2,7 @@ import { inPilotWindow } from '../../config/pilot';
 import { Router } from 'express';
 import { requireSession } from '../../middleware/authenticate';
 import { asyncHandler, HttpError } from '../../middleware/errorHandler';
-import type { DatabaseReadiness } from '../../infrastructure/persistence/ledgerStore';
+import { ReleaseBlockedError, type DatabaseReadiness } from '../../infrastructure/persistence/ledgerStore';
 import { AppServices, isReconciler } from '../serviceContext';
 import { reconciliationReport } from './controller';
 
@@ -112,6 +112,9 @@ export function adminRoutes(services: AppServices) {
       purchasesPaused,
       pauseReason: purchasesPaused ? cleanReason : null,
       updatedBy: req.user?.id ?? 'reconciler'
+    }).catch(error => {
+      if (error instanceof ReleaseBlockedError) throw new HttpError(409, 'Reconcile payments and retry when writers are idle.');
+      throw error;
     });
     res.json({ success: true, controls });
   }));

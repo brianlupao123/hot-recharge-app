@@ -1,5 +1,5 @@
 -- Run on a restored copy first, using a read-only account and verified TLS.
--- Requires migration 005. These reports never credit, settle or release anything.
+-- Requires migration 008. These reports never credit, settle or release anything.
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '15s';
 
@@ -22,16 +22,7 @@ SELECT count(*) FILTER (WHERE status = 'PROCESSED' AND processed_at IS NULL
        (SELECT count(*) FROM hot_ledger.transactions WHERE status = 'PENDING') AS pending_transactions,
        (SELECT count(*) FROM hot_ledger.payment_orders WHERE status IN
          ('INITIATED','COLLECTION_PENDING','COLLECTION_CONFIRMED','WALLET_DEBITED','FULFILLMENT_PENDING','EXCEPTION')) AS open_orders,
-       (SELECT count(*) FROM (
-         SELECT COALESCE(sa.user_id, j.user_id)
-         FROM hot_ledger.stock_accounts sa
-         FULL OUTER JOIN (
-           SELECT user_id, account_type_id, currency, sum(delta_cents)::bigint AS sum_cents
-           FROM hot_ledger.ledger_entries
-           GROUP BY 1, 2, 3
-         ) j ON sa.user_id = j.user_id AND sa.account_type_id = j.account_type_id AND sa.currency = j.currency
-         WHERE COALESCE(sa.balance_cents, -1) <> COALESCE(j.sum_cents, 0)
-       ) mismatches) AS journal_discrepancies
+       (SELECT count(*) FROM hot_ledger.journal_issues()) AS journal_discrepancies
 FROM hot_ledger.provider_events;
 
 -- Gross debits include later refunds. The service also counts older orders

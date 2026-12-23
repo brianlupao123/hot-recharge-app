@@ -137,6 +137,9 @@ async function drill(driver) {
     const cfg = configFor(target, standby);
     db = createDatabaseService(cfg);
     assert.equal((await db.getSystemControls()).purchasesPaused, true);
+    const initialJournal = await db.verifyLedgerJournal();
+    assert.equal(initialJournal.discrepancyCount, 0);
+    assert.equal(initialJournal.postingCount, initialJournal.journalEntries * 2);
     for (const user of users) assert.equal((await db.getUserById(user.id)).walletBalanceUsd, 6);
     const now = new Date(Date.now() + 180_000).toISOString();
     const worker = new RechargeRecoveryWorker(db, provider, { config: cfg, requiredWebhookSignature: true });
@@ -173,7 +176,11 @@ async function drill(driver) {
     assert.equal(metrics.unresolvedRecoveryExceptions, 0);
     assert.equal((await db.getSystemControls()).purchasesPaused, true);
     assert.equal(calls.size, 48);
+    const journal = await db.verifyLedgerJournal();
+    assert.equal(journal.discrepancyCount, 0);
+    assert.equal(journal.postingCount, journal.journalEntries * 2);
     return { driver, tables, restoreMs, replayMs, accounts: users.length, replayed: operations.length,
+      entries: journal.journalEntries, postings: journal.postingCount, discrepancies: journal.discrepancyCount,
       dispatches: calls.size, undispatchedRefunds: unknown.refunded, held: unknown.stillPending,
       confirmedLater: recovered.settled, refundedLater: recovered.refunded, outstanding: 0, finalUsdEach: 8 };
   } finally {

@@ -332,6 +332,10 @@ test('CP17 [postgres] UNLOGGED rate_limit_buckets cuts WAL volume, ledger_entrie
   );
   await assert.rejects(
     client.query('TRUNCATE hot_ledger.ledger_entries'),
+    /foreign key constraint|Ledger journal entries are append-only/
+  );
+  await assert.rejects(
+    client.query('TRUNCATE hot_ledger.ledger_entries, hot_ledger.ledger_offsets'),
     /Ledger journal entries are append-only/
   );
 
@@ -354,6 +358,7 @@ test('CP17 [postgres] UNLOGGED rate_limit_buckets cuts WAL volume, ledger_entrie
   const down007 = await readFile(resolve(__dirname, '../../migrations/007_unlogged_quotas_and_ledger_journal.down.sql'), 'utf8');
   const up007 = await readFile(resolve(__dirname, '../../migrations/007_unlogged_quotas_and_ledger_journal.sql'), 'utf8');
 
+  const history = await db.getLedgerEntries(user.id);
   await client.query(down007);
   const afterDown = (
     await client.query(
@@ -363,7 +368,8 @@ test('CP17 [postgres] UNLOGGED rate_limit_buckets cuts WAL volume, ledger_entrie
     )
   ).rows[0];
   assert.equal(afterDown.quota_p, 'p');
-  assert.equal(afterDown.journal_tbl, null);
+  assert.ok(afterDown.journal_tbl, 'rollback must preserve financial records');
+  assert.deepEqual(await db.getLedgerEntries(user.id), history);
 
   // Warm up buckets after rollback to LOGGED so both measurements compare steady-state updates
   for (let i = 0; i < 25; i++) {
@@ -385,4 +391,5 @@ test('CP17 [postgres] UNLOGGED rate_limit_buckets cuts WAL volume, ledger_entrie
   const reapplied = await db.verifyLedgerJournal();
   assert.equal(reapplied.discrepancyCount, 0, JSON.stringify(reapplied.discrepancies));
   assert.ok(reapplied.journalEntries >= 1);
+  assert.deepEqual(await db.getLedgerEntries(user.id), history);
 });
