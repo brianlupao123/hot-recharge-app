@@ -26,7 +26,7 @@ export function AirtimeAmountCard({
     <Card style={airtimeStyles.sectionCard}>
       <Card.Header>
         <View style={airtimeStyles.cardHeaderBetween}>
-          <Card.Title>Airtime Value</Card.Title>
+          <Card.Title>Amount</Card.Title>
           <TouchableOpacity onPress={onToggleCurrency}>
             <Badge variant="brand" label={`Currency: ${currency} (Switch)`} size="sm" />
           </TouchableOpacity>
@@ -35,7 +35,7 @@ export function AirtimeAmountCard({
       </Card.Header>
       <Card.Content>
         <Input
-          label="Custom Amount"
+          label="Other amount"
           placeholder="Enter Amount"
           value={amount}
           error={error}

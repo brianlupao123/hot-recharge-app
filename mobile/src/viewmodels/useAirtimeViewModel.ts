@@ -92,7 +92,7 @@ export function useAirtimeViewModel(initialPhone?: string, initialTab?: string) 
   const getCarrier = (num: string): CarrierInfo => {
     if (mode === 'universal_100') {
       return {
-        name: `Universal Pinless (${currency === 'USD' ? 'Product 100' : 'Product 200'})`,
+        name: 'Any network airtime',
         color: Tokens.colors.hotGold,
         productId: currency === 'USD' ? 100 : 200,
         code: 'UNIVERSAL'
@@ -108,7 +108,7 @@ export function useAirtimeViewModel(initialPhone?: string, initialTab?: string) 
     if (detected === 'Telecel') {
       return { name: 'Telecel Zimbabwe', color: Tokens.colors.telecelRed, productId: currency === 'USD' ? 103 : 6, code: 'TELECEL' };
     }
-    return { name: 'Universal Route (Product 100)', color: Tokens.colors.textMuted, productId: currency === 'USD' ? 100 : 200, code: 'UNIVERSAL' };
+    return { name: 'Any network airtime', color: Tokens.colors.textMuted, productId: currency === 'USD' ? 100 : 200, code: 'UNIVERSAL' };
   };
 
   const carrier = getCarrier(phoneNumber);

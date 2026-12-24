@@ -6,7 +6,7 @@ import { useResponsive } from '../../hooks/useResponsive';
 
 const services: Array<{ icon: IconName; title: string; description: string }> = [
   { icon: 'zap', title: 'ZETDC electricity', description: 'Verify a meter, estimate units and buy a prepaid token.' },
-  { icon: 'phone', title: 'Airtime and bundles', description: 'Recharge Econet, NetOne or Telecel with Universal Product #100 or a carrier package.' },
+  { icon: 'phone', title: 'Airtime and bundles', description: 'Top up Econet, NetOne or Telecel, or buy a data bundle.' },
   { icon: 'wifi', title: 'TelOne', description: 'Pay for landline, broadband or LTE service.' },
   { icon: 'shield', title: 'Nyaradzo', description: 'Verify a policy and pay in USD or ZiG.' },
   { icon: 'wallet', title: 'Four StockAccounts', description: 'View separate USD and ZiG accounts for telecom and utility purchases.' },

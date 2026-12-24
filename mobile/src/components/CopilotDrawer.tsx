@@ -5,7 +5,7 @@ import { useHotTheme } from '../context/ThemeContext';
 import { useAssistantViewModel } from '../viewmodels/useAssistantViewModel';
 import type { AssistantRoute } from '../data/repositories/assistantRepository';
 
-const questions = ['Which StockAccount pays ZESA?', 'Calculate ZESA units for $10', 'Why did my last recharge fail?', 'NetOne PIN vs Product #100?'];
+const questions = ['Which wallet pays for ZESA?', 'Calculate ZESA units for $10', 'Why did my last recharge fail?', 'NetOne PIN or any-network airtime?'];
 
 export function CopilotDrawer({ visible, onClose, onNavigate }: { visible: boolean; onClose: () => void; onNavigate: (route: AssistantRoute) => void }) {
   const vm = useAssistantViewModel();

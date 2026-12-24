@@ -8,8 +8,8 @@ import { useWallet } from '../context/WalletContext';
 /**
  * MVVM ViewModel for 4-StockAccount Multi-Currency Treasury Wallet
  */
-export function useWalletViewModel(onSignedOut?: () => void) {
-  const { user, logout, refreshUser } = useAuth();
+export function useWalletViewModel() {
+  const { user, refreshUser } = useAuth();
   const {
     balanceUsd,
     balanceZig,
@@ -59,20 +59,6 @@ export function useWalletViewModel(onSignedOut?: () => void) {
     }
   };
 
-  const handleSignOut = () => {
-    Alert.alert('Sign Out', 'Are you sure you want to sign out of your account?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Sign Out',
-        style: 'destructive',
-        onPress: async () => {
-          await logout();
-          onSignedOut?.();
-        }
-      }
-    ]);
-  };
-
   return {
     user,
     balanceUsd,
@@ -88,7 +74,6 @@ export function useWalletViewModel(onSignedOut?: () => void) {
     paymentRail,
     setPaymentRail,
     loading,
-    handleDeposit,
-    handleSignOut
+    handleDeposit
   };
 }

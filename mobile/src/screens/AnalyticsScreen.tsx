@@ -17,12 +17,9 @@ export default function AnalyticsScreen() {
     <KeyboardSafeScroll>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
-          title="Financial Reports & Transaction Receipts"
+          title="Spending and receipts"
           subtitle="Settled spending summary, category breakdown, and locally signed transaction tax receipts."
-          badges={[
-            { label: 'AUDIT LEDGER', variant: 'brand' },
-            { label: 'SIGNED TRANSACTION RECEIPTS', variant: 'info' }
-          ]}
+          badges={[{ label: 'Signed receipts', variant: 'info' }]}
         />
 
         <Notice tone="info">{REPORT_READ_ONLY_NOTE}</Notice>

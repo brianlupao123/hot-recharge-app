@@ -25,14 +25,14 @@ export function CarrierInputCard({
   return (
     <Card style={airtimeStyles.sectionCard}>
       <Card.Header>
-        <Card.Title>Recipient Handset</Card.Title>
-        <Card.Description>Enter 10-digit mobile number with carrier auto-detection</Card.Description>
+        <Card.Title>Phone number</Card.Title>
+        <Card.Description>Enter the 10-digit mobile number. We pick the network for you.</Card.Description>
       </Card.Header>
       <Card.Content>
         <Input
           label="Mobile Number"
           required
-          helperText="Econet 077/078, NetOne 071, Telecel 073. Product #100 works across all networks."
+          helperText="Econet 077/078, NetOne 071, Telecel 073. Any-network airtime works on all of them."
           placeholder="07XX XXX XXX"
           value={phoneNumber}
           error={error}

@@ -25,7 +25,7 @@ export function PaymentRailSelector({ methods, message, refresh, selectedRail, o
   return (
     <Card style={{ marginBottom: 16 }}>
       <Card.Header>
-        <Card.Title>Settlement Payment Method</Card.Title>
+        <Card.Title>Pay with</Card.Title>
         <Card.Description>{message}</Card.Description>
       </Card.Header>
       <Card.Content>
