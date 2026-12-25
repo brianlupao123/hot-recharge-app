@@ -1,5 +1,7 @@
 # HOT Recharge Next-Gen Mobile Application & API Gateway
 
+> **Current, verified status:** read [`docs/SYSTEM_DOCUMENT_AS_BUILT.md`](./docs/SYSTEM_DOCUMENT_AS_BUILT.md). It marks every claim as verified, not verified or not built, and lists where this README is out of date (for example the mobile test count and the screen count).
+
 > **Checkpoint 7 · Real-money pilot on hold.** The restricted gateway defaults to locked purchases. Only an approved, prefunded wallet pilot is supported. External collections and demo fiscal issuance are unavailable in production. See the [pilot runbook and verification results](Competition-Tracking-Hub/19_CODEX_CHECKPOINT_7_CONTROLLED_PILOT.md).
 
 <div align="center">

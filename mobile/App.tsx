@@ -11,17 +11,22 @@ import { WalletProvider } from './src/context/WalletContext';
 import { ToastProvider } from './src/context/ToastContext';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import AppNavigator from './src/navigation/AppNavigator';
+import { buildLinking } from './src/navigation/linking';
 
 function NavShell() {
   const { mode, colors } = useHotTheme();
-  const { sessionReset } = useAuth();
+  const { sessionReset, user, isLoading } = useAuth();
   const sunlight = mode === 'sunlight';
   const navigation = sunlight ? DefaultTheme : DarkTheme;
+
+  // Wait for the saved session to load before reading the web address, so a signed-in visitor lands on the page they asked for.
+  if (isLoading) return <View style={{ flex: 1, width: '100%', backgroundColor: colors.background }} />;
 
   return (
     <View style={{ flex: 1, width: '100%', backgroundColor: colors.background }}>
       <NavigationContainer
         key={sessionReset}
+        linking={buildLinking(Boolean(user))}
         documentTitle={{
           formatter: (options, route) => {
             const title = options?.title ?? route?.name;

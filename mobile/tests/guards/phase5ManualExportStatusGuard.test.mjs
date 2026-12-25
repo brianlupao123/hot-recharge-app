@@ -125,7 +125,7 @@ test('narrow-screen layout fixes: dashboard header wraps, input can shrink, PIN 
 
 test('screens and components use plain words, and the nav header does not repeat the page title', async () => {
   const { readdir } = await import('node:fs/promises');
-  const jargon = /Universal Pinless|Universal Route|Product #?\d{3}|Recipient Handset|Settlement Payment Method|mandatory holder verification|AUDIT LEDGER|SIGNED TRANSACTION RECEIPTS|TOKENS & PINS ARCHIVE|SUCCESS & FAILURE AUDIT|StockAccount pays/;
+  const jargon = /Universal Pinless|Universal Route|Product #?\d{3}|Recipient Handset|Settlement Payment Method|mandatory holder verification|AUDIT LEDGER|SIGNED TRANSACTION RECEIPTS|TOKENS & PINS ARCHIVE|SUCCESS & FAILURE AUDIT|StockAccount pays|IDEMPOTENT|SETTLEMENT-VERIFIED|COMMERCIAL TILL|VERIFIED FLEET|Agent Console|minor-unit/;
   const offenders = [];
   for (const dir of ['screens', 'components', 'copy']) {
     const walk = async directory => {

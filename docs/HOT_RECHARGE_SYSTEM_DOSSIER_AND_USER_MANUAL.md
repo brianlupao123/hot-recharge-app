@@ -1,6 +1,8 @@
 # HOT Recharge Next-Gen Mobile & API Gateway
 ## Executive Project Dossier & Official User Manual (Round 1 & National Pilot Edition)
 
+> **Historical document (written during the competition build).** For what is built today, and what has and has not been verified, read [`SYSTEM_DOCUMENT_AS_BUILT.md`](./SYSTEM_DOCUMENT_AS_BUILT.md). Section 11 of that file lists what is out of date here, including the screen count, the sign-out location, test counts and the iOS claims.
+
 **Competition:** Computer Society of Zimbabwe (CSZ) × HOT Recharge App Hackathon  
 **Round 1 Build Window:** 08 December 2026 – 18 January 2027  
 **Theme:** *"YOUR CODE. THE NEXT RECHARGE."*  
