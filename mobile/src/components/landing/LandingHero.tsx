@@ -23,17 +23,17 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
       <Container style={[styles.heroContainer, isWide ? styles.heroRow : styles.heroCol]}>
         {/* Left Column: Headlines & Call to Actions */}
         <View style={[styles.heroLeft, isWide && styles.flexHeroLeft]}>
-          <Badge variant="success" dot style={styles.statusBadge}>
-            Service is running
+          <Badge variant="info" dot style={styles.statusBadge}>
+            Made for Zimbabwe
           </Badge>
 
           <Text style={styles.headline}>
-            Instant Electricity & Airtime.{'\n'}Zero Delays.
+            Electricity, airtime{'\n'}and bills from your phone.
           </Text>
 
           <Text style={styles.subtitle}>
-            Recharge ZETDC prepaid meters, purchase multi-carrier mobile airtime, and safeguard your
-            20-digit tokens in an encrypted offline vault engineered to survive network blackouts.
+            Buy ZETDC prepaid electricity and airtime, pay TelOne and Nyaradzo, and keep your 20-digit
+            tokens and receipts in an offline vault on your phone.
           </Text>
 
           <View style={styles.ctaGroup}>
@@ -51,7 +51,7 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
           </View>
 
           <View style={styles.trustBadges}>
-            {['20-second delivery', 'Offline token vault', 'EcoCash and OneMoney'].map(item => (
+            {['Check the meter before you pay', 'Offline token vault', 'USD and ZiG wallet balances'].map(item => (
               <View key={item} style={styles.trustRow}>
                 <Icon name="check" size={16} color={palette.successText} strokeWidth={3} />
                 <Text style={styles.trustItem}>{item}</Text>
@@ -64,8 +64,8 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
         <View style={[styles.heroRight, isWide && styles.flexHeroRight]}>
           <View style={styles.previewCard}>
             <View style={styles.previewHeader}>
-              <Text style={styles.previewTitle}>Live Recharge Flow</Text>
-              <Badge variant="success">VERIFIED</Badge>
+              <Text style={styles.previewTitle}>Example purchase</Text>
+              <Badge variant="info">EXAMPLE</Badge>
             </View>
 
             <View style={styles.stepItem}>
@@ -73,8 +73,8 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
                 <Text style={styles.stepNumber}>1</Text>
               </View>
               <View style={styles.stepContent}>
-                <Text style={styles.stepTitle}>Meter Lookup & Name Query</Text>
-                <Text style={styles.stepSub}>Stand 448 Fairview · Verified</Text>
+                <Text style={styles.stepTitle}>Check the meter</Text>
+                <Text style={styles.stepSub}>The name on the meter is shown first</Text>
               </View>
               <Icon name="check" size={18} color={palette.successText} strokeWidth={3} />
             </View>
@@ -84,8 +84,8 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
                 <Text style={styles.stepNumber}>2</Text>
               </View>
               <View style={styles.stepContent}>
-                <Text style={styles.stepTitle}>Lifeline Tariff Calculation</Text>
-                <Text style={styles.stepSub}>Subsidised domestic tier applied</Text>
+                <Text style={styles.stepTitle}>See your units</Text>
+                <Text style={styles.stepSub}>The estimate uses the subsidised first band</Text>
               </View>
               <Icon name="check" size={18} color={palette.successText} strokeWidth={3} />
             </View>
@@ -95,8 +95,8 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
                 <Text style={styles.stepNumber}>3</Text>
               </View>
               <View style={styles.stepContent}>
-                <Text style={styles.stepTitle}>Mobile Money Settlement</Text>
-                <Text style={styles.stepSub}>EcoCash USD $20.00</Text>
+                <Text style={styles.stepTitle}>Confirm and pay</Text>
+                <Text style={styles.stepSub}>Example: $20.00 from your wallet</Text>
               </View>
               <Icon name="check" size={18} color={palette.successText} strokeWidth={3} />
             </View>
@@ -106,9 +106,9 @@ export function LandingHero({ onSignInPress, onSignUpPress, onDownloadApkPress }
                 <Text style={[styles.stepNumber, { color: palette.onPrimary }]}>4</Text>
               </View>
               <View style={styles.stepContent}>
-                <Text style={[styles.stepTitle, { color: palette.hotGold }]}>20-Digit Token Delivered</Text>
-                <Text style={styles.tokenCode}>4920 · 8371 · 9024 · 1823 · 4901</Text>
-                <Text style={styles.stepSub}>Stored in Offline Vault</Text>
+                <Text style={[styles.stepTitle, { color: palette.hotGold }]}>20-digit token saved</Text>
+                <Text style={styles.tokenCode}>XXXX · XXXX · XXXX · XXXX · XXXX</Text>
+                <Text style={styles.stepSub}>Example token, kept in your Vault</Text>
               </View>
             </View>
           </View>

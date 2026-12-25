@@ -27,12 +27,8 @@ export default function MeterFleetScreen() {
     <KeyboardSafeScroll>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
-          title="Multi-Property Meter Fleet"
-          subtitle="Manage verified ZETDC meters with validated minor-unit totals and idempotent, resumable batch checkout."
-          badges={[
-            { label: 'VERIFIED FLEET', variant: 'brand' },
-            { label: 'IDEMPOTENT BATCH RESUME', variant: 'warning' }
-          ]}
+          title="Multi-meter fleet"
+          subtitle="Save the meters you pay for and buy electricity for several of them in one go. Each meter is checked before it is saved. If a batch stops part-way, you can resume it."
         />
 
         <Card style={styles.summaryCard}>
@@ -42,10 +38,15 @@ export default function MeterFleetScreen() {
                 <Text style={styles.summaryLabel}>Verified Properties</Text>
                 <Text style={styles.summaryCount}>{vm.meters.length} Saved Meters</Text>
               </View>
-              <View style={{ alignItems: 'flex-end' }}>
-                <TouchableOpacity onPress={vm.toggleCurrency}>
+              <View style={{ alignItems: 'flex-start', flexShrink: 1 }}>
+                <TouchableOpacity
+                  onPress={vm.toggleCurrency}
+                  accessibilityRole="button"
+                  accessibilityLabel={'Batch total in ' + vm.currency + '. Tap to switch currency.'}
+                  style={{ minHeight: 48, justifyContent: 'center' }}
+                >
                   <Text style={[styles.summaryLabel, { color: palette.hotGold, fontWeight: '700' }]}>
-                    Validated Batch Total ({vm.currency} · Tap to Switch)
+                    Batch total ({vm.currency}) · tap to switch
                   </Text>
                 </TouchableOpacity>
                 <Text style={styles.summaryTotal}>
@@ -194,8 +195,10 @@ const createStyles = (palette: HotPalette) =>
     },
     summaryRow: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       justifyContent: 'space-between',
-      alignItems: 'center'
+      alignItems: 'center',
+      gap: Tokens.spacing.sm
     },
     summaryLabel: {
       fontSize: 14,

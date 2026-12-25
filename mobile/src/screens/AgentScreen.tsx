@@ -49,12 +49,8 @@ export default function AgentScreen() {
     <KeyboardSafeScroll>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
-          title="Merchant & Reseller Agent Console"
-          subtitle="Point-of-Sale voucher dispensation with settlement-verified commissions and real-time float accounting."
-          badges={[
-            { label: 'COMMERCIAL TILL', variant: 'brand' },
-            { label: 'SETTLEMENT-VERIFIED COMMISSIONS', variant: 'success' }
-          ]}
+          title="Reseller POS"
+          subtitle="Sell airtime to customers from your float, and see your float and commission."
         />
 
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Tokens.spacing.md, marginBottom: Tokens.spacing.lg }}>
