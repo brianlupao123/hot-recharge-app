@@ -108,10 +108,10 @@ export default function AirtimeScreen({ route }: any) {
           onPress={vm.executePurchase}
         >
           {vm.mode === 'bundles'
-            ? `Send Bundle to ${vm.phoneNumber}`
+            ? vm.phoneNumber ? `Send bundle to ${vm.phoneNumber}` : 'Send bundle'
             : vm.mode === 'pins'
             ? `Generate PIN Voucher (${vm.selectedPinCode})`
-            : `Recharge ${vm.phoneNumber} on ${vm.carrier.name ?? 'this network'}`}
+            : vm.phoneNumber ? `Buy airtime for ${vm.phoneNumber}` : 'Buy airtime'}
         </Button>
 
         {vm.lastReceipt?.pin && (

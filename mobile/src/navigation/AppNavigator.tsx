@@ -43,7 +43,7 @@ function MainTabs() {
 
   const secondary = (title: string) => ({ navigation }: { navigation: { navigate: (name: string) => void } }) => ({
     title,
-    headerTitle: title,
+    headerTitle: sidebar ? 'HOT Recharge' : '',
     headerLeft: sidebar
       ? undefined
       : () => (
@@ -71,10 +71,10 @@ function MainTabs() {
       }}
     >
       <Tab.Screen name="Dashboard" component={DashboardScreen} options={{ title: SCREEN_COPY.home.title, headerTitle: 'HOT Recharge' }} />
-      <Tab.Screen name="ZESA" component={ZesaScreen} options={{ title: SCREEN_COPY.zesa.title, headerTitle: SCREEN_COPY.zesa.title }} />
-      <Tab.Screen name="Airtime" component={AirtimeScreen} options={{ title: SCREEN_COPY.airtime.title, headerTitle: SCREEN_COPY.airtime.title }} />
-      <Tab.Screen name="Vault" component={VaultScreen} options={{ title: SCREEN_COPY.vault.title, headerTitle: SCREEN_COPY.vault.title }} />
-      <Tab.Screen name="More" component={MoreScreen} options={{ title: SCREEN_COPY.more.title, headerTitle: SCREEN_COPY.more.title }} />
+      <Tab.Screen name="ZESA" component={ZesaScreen} options={{ title: SCREEN_COPY.zesa.title, headerTitle: 'HOT Recharge' }} />
+      <Tab.Screen name="Airtime" component={AirtimeScreen} options={{ title: SCREEN_COPY.airtime.title, headerTitle: 'HOT Recharge' }} />
+      <Tab.Screen name="Vault" component={VaultScreen} options={{ title: SCREEN_COPY.vault.title, headerTitle: 'HOT Recharge' }} />
+      <Tab.Screen name="More" component={MoreScreen} options={{ title: SCREEN_COPY.more.title, headerTitle: 'HOT Recharge' }} />
 
       <Tab.Screen name="Wallet" component={WalletScreen} options={secondary(SCREEN_COPY.wallet.title)} />
       <Tab.Screen name="Utilities" component={UtilitiesScreen} options={secondary(SCREEN_COPY.utilities.title)} />

@@ -123,6 +123,28 @@ test('narrow-screen layout fixes: dashboard header wraps, input can shrink, PIN 
   assert.match(landing, /<Container[^>]*>\s*<Button variant="secondary"/);
 });
 
+test('screens and components use plain words, and the nav header does not repeat the page title', async () => {
+  const { readdir } = await import('node:fs/promises');
+  const jargon = /Universal Pinless|Universal Route|Product #?\d{3}|Recipient Handset|Settlement Payment Method|mandatory holder verification|AUDIT LEDGER|SIGNED TRANSACTION RECEIPTS|TOKENS & PINS ARCHIVE|SUCCESS & FAILURE AUDIT|StockAccount pays/;
+  const offenders = [];
+  for (const dir of ['screens', 'components', 'copy']) {
+    const walk = async directory => {
+      for (const entry of await readdir(path.resolve(here, '../../src', directory), { withFileTypes: true })) {
+        const rel = `${directory}/${entry.name}`;
+        if (entry.isDirectory()) await walk(rel);
+        else if (/\.tsx?$/.test(entry.name) && jargon.test(await src(rel))) offenders.push(rel);
+      }
+    };
+    await walk(dir);
+  }
+  assert.deepEqual(offenders, [], `Plain words please:\n${offenders.join('\n')}`);
+  assert.doesNotMatch(await src('viewmodels/useAirtimeViewModel.ts'), /Product 100|Product 200|Universal Pinless/);
+
+  const navigator = await src('navigation/AppNavigator.tsx');
+  assert.match(navigator, /headerTitle: sidebar \? 'HOT Recharge' : ''/);
+  assert.doesNotMatch(navigator, /headerTitle: SCREEN_COPY\.\w+\.title \}/);
+});
+
 test('page header is a banner card with a 4 dp accent rule, and the footer is non-personal', async () => {
   const header = await src('components/ui/PageHeader.tsx');
   assert.match(header, /borderLeftWidth: 4/);

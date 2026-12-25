@@ -31,12 +31,12 @@ export function MeterVerificationCard({
     <Card style={{ marginBottom: 16 }}>
       <Card.Header>
         <View style={zesaStyles.cardHeaderBetween}>
-          <Card.Title>ZETDC Prepaid Meter</Card.Title>
+          <Card.Title>Prepaid meter</Card.Title>
           <Button variant="outline" size="sm" iconName="camera" onPress={onScanPress}>
             Scan card
           </Button>
         </View>
-        <Card.Description>Enter 11-digit meter number for mandatory holder verification</Card.Description>
+        <Card.Description>Enter the 11-digit meter number. We check the name on the meter before you pay.</Card.Description>
       </Card.Header>
       <Card.Content>
         <Input

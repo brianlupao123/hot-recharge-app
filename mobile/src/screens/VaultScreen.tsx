@@ -32,12 +32,9 @@ export default function VaultScreen() {
       ListHeaderComponent={
         <Container maxWidth={920} paintBackground style={{ paddingTop: Tokens.spacing.lg }}>
         <PageHeader
-          title="Transactions, Tokens & PINs Vault"
+          title="Your saved purchases"
           subtitle="Find past purchases, electricity tokens and airtime PINs."
-          badges={[
-            { label: 'TOKENS & PINS ARCHIVE', variant: 'warning' },
-            { label: 'SUCCESS & FAILURE AUDIT', variant: 'success' }
-          ]}
+          badges={[{ label: 'Works offline', variant: 'success' }]}
         />
 
         <View style={{ marginBottom: Tokens.spacing.md }}>

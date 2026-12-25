@@ -91,7 +91,7 @@ export function useAgentViewModel() {
             if (outcome.kind === 'DELIVERED') {
               Alert.alert(
                 'Sale Settled & Delivered',
-                `Sold: USD ${num.toFixed(2)} Airtime (Product #100) to ${cleanTarget}\n` +
+                `Sold: USD ${num.toFixed(2)} Airtime to ${cleanTarget}\n` +
                   `Reference: ${outcome.reference}\n` +
                   `Settled Commission: +$${outcome.earnedCommissionUsd.toFixed(2)} USD` +
                   warnSuffix
