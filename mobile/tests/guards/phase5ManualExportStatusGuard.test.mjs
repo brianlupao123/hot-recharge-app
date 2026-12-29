@@ -117,6 +117,10 @@ test('narrow-screen layout fixes: dashboard header wraps, input can shrink, PIN 
   const login = await src('screens/LoginScreen.tsx');
   assert.match(login, /styles\.pinRow, !isWide && styles\.pinRowStacked/);
   assert.match(login, /pinRowStacked: \{\s*flexDirection: 'column'/);
+  // Stacked PIN columns must keep their natural height. On react-native-web `flex: 0` becomes
+  // `flex-basis: 0px`, which collapsed both columns to zero height so Confirm PIN covered Security PIN at 360 px.
+  assert.equal((login.match(/style=\{isWide \? styles\.pinCol : undefined\}/g) || []).length, 2);
+  assert.doesNotMatch(login, /pinColStacked/);
 
   const landing = await src('screens/LandingScreen.tsx');
   assert.match(landing, /<Button variant="secondary"[\s\S]*?Open demo preview<\/Button>/);

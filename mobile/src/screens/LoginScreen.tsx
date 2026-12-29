@@ -225,7 +225,7 @@ export default function LoginScreen({ navigation, route }: any) {
               {vm.signUpStep === 2 ? (
                 <>
                   <View style={[styles.pinRow, !isWide && styles.pinRowStacked]}>
-                    <View style={[styles.pinCol, !isWide && styles.pinColStacked]}>
+                    <View style={isWide ? styles.pinCol : undefined}>
                       <Input
                         label="Security PIN"
                         required
@@ -239,7 +239,7 @@ export default function LoginScreen({ navigation, route }: any) {
                         isPassword
                       />
                     </View>
-                    <View style={[styles.pinCol, !isWide && styles.pinColStacked]}>
+                    <View style={isWide ? styles.pinCol : undefined}>
                       <Input
                         label="Confirm PIN"
                         required
@@ -518,12 +518,10 @@ const createStyles = (palette: HotPalette) => StyleSheet.create({
   pinRowStacked: {
     flexDirection: 'column'
   },
+  // Side by side only on wide screens. When stacked, the columns keep their natural height:
+  // react-native-web turns `flex: 0` into `flex-basis: 0px`, which collapses a column to zero height.
   pinCol: {
     flex: 1
-  },
-  pinColStacked: {
-    flex: 0,
-    alignSelf: 'stretch'
   },
   globalError: {
     color: palette.dangerText,
