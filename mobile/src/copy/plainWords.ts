@@ -75,12 +75,12 @@ export const SCREEN_COPY = {
 } as const;
 
 /** Label and plain-words meaning for each status group shown in the status summary. */
-export const STATUS_GROUP_COPY: Record<StatusGroup, { label: string; meaning: string; tone: StatusTone }> = {
-  DELIVERED: { label: 'Delivered', meaning: 'Your token, PIN or receipt is saved and ready to use.', tone: 'success' },
-  WAITING_OFFLINE: { label: 'Waiting offline', meaning: 'Saved on this phone. It will be sent when you are back online.', tone: 'warning' },
-  CHECKING: { label: 'Checking with network \u2014 do not pay again', meaning: 'We are confirming with the provider. The payment may already have gone through.', tone: 'warning' },
-  NOT_COMPLETED: { label: 'Not completed', meaning: 'The order did not go through. Check the details and try again.', tone: 'danger' },
-  REFUNDS: { label: 'Refunds', meaning: 'Money is being returned, or is already back in your wallet.', tone: 'info' }
+export const STATUS_GROUP_COPY: Record<StatusGroup, { label: string; short: string; meaning: string; tone: StatusTone }> = {
+  DELIVERED: { label: 'Delivered', short: 'Delivered', meaning: 'Your token, PIN or receipt is saved and ready to use.', tone: 'success' },
+  WAITING_OFFLINE: { label: 'Waiting offline', short: 'Waiting offline', meaning: 'Saved on this phone. It will be sent when you are back online.', tone: 'warning' },
+  CHECKING: { label: 'Checking with network \u2014 do not pay again', short: 'Checking: do not pay again', meaning: 'We are confirming with the provider. The payment may already have gone through.', tone: 'warning' },
+  NOT_COMPLETED: { label: 'Not completed', short: 'Not completed', meaning: 'The order did not go through. Check the details and try again.', tone: 'danger' },
+  REFUNDS: { label: 'Refunds', short: 'Refund', meaning: 'Money is being returned, or is already back in your wallet.', tone: 'info' }
 };
 
 /** Rows for the status summary. Groups with nothing in them are left out. */
@@ -89,6 +89,9 @@ export function buildStatusItems(counts: Record<StatusGroup, number>): Array<{ l
     .filter(group => counts[group] > 0)
     .map(group => ({ ...STATUS_GROUP_COPY[group], count: counts[group] }));
 }
+
+/** Shown at the top of the Copilot. It only answers questions and opens screens; the drawer has no way to buy or change anything. */
+export const COPILOT_SCOPE = 'Copilot answers questions about buying with HOT Recharge and can open a screen for you. It does not place orders or change anything.';
 
 /** Shown on the reports screen so nobody worries that exporting changes money. */
 export const REPORT_READ_ONLY_NOTE = 'Read-only summaries and exports. Viewing or exporting reports never alters balances or settlements.';

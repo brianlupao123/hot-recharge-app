@@ -19,6 +19,8 @@ export default function ZesaScreen({ route }: any) {
     <KeyboardSafeScroll>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
+          eyebrow="Electricity"
+          icon="zap"
           title={SCREEN_COPY.zesa.title}
           subtitle={SCREEN_COPY.zesa.subtitle}
         />

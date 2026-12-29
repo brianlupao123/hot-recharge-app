@@ -34,6 +34,8 @@ export default function DynamicCatalogScreen() {
     <KeyboardSafeScroll>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
+          eyebrow="Products"
+          icon="grid"
           title="All products"
           subtitle="Browse every product you can buy. The options and prices come live from the provider."
           badges={[

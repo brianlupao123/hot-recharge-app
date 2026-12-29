@@ -49,6 +49,8 @@ export default function AgentScreen() {
     <KeyboardSafeScroll>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
+          eyebrow="Sell"
+          icon="store"
           title="Reseller POS"
           subtitle="Sell airtime to customers from your float, and see your float and commission."
         />

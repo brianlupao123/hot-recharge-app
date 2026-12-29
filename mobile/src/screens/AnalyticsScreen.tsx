@@ -17,6 +17,8 @@ export default function AnalyticsScreen() {
     <KeyboardSafeScroll>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
+          eyebrow="Reports"
+          icon="chart"
           title="Spending and receipts"
           subtitle="Settled spending summary, category breakdown, and locally signed transaction tax receipts."
           badges={[{ label: 'Signed receipts', variant: 'info' }]}
@@ -64,9 +66,14 @@ export default function AnalyticsScreen() {
         </View>
 
         <View style={{ marginBottom: Tokens.spacing.lg }}>
-          <Button variant="secondary" iconName="download" onPress={() => void vm.exportReportCsv()} fullWidth>
+          <Button variant="secondary" iconName="download" disabled={!vm.canExport} onPress={() => void vm.exportReportCsv()} fullWidth>
             Export / Share CSV
           </Button>
+          {!vm.canExport ? (
+            <Text style={{ color: palette.textSecondary, fontSize: 14, marginTop: Tokens.spacing.sm }}>
+              Nothing to export yet. This fills in after your first purchase.
+            </Text>
+          ) : null}
           {vm.exportMessage ? (
             <Text accessibilityLiveRegion="polite" style={{ color: palette.textSecondary, fontSize: 14, marginTop: Tokens.spacing.sm }}>
               {vm.exportMessage}

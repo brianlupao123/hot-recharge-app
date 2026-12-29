@@ -15,7 +15,7 @@ export default function SettingsScreen() {
   return (
     <KeyboardSafeScroll>
       <Container maxWidth={720} style={{ paddingVertical: Tokens.spacing.lg }}>
-        <PageHeader title={SCREEN_COPY.settings.title} subtitle={SCREEN_COPY.settings.subtitle} />
+        <PageHeader eyebrow="Account" icon="settings" title={SCREEN_COPY.settings.title} subtitle={SCREEN_COPY.settings.subtitle} />
 
         <Card style={{ marginBottom: Tokens.spacing.lg }}>
           <Card.Header>

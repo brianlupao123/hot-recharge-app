@@ -13,7 +13,7 @@ export default function WalletScreen() {
   return (
     <KeyboardSafeScroll>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
-        <PageHeader title={SCREEN_COPY.wallet.title} subtitle={SCREEN_COPY.wallet.subtitle} />
+        <PageHeader eyebrow="Money" icon="wallet" title={SCREEN_COPY.wallet.title} subtitle={SCREEN_COPY.wallet.subtitle} />
 
         <WalletBalanceGrid
           balanceUsd={vm.balanceUsd}

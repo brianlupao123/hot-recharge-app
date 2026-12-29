@@ -9,7 +9,8 @@
     "web": "expo start --web",
     "build:web": "expo export -p web --clear",
     "postbuild:web": "node scripts/verify-web-origin.cjs",
-    "test": "node tests/run.mjs"
+    "test": "node tests/run.mjs",
+    "maintain": "tsc --noEmit && node tests/run.mjs && git diff --check"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",

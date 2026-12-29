@@ -36,7 +36,10 @@ HOT Recharge is a phone and web app for Zimbabwe. A person can buy ZESA electric
 | Gateway service | `server/` (Node.js and TypeScript, PostgreSQL with a JSON fallback driver) | **Per docs** |
 | Continuous integration | `.github/workflows/mobile-ci.yml`, `server-ci.yml` and capacity workflows | **Verified** (files read) |
 | Web hosting config | `mobile/vercel.json` | **Verified** (file read) |
+| Gateway hosting config | `render.yaml`: service `hot-recharge-v3-gateway`, free plan, manual deploys, PostgreSQL database | **Verified** (file read) |
 | Documents | `docs/`, plus the competition tracking folder | Mixed. See section 11. |
+
+**Where it runs (checked 29 December 2026).** The web app is served from Vercel (project `hot-recharge-zimbabwe`). The gateway runs on Render (`hot-recharge-v3-gateway.onrender.com`): `/api/health` and `/api/ready` both returned 200 with a Render response header and no Fly.io header, and `/api/ready` reported PostgreSQL working. **Verified** (live requests). The owner recalled Fly.io for the backend and Render for the web app. Nothing in the repository, the documents or the live responses mentions Fly.io. See decision D-06.
 
 ---
 
@@ -109,7 +112,7 @@ Four separate balances: USD, USD Utility, ZiG and ZiG Utility. The Utility balan
 - **Colours live in `theme/` only.** A guard fails on raw hex or rgba values elsewhere. **Verified**
 - **Words.** No developer jargon or personal details in the screens. Technical detail sits behind "?" help buttons. **Verified** (guards).
 
-Ideas taken from the separate Orac-IOS project (read-only reference): reports as cards and tables, compact navigation on an 8 px grid, layouts that must not overlap at phone and tablet widths, rules enforced by the server and never only in the interface, and a document set with a manual, roles, deployment checklist and acceptance plan.
+Ideas taken from the separate Orac-IOS project (read-only reference): reports as cards and tables, compact navigation on an 8 px grid, layouts that must not overlap at phone and tablet widths, rules enforced by the server and never only in the interface, and a document set with a manual, roles, deployment checklist and acceptance plan. `ORAC_IOS_REVIEW_AND_LEARNINGS.md` lists exactly what was read, what was taken and what was not.
 
 ---
 
@@ -117,12 +120,12 @@ Ideas taken from the separate Orac-IOS project (read-only reference): reports as
 
 | Item | Status |
 | :--- | :--- |
-| Hosting config: single-page fallback, security headers, long cache for hashed files | **Verified** (`vercel.json`, guard test). Live behaviour on Vercel **Not verified**. |
+| Hosting config: single-page fallback, security headers, long cache for hashed files | **Verified** in the repository (`vercel.json`, guard test). **Not in effect on the live site** (see the last row). |
 | Page template with title, description, theme colour and a no-JavaScript message | **Verified** (`public/index.html`) |
 | Web app manifest | Present. **Not verified** as installable: needs a browser install test. |
 | Public pages free of horizontal overflow at 360, 600, 768, 1024 and 1440 px | **Verified** (section 8) |
 | APK download page and QR code | `public/download.html`, `public/apk-qr.png` present. The APK file itself is **Not verified**. |
-| Live site address `hot-recharge-zimbabwe.vercel.app` | **Not verified** (not opened in this pass) |
+| Live site `hot-recharge-zimbabwe.vercel.app` | **Out of date.** Checked 29 December 2026 in Chrome: it serves an older build. No page template or manifest, `/vault` and `/manifest.webmanifest` return 404, none of the new security headers appear, and the old public-page wording ("Zero Delays", "Live Recharge Flow") is still live. Recorded as L-01 to L-04 in `LIVE_UAT_AND_RELEASE_GATES.md`. |
 
 ---
 
@@ -137,7 +140,7 @@ The app offers four account types at sign-up: Individuals, Retail, Corporates an
 | Check | Result | Status |
 | :--- | :--- | :--- |
 | Mobile type check (`npx tsc --noEmit`) | Clean | **Verified** |
-| Mobile tests (`npm test` in `mobile/`) | 72 pass, 0 fail | **Verified** |
+| Mobile tests (`npm test` in `mobile/`) | 79 pass, 0 fail | **Verified** |
 | Web export (`npx expo export -p web`) | Succeeds | **Verified** |
 | Server tests in CI | Pass on pull request #1 and on `main` after the merge | **Verified** (GitHub Actions) |
 | Mobile CI | Pass on every pull request and on `main` | **Verified** (GitHub Actions) |
@@ -150,6 +153,9 @@ cd mobile
 npx tsc --noEmit
 npm test
 npx expo export -p web
+
+# or all of the local gate in one command (type check, tests, whitespace check)
+npm run maintain
 ```
 
 ```powershell
@@ -192,7 +198,10 @@ Method: the web build was served locally and opened in Chromium. The app's own "
 | Installing the signed APK and its signature | **Not verified** |
 | iOS build and App Store release | **Not built** (bundle identifier is set; no build exists) |
 | Real-money purchases | **Not open** by design. See section 1. |
-| Live gateway and provider calls from this pass | **Not verified** |
+| Live website serves the latest code | **Out of date.** See section 5. |
+| Live gateway and provider calls from this pass | Only `/api/health` and `/api/ready` were called (both 200). Purchases and provider calls were **not verified**. |
+| Database backups and a restore drill | **Not verified.** The operations runbook says the free Render PostgreSQL plan has no backups. |
+| Secret rotation drill (signing secret, database credential) | **Not verified** |
 | Capacity and recovery numbers quoted in older documents | **Not re-run** in this pass |
 | Web app install ("Add to Home Screen") | **Not verified** |
 | `*180#` and SMS fallback | **Not verified** |
@@ -203,11 +212,17 @@ Method: the web build was served locally and opened in Chromium. The app's own "
 
 ## 10. Decisions for the owner
 
-1. **Support contact.** The public footer no longer shows a personal phone number. Provide the real support phone or email.
-2. **"CSZ Hackathon" referral option.** Kept in sign-up because it matches the competition onboarding. Remove it when the competition ends.
-3. **Real-money pilot.** Needs an approved merchant path and spending limits before it opens. **Per docs**
-4. **Server documentation.** This pass did not read the server source. Have the server owner confirm section 2 and the server rows of section 7.
-5. **Old branches.** Seventeen other local branches are already merged into `main` and can be removed.
+Open decisions carry an ID and stay open until the owner records an answer. Nothing here is inferred.
+
+- **D-01 Support contact.** The public footer no longer shows a personal phone number. Provide the real support phone or email.
+- **D-02 "CSZ Hackathon" referral option.** Kept in sign-up because it matches the competition onboarding. Remove it when the competition ends.
+- **D-03 Real-money pilot.** Needs an approved merchant path and spending limits before it opens. **Per docs**
+- **D-04 Server documentation.** This pass did not read the server source. Have the server owner confirm section 2 and the server rows of section 7.
+- **D-05 Old branches.** Seventeen other local branches are already merged into `main` and can be removed.
+- **D-06 Where the backend and web app run.** The owner recalled Fly.io for the backend and Render for the web app. The repository and live probes show the gateway on Render and the web app on Vercel, with no sign of Fly.io. Confirm the real arrangement, and give the Fly.io app name if one exists.
+- **D-07 Redeploy the web app.** The live site is out of date. In the Vercel project, check the production branch (`main`), the root directory (`mobile`) and the latest deployment, then redeploy and re-run L-01 to L-04.
+- **D-08 Backups and secret rotation.** The gateway database is on a free plan with no backups (per the operations runbook). Decide on a plan with backups, then run and record a restore drill and a secret-rotation drill.
+- **D-09 Default appearance.** The app starts in Dark. The Orac-IOS portal starts light and uses dark only when the person chooses it. Decide whether new users should start in Match device.
 
 ---
 
@@ -245,7 +260,8 @@ Environment variable names used by the build: `EXPO_PUBLIC_APP_ENV`, `EXPO_PUBLI
 ## 13. Handover checklist
 
 - [ ] Owner reads sections 1, 9 and 10.
-- [ ] Provide the support contact (section 10).
+- [ ] Answer D-01 to D-09 (section 10), starting with D-06 and D-07.
+- [ ] Re-run the live checks in `LIVE_UAT_AND_RELEASE_GATES.md` after the web app is redeployed.
 - [ ] Run the quality gates (section 7) on a clean machine.
 - [ ] Test the signed APK on a physical Android phone (section 9).
 - [ ] Open the live site and confirm it matches this document (section 5).

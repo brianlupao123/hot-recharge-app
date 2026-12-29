@@ -6,6 +6,7 @@ import { View, Text, StyleSheet, ViewStyle } from 'react-native';
 import { Tokens } from '../../theme/tokens';
 import { Card } from './Card';
 import { Badge, BadgeVariant } from './Badge';
+import { isZeroAmount } from './kpiTone';
 
 export interface KpiCardProps {
   label: string;
@@ -28,14 +29,16 @@ export function KpiCard({
 }: KpiCardProps) {
   const { colors: palette } = useHotTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
+  // A figure of zero is never tinted: colour would suggest something to act on when there is nothing.
+  const tinted = !isZeroAmount(value);
   return (
-    <Card style={[styles.card, borderColor ? { borderColor } : null, style]}>
+    <Card style={[styles.card, tinted && borderColor ? { borderColor } : null, style]}>
       <Card.Content>
         <View style={styles.topRow}>
           <Text style={styles.label}>{label}</Text>
           {badge && <Badge variant={badge.variant || 'brand'} label={badge.label} size="sm" />}
         </View>
-        <Text style={[styles.value, valueColor ? { color: valueColor } : null]}>{value}</Text>
+        <Text style={[styles.value, tinted && valueColor ? { color: valueColor } : null]}>{value}</Text>
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
       </Card.Content>
     </Card>
