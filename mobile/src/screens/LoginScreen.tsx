@@ -18,8 +18,10 @@ import {
   Button,
   Badge,
   DataRow,
+  Notice,
   KeyboardSafeScroll
 } from '../components/ui';
+import { SESSION_ENDED_NOTICE } from '../copy/plainWords';
 import { Icon } from '../components/ui/Icon';
 import { Chip } from '../components/ui/Chip';
 import { Tokens } from '../theme/tokens';
@@ -99,6 +101,18 @@ export default function LoginScreen({ navigation, route }: any) {
           activeTab={vm.activeTab}
           onTabChange={(id) => vm.setActiveTab(id as any)}
         />
+
+        {vm.sessionExpiredNotice ? (
+          <Notice
+            tone="warning"
+            live
+            title={SESSION_ENDED_NOTICE.title}
+            actionLabel="Dismiss"
+            onAction={vm.dismissSessionExpiredNotice}
+          >
+            {SESSION_ENDED_NOTICE.body}
+          </Notice>
+        ) : null}
 
         {vm.activeTab === 'signin' ? (
           <View style={styles.formContainer}>

@@ -16,6 +16,7 @@ export interface DbUser {
   lastLogin: string;
   failedAttempts?: number;
   lockedUntil?: number;
+  disabledAt?: string | null;
 }
 
 export interface DbTransaction {

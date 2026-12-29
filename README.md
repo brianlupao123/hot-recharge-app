@@ -102,7 +102,7 @@ npm install
 npm run dev
 ```
 * Server runs at `http://localhost:5000` (`GET /api/health` and `GET /api/ready`)
-* Run automated unit, integration, DR (`pg_dump`/`psql`), rollback, double-entry journal, and architecture suite (**244/244 passing**, including the original `suite.test.ts` at `17/17`):
+* Run automated unit, integration, DR (`pg_dump`/`psql`), rollback, double-entry journal, and architecture suite (**246/246 passing**, including the original `suite.test.ts` at `17/17`):
 ```powershell
 npm test
 ```
@@ -113,7 +113,7 @@ cd mobile
 npm install
 npm run web
 ```
-* Run mobile behavioral, MVVM, WCAG contrast, safe-area, input/button, plain-words, report-export and web-address guard tests (**72/72 passing**):
+* Run mobile behavioral, MVVM, WCAG contrast, safe-area, input/button, plain-words, report-export, web-address, preview-isolation and ORAC-iOS guard tests (**84/84 passing**):
 ```powershell
 npm test
 ```
@@ -153,7 +153,7 @@ Full reference, secret rules, and Render / Vercel / EAS checklists live in [`16_
 | **Render Cloud Gateway** | [`render.yaml`](./render.yaml) + Render Dashboard (`sync: false` secrets) | Pre-wires PostgreSQL + TLS + `JWT_SECRET` + `CORS_ORIGIN`; set `HOT_RECHARGE_*` and operator/reconciler IDs in Render Dashboard *(renew Free DB before `~12 Jan 2027`)* |
 | **Vercel Web PWA (`hot-recharge-zimbabwe`)** | Vercel Project Env (`Production`; `Preview` optional per branch) | `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_WS_URL`, `EXPO_PUBLIC_APP_ENV` (public non-sensitive URLs pointing to Render) |
 | **Mobile / EAS APK** | [`mobile/eas.json`](./mobile/eas.json) (`preview` & `production`) | `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_WS_URL`, `EXPO_PUBLIC_APP_ENV` *(rebuild APK before `30 Dec 2026` expiry)* |
-| **CI Pipelines** | [`.github/workflows/`](./.github/workflows) | `Server CI`: `TEST_POSTGRES_URL` with isolated per-test PG16 DBs, JSON concurrency stress check, and Docker/Compose checks; `Mobile CI`: TypeScript + `72/72` tests + Docker/Compose |
+| **CI Pipelines** | [`.github/workflows/`](./.github/workflows) | `Server CI`: `TEST_POSTGRES_URL` with isolated per-test PG16 DBs, JSON concurrency stress check, and Docker/Compose checks; `Mobile CI`: TypeScript + `84/84` tests + Docker/Compose |
 
 ---
 

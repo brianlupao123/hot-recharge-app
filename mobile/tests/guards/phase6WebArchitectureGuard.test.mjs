@@ -109,3 +109,15 @@ test('an isolated review cannot open the release APK from the landing page or mo
   const endpoints = await mobile('src/core/config/endpoints.ts');
   assert.match(endpoints, /isolatedPreview = SERVER_ROOT_URL === 'https:\/\/preview-gateway\.invalid'/);
 });
+
+test('an expired session shows a one-time plain-words notice on Landing and Sign In', async () => {
+  const auth = await mobile('src/context/AuthContext.tsx');
+  assert.match(auth, /sessionExpiredNotice/);
+  assert.match(auth, /if \(session\.tokenExpired\) setSessionExpiredNotice\(true\)/);
+  const landing = await mobile('src/screens/LandingScreen.tsx');
+  assert.match(landing, /SESSION_ENDED_NOTICE/);
+  assert.match(landing, /sessionExpiredNotice/);
+  const login = await mobile('src/screens/LoginScreen.tsx');
+  assert.match(login, /SESSION_ENDED_NOTICE/);
+  assert.match(login, /vm\.sessionExpiredNotice/);
+});

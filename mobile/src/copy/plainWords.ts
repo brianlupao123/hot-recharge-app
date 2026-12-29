@@ -96,6 +96,13 @@ export const COPILOT_SCOPE = 'Copilot answers questions about buying with HOT Re
 /** Shown on the reports screen so nobody worries that exporting changes money. */
 export const REPORT_READ_ONLY_NOTE = 'Read-only summaries and exports. Viewing or exporting reports never alters balances or settlements.';
 
+/** Shown once after a session expires so the person knows why they returned to sign in. */
+export const SESSION_ENDED_NOTICE = {
+  title: 'Your session has ended',
+  body: 'Please sign in again to continue. Your saved tokens and receipts are still safe on this device.',
+  action: 'Sign in again'
+} as const;
+
 /** The menu behind the "More" tab and the web sidebar. */
 export const MORE_ITEMS = [
   { key: 'Wallet', route: 'Wallet', icon: 'wallet', title: 'Wallet', description: 'Balances and top-ups' },

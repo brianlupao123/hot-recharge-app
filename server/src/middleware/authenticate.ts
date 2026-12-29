@@ -24,7 +24,7 @@ export function authenticate(database: DatabaseService, secret: string, maxAgeSe
     // Never bypass signature or expiry checks. Only reuse a lookup made for
     // this subject on this request, never a previous request's wallet.
     const user = req.sessionLookup?.id === id ? req.sessionLookup.user : await database.getUserById(id);
-    if (!user || user.id !== id) throw new HttpError(401, 'Invalid or expired session token.');
+    if (!user || user.id !== id || user.disabledAt) throw new HttpError(401, 'Invalid or expired session token.');
     req.user = withoutPinSecrets(user);
     next();
   });
