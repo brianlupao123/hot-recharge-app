@@ -18,6 +18,8 @@ export default function AirtimeScreen({ route }: any) {
   const header = (
     <View style={{ paddingTop: Tokens.spacing.lg }}>
         <PageHeader
+          eyebrow="Airtime"
+          icon="phone"
           title={SCREEN_COPY.airtime.title}
           subtitle={SCREEN_COPY.airtime.subtitle}
         />

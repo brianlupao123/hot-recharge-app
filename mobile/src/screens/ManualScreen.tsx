@@ -15,7 +15,7 @@ export default function ManualScreen() {
   return (
     <KeyboardSafeScroll>
       <Container maxWidth={720} style={{ paddingVertical: Tokens.spacing.lg }}>
-        <PageHeader title={SCREEN_COPY.manual.title} subtitle={SCREEN_COPY.manual.subtitle} />
+        <PageHeader eyebrow="Help" icon="file" title={SCREEN_COPY.manual.title} subtitle={SCREEN_COPY.manual.subtitle} />
 
         <Text accessibilityRole="header" style={styles.sectionTitle}>Quick buying steps</Text>
         {vm.quickGuides.map(guide => {

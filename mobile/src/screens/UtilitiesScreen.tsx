@@ -14,6 +14,8 @@ export default function UtilitiesScreen({ route }: any) {
     <KeyboardSafeScroll>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
+          eyebrow="Bills"
+          icon="wifi"
           title="TelOne & Nyaradzo Bill Payments"
           subtitle="Pay for TelOne landline, broadband and LTE, or a Nyaradzo funeral policy."
           badges={[

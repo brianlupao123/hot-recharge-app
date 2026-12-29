@@ -27,6 +27,8 @@ export default function MeterFleetScreen() {
     <KeyboardSafeScroll>
       <Container maxWidth={920} style={{ paddingVertical: Tokens.spacing.lg }}>
         <PageHeader
+          eyebrow="Electricity"
+          icon="building"
           title="Multi-meter fleet"
           subtitle="Save the meters you pay for and buy electricity for several of them in one go. Each meter is checked before it is saved. If a batch stops part-way, you can resume it."
         />

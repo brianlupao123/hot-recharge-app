@@ -32,6 +32,8 @@ export default function VaultScreen() {
       ListHeaderComponent={
         <Container maxWidth={920} paintBackground style={{ paddingTop: Tokens.spacing.lg }}>
         <PageHeader
+          eyebrow="Saved on this phone"
+          icon="lock"
           title="Your saved purchases"
           subtitle="Find past purchases, electricity tokens and airtime PINs."
           badges={[{ label: 'Works offline', variant: 'success' }]}

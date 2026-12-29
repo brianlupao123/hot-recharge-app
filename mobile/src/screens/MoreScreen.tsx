@@ -42,7 +42,7 @@ export default function MoreScreen({ navigation }: any) {
   return (
     <KeyboardSafeScroll>
       <Container maxWidth={720} style={{ paddingVertical: Tokens.spacing.lg }}>
-        <PageHeader title={SCREEN_COPY.more.title} subtitle={SCREEN_COPY.more.subtitle} />
+        <PageHeader eyebrow="Menu" icon="more" title={SCREEN_COPY.more.title} subtitle={SCREEN_COPY.more.subtitle} />
         <Card>
           {vm.items.map(item => (
             <Row key={item.key} icon={item.icon as IconName} title={item.title} description={item.description}

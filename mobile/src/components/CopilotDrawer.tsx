@@ -3,6 +3,7 @@ import { Modal, ScrollView, Text, View } from 'react-native';
 import { Button, Input } from './ui';
 import { useHotTheme } from '../context/ThemeContext';
 import { useAssistantViewModel } from '../viewmodels/useAssistantViewModel';
+import { COPILOT_SCOPE } from '../copy/plainWords';
 import type { AssistantRoute } from '../data/repositories/assistantRepository';
 
 const questions = ['Which wallet pays for ZESA?', 'Calculate ZESA units for $10', 'Why did my last recharge fail?', 'NetOne PIN or any-network airtime?'];
@@ -17,7 +18,8 @@ export function CopilotDrawer({ visible, onClose, onNavigate }: { visible: boole
         <View accessibilityViewIsModal style={{ maxHeight: '90%', width: '100%', maxWidth: 640, alignSelf: 'center', backgroundColor: colors.surface,
           padding: 20, borderTopLeftRadius: 24, borderTopRightRadius: 24 }}>
           <ScrollView keyboardShouldPersistTaps="handled">
-            <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: 24, fontWeight: '800', marginBottom: 12 }}>HOT Copilot</Text>
+            <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: 24, fontWeight: '800', marginBottom: 8 }}>HOT Copilot</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 14, lineHeight: 20, marginBottom: 12 }}>{COPILOT_SCOPE}</Text>
             {questions.map(question => <Button key={question} variant="ghost" onPress={() => vm.ask(question)}>{question}</Button>)}
             <Input label="Your question" maxLength={200} value={vm.question} onChangeText={vm.setQuestion} error={vm.error} />
             <Button disabled={!vm.question.trim() || vm.loading} loading={vm.loading} onPress={() => vm.ask()}>Ask Copilot</Button>

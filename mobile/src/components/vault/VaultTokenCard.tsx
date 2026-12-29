@@ -7,6 +7,24 @@ import { Card, Button, Badge } from '../ui';
 import type { StoredToken } from '../../domain/entities/recharge';
 import { classifyPurchaseOutcome, formatUnitsLabel } from '../../domain/services/purchaseOutcome';
 import { Tokens } from '../../theme/tokens';
+import { statusGroupFor } from '../../domain/services/statusRollup';
+import { STATUS_GROUP_COPY, type StatusTone } from '../../copy/plainWords';
+
+const TYPE_LABEL: Record<StoredToken['type'], string> = {
+  ZESA: 'ZESA electricity',
+  AIRTIME: 'Airtime',
+  BUNDLE: 'Data bundle',
+  PIN: 'PIN voucher',
+  TELONE: 'TelOne',
+  NYARADZO: 'Nyaradzo'
+};
+
+const TONE_VARIANT: Record<StatusTone, 'success' | 'warning' | 'error' | 'info'> = {
+  success: 'success',
+  warning: 'warning',
+  danger: 'error',
+  info: 'info'
+};
 
 export interface VaultTokenCardProps {
   item: StoredToken;
@@ -21,47 +39,20 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatu
   const styles = useMemo(() => createStyles(palette), [palette]);
   const outcome = classifyPurchaseOutcome(item, item.productId);
   const isFailed = outcome.kind === 'DECLINED';
-  const badgeLabel =
-    item.type === 'ZESA'
-      ? 'ZETDC PREPAID'
-      : item.type === 'PIN'
-      ? 'RECHARGE PIN'
-      : item.type === 'NYARADZO'
-      ? 'NYARADZO POLICY'
-      : item.type === 'TELONE'
-      ? 'TELONE BILL'
-      : item.type === 'BUNDLE'
-      ? 'DATA BUNDLE'
-      : 'AIRTIME TOP-UP';
-
-  const statusBadgeVariant =
-    outcome.kind === 'DELIVERED'
-      ? 'success'
-      : outcome.kind === 'DECLINED'
-      ? 'error'
-      : 'warning';
-
-  const statusBadgeText = {
-    DELIVERED: 'DELIVERED',
-    FULFILLMENT_PENDING: 'FULFILLMENT PENDING',
-    RESERVED: 'RESERVED',
-    PAUSED: 'PAUSED',
-    QUEUED_OR_UNCERTAIN: item.status === 'FAILED' ? 'UNDER REVIEW' : 'CHECK STATUS',
-    AWAITING_PROVIDER: 'AWAITING PROVIDER',
-    REFUND_PENDING: 'REFUND PENDING',
-    REFUNDED: 'REFUNDED',
-    DECLINED: 'FAILED',
-    DRAFT: 'DRAFT'
-  }[outcome.kind];
+  // Same grouping and wording as the status summary at the top of Vault, so a card never says something different.
+  const badgeLabel = TYPE_LABEL[item.type] ?? 'Airtime';
+  const group = STATUS_GROUP_COPY[statusGroupFor(item)];
+  const statusBadgeVariant = TONE_VARIANT[group.tone];
+  const statusBadgeText = group.short;
 
   const provenanceLabel =
     item.verificationSource === 'SERVER_VERIFIED'
-      ? `Server-verified${item.lastVerifiedAt ? ' · ' + new Date(item.lastVerifiedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}`
+      ? `Confirmed with the server${item.lastVerifiedAt ? ' · ' + new Date(item.lastVerifiedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}`
       : item.verificationSource === 'NOT_FOUND_ON_SERVER'
       ? 'Not found on server — recovery needed'
       : item.syncStatus === 'QUEUED_OFFLINE'
       ? 'Saved locally. Check status before paying again.'
-      : 'Cached copy (tap Check Status to verify)';
+      : 'Saved on this phone. Tap Check Status to confirm.';
 
   const secretCode = item.token || item.pin;
 
@@ -101,7 +92,7 @@ export function VaultTokenCard({ item, onCopyToken, onShareToken, onRecheckStatu
         {secretCode && (
           <View style={styles.tokenDisplayBox}>
             <Text style={styles.tokenLabel}>
-              {item.pin ? '16-DIGIT RECHARGE VOUCHER PIN' : '20-DIGIT KEYPAD RECHARGE TOKEN'}
+              {item.pin ? '16-digit voucher PIN' : '20-digit electricity token'}
             </Text>
             <Text style={styles.tokenDigits}>{secretCode}</Text>
             <View style={styles.tokenMetaRow}>

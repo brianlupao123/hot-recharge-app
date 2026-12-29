@@ -13,6 +13,10 @@ export function useAnalyticsViewModel() {
   const [selectedTokenForTax, setSelectedTokenForTax] = useState<StoredToken | null>(null);
   const [records, setRecords] = useState<StoredToken[]>([]);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
+  // Nothing to export means no button to press, so nobody downloads an empty file by mistake.
+  // A summary of all zeros is not something to export, so it does not count.
+  const hasSummaryActivity = Boolean(analytics) && ((analytics?.transactionCount ?? 0) > 0 || (analytics?.totalSpentUsd ?? 0) > 0 || (analytics?.totalSpentZig ?? 0) > 0);
+  const canExport = records.length > 0 || hasSummaryActivity;
 
   useEffect(() => {
     let current = true;
@@ -72,6 +76,7 @@ export function useAnalyticsViewModel() {
    * Web downloads a file; native opens the share sheet. File name uses the Harare business date.
    */
   const exportReportCsv = async () => {
+    if (!canExport) return;
     const fileName = reportFileName(new Date());
     const csv = buildReportCsv(analytics, records);
     try {
@@ -96,5 +101,5 @@ export function useAnalyticsViewModel() {
   };
 
   const statusItems = buildStatusItems(rollupStatuses(records));
-  return { analytics, tokens, selectedTokenForTax, setSelectedTokenForTax, shareTaxInvoice, statusItems, exportReportCsv, exportMessage };
+  return { analytics, tokens, selectedTokenForTax, setSelectedTokenForTax, shareTaxInvoice, statusItems, exportReportCsv, exportMessage, canExport };
 }
