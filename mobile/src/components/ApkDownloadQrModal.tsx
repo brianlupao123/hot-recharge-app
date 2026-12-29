@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { Button, Badge, Icon } from './ui';
 import { Tokens } from '../theme/tokens';
+import { isolatedPreview } from '../core/config/endpoints';
 
 export const PERMANENT_DOWNLOAD_HUB_URL = 'https://hot-recharge-zimbabwe.vercel.app/download.html';
 export const CURRENT_EAS_BUILD_URL = PERMANENT_DOWNLOAD_HUB_URL;
@@ -28,6 +29,7 @@ export interface ApkDownloadQrModalProps {
 export function ApkDownloadQrModal({ visible, onClose }: ApkDownloadQrModalProps) {
   const { colors: palette } = useHotTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
+  if (isolatedPreview) return null;
   const handleOpenDownload = () => {
     Linking.openURL(CURRENT_EAS_BUILD_URL);
   };

@@ -4,6 +4,7 @@ export function normalizeServerRoot(value: string) {
 
 export const productionBuild = process.env.EXPO_PUBLIC_APP_ENV === 'production';
 export const SERVER_ROOT_URL = normalizeServerRoot(process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000');
+export const isolatedPreview = SERVER_ROOT_URL === 'https://preview-gateway.invalid';
 if (productionBuild) {
   const origin = new URL(SERVER_ROOT_URL);
   if (origin.protocol !== 'https:' || origin.username || origin.password || origin.search || origin.hash) {
