@@ -84,6 +84,13 @@ const DEFAULT_META = (now = new Date().toISOString()) => ({
   version: '3'
 });
 
+/** Error code and message only, with connection strings removed. Never log the Error object or detail. */
+export function describeDatabaseError(error: unknown): string {
+  const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown };
+  const text = String(message ?? '').replace(/postgres(?:ql)?:\/\/\S+/gi, '[database-url]').slice(0, 300);
+  return `${typeof code === 'string' ? code : 'NO_CODE'} ${text}`.trim();
+}
+
 function createDefaultPgPool(config: Config): SqlPool {
   const { Pool } = require('pg');
   const ssl = config.databaseSsl
@@ -565,7 +572,8 @@ export class PostgresLedgerStore implements LedgerStore {
       await this.ensureReady();
       await this.withClient(client => client.query('SELECT 1'));
       return { ok: true, driver: 'postgres', latencyMs: Math.round((performance.now() - started) * 100) / 100 };
-    } catch {
+    } catch (error) {
+      console.error('[Ledger] Database check failed:', describeDatabaseError(error));
       return { ok: false, driver: 'postgres', latencyMs: Math.round((performance.now() - started) * 100) / 100 };
     }
   }
