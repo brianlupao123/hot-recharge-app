@@ -72,6 +72,8 @@ export interface SqlPool {
   readonly waitingCount?: number;
   readonly totalCount?: number;
   readonly idleCount?: number;
+  on?(event: string, listener: (...args: unknown[]) => void): unknown;
+  off?(event: string, listener: (...args: unknown[]) => void): unknown;
   connect(): Promise<SqlClient>;
   end(): Promise<void>;
 }

@@ -32,7 +32,13 @@ export class PostgresCheckout {
   private peak = 0;
   private failures = 0;
 
-  constructor(private readonly pool: SqlPool, private readonly max: number, private readonly timeoutMs: number) {}
+  private readonly onPoolRemove = () => {
+    this.available();
+  };
+
+  constructor(private readonly pool: SqlPool, private readonly max: number, private readonly timeoutMs: number) {
+    this.pool.on?.('remove', this.onPoolRemove);
+  }
 
   get waiting() { return this.pending.size; }
   get waitingCount() { return this.waiting; }
@@ -133,6 +139,7 @@ export class PostgresCheckout {
 
   async close() {
     this.closing = true;
+    this.pool.off?.('remove', this.onPoolRemove);
     clearTimeout(this.growthTimer);
     for (const ticket of this.pending) this.fail(ticket);
     await Promise.all(this.opening);

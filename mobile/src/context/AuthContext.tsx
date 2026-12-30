@@ -10,6 +10,8 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   sessionReset: number;
+  sessionExpiredNotice: boolean;
+  dismissSessionExpiredNotice: () => void;
   preview: () => Promise<void>;
   login: (identifier: string, pin: string) => Promise<UserProfile>;
   register: (
@@ -29,6 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [sessionReset, setSessionReset] = useState(0);
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const initAuth = async () => {
@@ -41,6 +44,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (session.user && !session.tokenExpired) {
         setUser(session.user);
         setToken(session.token);
+      } else if (session.tokenExpired) {
+        setSessionExpiredNotice(true);
       }
     } catch (err) {
       console.warn('[AuthContext] Init error:', err);
@@ -53,15 +58,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const unsubscribe = subscribeToSession(session => {
       setUser(session.tokenExpired ? null : session.user);
       setToken(session.token);
+      if (session.tokenExpired) setSessionExpiredNotice(true);
+      else if (session.signedOut || session.user) setSessionExpiredNotice(false);
       if (session.signedOut || session.tokenExpired) setSessionReset(previous => previous + 1);
     });
     void initAuth();
     return unsubscribe;
   }, []);
 
+  const dismissSessionExpiredNotice = () => setSessionExpiredNotice(false);
+
+  const preview = async () => {
+    setSessionExpiredNotice(false);
+    await AuthService.preview();
+  };
+
   const login = async (identifier: string, pin: string): Promise<UserProfile> => {
     const loggedIn = await AuthService.login(identifier, pin);
     const session = await AuthService.getSession();
+    setSessionExpiredNotice(false);
     setUser(loggedIn);
     setToken(session.token);
     return loggedIn;
@@ -76,12 +91,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   ): Promise<UserProfile> => {
     const registered = await AuthService.register(name, phone, email, pin, extra);
     const session = await AuthService.getSession();
+    setSessionExpiredNotice(false);
     setUser(registered);
     setToken(session.token);
     return registered;
   };
 
   const logout = async (): Promise<void> => {
+    setSessionExpiredNotice(false);
     await AuthService.logout();
     setUser(null);
     setToken(null);
@@ -100,7 +117,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAuthenticated: !!user,
         isLoading,
         sessionReset,
-        preview: AuthService.preview,
+        sessionExpiredNotice,
+        dismissSessionExpiredNotice,
+        preview,
         login,
         register,
         logout,

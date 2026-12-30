@@ -1,12 +1,12 @@
 {
   "name": "hot-recharge-zimbabwe",
-  "buildCommand": "EXPO_NO_DOTENV=1 EXPO_PUBLIC_APP_ENV=production EXPO_PUBLIC_API_URL=https://hot-recharge-v3-gateway.onrender.com EXPO_PUBLIC_WS_URL=wss://hot-recharge-v3-gateway.onrender.com npm run build:web",
+  "buildCommand": "if [ \"$VERCEL_ENV\" = production ]; then EXPO_NO_DOTENV=1 EXPO_PUBLIC_APP_ENV=production EXPO_PUBLIC_API_URL=https://hot-recharge-v3-gateway.onrender.com EXPO_PUBLIC_WS_URL=wss://hot-recharge-v3-gateway.onrender.com npm run build:web; else node scripts/build-vercel-preview.cjs --dist; fi",
   "outputDirectory": "dist",
   "cleanUrls": true,
   "rewrites": [
     {
-      "source": "/(.*)",
-      "destination": "/index.html"
+      "source": "/:page(sign-in|home|zesa|airtime|vault|more|wallet|telone-nyaradzo|fleet|reports|reseller-pos|products|manual|settings)",
+      "destination": "/"
     }
   ],
   "headers": [

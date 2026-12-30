@@ -96,8 +96,8 @@ export class DatabaseService implements ILedgerRepository {
       return { user: null, retryAfter: Math.max(1, Math.ceil((previous.expiresAt - now) / 1000)) };
     }
 
-    const valid = user ? await verifyPinAsync(pin, user.salt, user.pinHash, user.pinIterations) : false;
-    if (!user || !valid) {
+    const valid = user && !user.disabledAt ? await verifyPinAsync(pin, user.salt, user.pinHash, user.pinIterations) : false;
+    if (!user || user.disabledAt || !valid) {
       const count = (previous?.count ?? 0) + 1;
       const expiresAt = count >= MAX_ATTEMPTS ? now + LOCKOUT_MS : previous?.expiresAt ?? now + LOCKOUT_MS;
       const lockedUntil = count >= MAX_ATTEMPTS ? expiresAt : undefined;

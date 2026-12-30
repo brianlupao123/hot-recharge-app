@@ -33,7 +33,7 @@ The official CSZ × HOT Recharge Round 1 Brief calls for **`Flutter, React Nativ
 | Design Choice | How It Directly Satisfies HOT Recharge's Engineering & Business Brief |
 | :--- | :--- |
 | **React Native (`Expo 55`, TypeScript) + Hermes** | Explicitly approved cross-platform stack: runs Lean Hermes bytecode on **`Android API 24` (`Android 7.0`, `<2GB RAM`)** today while natively compiling to **iOS (`Swift` / Objective-C)** tomorrow with zero business-logic rewrite. |
-| **100% Uniform MVVM (`11/11` Screens ↔ ViewModels)** | Strict separation of **Views** (`screens/`), **ViewModels** (`viewmodels/`), and **Model/Domain Repositories**, mirroring `.NET MAUI` (`Hot.Web.Api.Sdk`) and iOS `Swift` MVVM conventions for effortless handover. |
+| **100% Uniform MVVM (`14/14` Screens ↔ ViewModels, plus a presentation-only Landing page)** | Strict separation of **Views** (`screens/`), **ViewModels** (`viewmodels/`), and **Model/Domain Repositories**, mirroring `.NET MAUI` (`Hot.Web.Api.Sdk`) and iOS `Swift` MVVM conventions for effortless handover. |
 | **RBZ & ZIMRA 4-StockAccount Segregation** | Mirrors HOT V3's 4 regulatory wallets (`#1 ZiG`, `#2 ZiG Utility`, `#3 USD`, `#4 USD Utility`) honoring Zimbabwe's `0% VAT` / IMTT utility rules vs `15% VAT` telecoms. |
 | **30-Min JWT Refresh + Dynamic V3 Explorer** | Auto-rotates 30-min Bearer tokens via `POST /identity/refresh`, prioritizes **`ProductID 100`** USD Pinless, dynamically renders `GET /products/0` & `/query/stock/{id}`, and audits `SUCCESS` & `FAILED` tokens/PINs offline. |
 | **`hot.co.zw/register` Parity + WAF / Rate-Limit Blueprint** | Implements matching onboarding fields alongside per-endpoint rate limiting, CAPTCHA verification, and scanner bot rejection aligned with HOT Recharge's Cloudflare WAF mobile API roadmap. |
@@ -64,7 +64,7 @@ Scan the permanent QR code below with any Android phone camera to install the si
      - **Nyaradzo Funeral Services:** Policy verification and premium payments (`ProductId: 15`) with `NotifyNumber` SMS support.
 
 2. **100% Uniform MVVM Architecture & Dynamic V3 Schema Engine:**
-   - Dedicated ViewModels in `mobile/src/viewmodels/` across **every screen** (`useDashboardViewModel`, `useAirtimeViewModel`, `useZesaViewModel`, `useUtilitiesViewModel`, `useDynamicCatalogViewModel`, `useVaultViewModel`, `useWalletViewModel`, `useAuthViewModel`, `useMeterFleetViewModel`, `useAnalyticsViewModel`, `useAgentViewModel`).
+   - Dedicated ViewModels in `mobile/src/viewmodels/` for **every screen except the presentation-only Landing page** (`useDashboardViewModel`, `useAirtimeViewModel`, `useZesaViewModel`, `useUtilitiesViewModel`, `useDynamicCatalogViewModel`, `useVaultViewModel`, `useWalletViewModel`, `useAuthViewModel`, `useMeterFleetViewModel`, `useAnalyticsViewModel`, `useAgentViewModel`, `useMoreViewModel`, `useSettingsViewModel`, `useManualViewModel`). A guard test fails the build if a screen skips its ViewModel or calls the network or storage directly.
    - **Dynamic HOT V3 Product Explorer (`DynamicCatalogScreen.tsx`):** Consumes `GET /products/0` and auto-generates input fields from any product's `requiredOptions`, `metaData`, and `/query/stock/{ProductId}` with zero hardcoded forms.
    - Reusable UI primitives in `mobile/src/components/ui/`: `<Container>`, `<Card>`, `<Button>`, `<Badge>`, `<Input>`, `<Tabs>`, `<PageHeader>`, `<KpiCard>`, `<DataRow>`, and `<KeyboardSafeScroll>`.
 
@@ -102,7 +102,7 @@ npm install
 npm run dev
 ```
 * Server runs at `http://localhost:5000` (`GET /api/health` and `GET /api/ready`)
-* Run automated unit, integration, DR (`pg_dump`/`psql`), rollback, double-entry journal, and architecture suite (**244/244 passing**, including the original `suite.test.ts` at `17/17`):
+* Run automated unit, integration, DR (`pg_dump`/`psql`), rollback, double-entry journal, and architecture suite (**246/246 passing**, including the original `suite.test.ts` at `17/17`):
 ```powershell
 npm test
 ```
@@ -113,7 +113,7 @@ cd mobile
 npm install
 npm run web
 ```
-* Run mobile behavioral, MVVM, WCAG contrast, safe-area, and input/button guard tests (**36/36 passing**):
+* Run mobile behavioral, MVVM, WCAG contrast, safe-area, input/button, plain-words, report-export, web-address, preview-isolation and ORAC-iOS guard tests (**84/84 passing**):
 ```powershell
 npm test
 ```
@@ -153,7 +153,7 @@ Full reference, secret rules, and Render / Vercel / EAS checklists live in [`16_
 | **Render Cloud Gateway** | [`render.yaml`](./render.yaml) + Render Dashboard (`sync: false` secrets) | Pre-wires PostgreSQL + TLS + `JWT_SECRET` + `CORS_ORIGIN`; set `HOT_RECHARGE_*` and operator/reconciler IDs in Render Dashboard *(renew Free DB before `~12 Jan 2027`)* |
 | **Vercel Web PWA (`hot-recharge-zimbabwe`)** | Vercel Project Env (`Production`; `Preview` optional per branch) | `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_WS_URL`, `EXPO_PUBLIC_APP_ENV` (public non-sensitive URLs pointing to Render) |
 | **Mobile / EAS APK** | [`mobile/eas.json`](./mobile/eas.json) (`preview` & `production`) | `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_WS_URL`, `EXPO_PUBLIC_APP_ENV` *(rebuild APK before `30 Dec 2026` expiry)* |
-| **CI Pipelines** | [`.github/workflows/`](./.github/workflows) | `Server CI`: `TEST_POSTGRES_URL` with isolated per-test PG16 DBs, JSON concurrency stress check, and Docker/Compose checks; `Mobile CI`: TypeScript + `36/36` guards + Docker/Compose |
+| **CI Pipelines** | [`.github/workflows/`](./.github/workflows) | `Server CI`: `TEST_POSTGRES_URL` with isolated per-test PG16 DBs, JSON concurrency stress check, and Docker/Compose checks; `Mobile CI`: TypeScript + `84/84` tests + Docker/Compose |
 
 ---
 

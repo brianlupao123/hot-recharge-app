@@ -1,7 +1,7 @@
 import { problemFor, withoutProblems, validateSignIn, validateSignUp } from '../domain/validation/authFormModel';
 import { useState } from 'react';
 import { NEUTRAL } from '../copy/plainWords';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { AuthService } from '../data/repositories/authRepository';
 
@@ -21,7 +21,7 @@ const STEP_FIELDS: Record<SignUpStep, string[]> = {
  * MVVM ViewModel for Authentication & Onboarding (Login + hot.co.zw/register parity)
  */
 export function useAuthViewModel(initialTab?: string, onAuthenticated?: () => void) {
-  const { login, register } = useAuth();
+  const { login, register, sessionExpiredNotice, dismissSessionExpiredNotice } = useAuth();
 
   const [activeTab, setActiveTab] = useState<'signin' | 'signup'>(
     initialTab === 'signup' ? 'signup' : 'signin'
@@ -110,11 +110,16 @@ export function useAuthViewModel(initialTab?: string, onAuthenticated?: () => vo
         captchaAnswer: captchaInput.trim()
       });
       setSignUpLoading(false);
-      Alert.alert(
-        'Account Verified',
-        `Welcome to HOT Recharge, ${user.name}! Your ${accountType} account has been established.`,
-        [{ text: 'Continue', onPress: () => onAuthenticated?.() }]
-      );
+      // On react-native-web Alert.alert is a no-op and never invokes button callbacks.
+      if (Platform.OS === 'web') {
+        onAuthenticated?.();
+      } else {
+        Alert.alert(
+          'Account Verified',
+          `Welcome to HOT Recharge, ${user.name}! Your ${accountType} account has been established.`,
+          [{ text: 'Continue', onPress: () => onAuthenticated?.() }]
+        );
+      }
     } catch (err: any) {
       setSignUpLoading(false);
       setSignUpError(err.message || 'Could not complete registration.');
@@ -179,6 +184,8 @@ export function useAuthViewModel(initialTab?: string, onAuthenticated?: () => vo
     ],
     handleSignIn,
     handleSignUp,
-    handleBiometricUnlock
+    handleBiometricUnlock,
+    sessionExpiredNotice,
+    dismissSessionExpiredNotice
   };
 }

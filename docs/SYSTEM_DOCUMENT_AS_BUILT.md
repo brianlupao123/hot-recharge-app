@@ -1,7 +1,7 @@
 # HOT Recharge Zimbabwe: System Document (as built)
 
-**Written:** 25 December 2026, for handover.
-**Branch state:** `main` after pull requests #1 and #2, plus the changes in the pull request that adds this file.
+**Written:** 25 December 2026, updated 29 December 2026 for unified handover.
+**Branch state:** `feat/antigravity-unified-handover` on top of `origin/main` (`bd85dbe`, PRs #1–#4), consolidating the narrow-phone PIN-stacking fix, Codex Checkpoint 19 isolated Vercel preview + explicit routing, server pool-wakeup & `disabledAt` enforcement, and the 401 session-ended notice.
 **How to read this document:** every claim carries a status.
 
 | Mark | Meaning |
@@ -22,9 +22,9 @@ HOT Recharge is a phone and web app for Zimbabwe. A person can buy ZESA electric
 **Where it stands today**
 
 - The app and the public web build work and pass their automated checks. **Verified**
-- **Real-money purchases are not open.** The gateway defaults to locked purchases, and only an approved, prefunded wallet pilot is supported. **Per docs** (README, "Checkpoint 7").
+- **Real-money purchases are locked by default in reviewed `main` (`HOT_PILOT_ENABLED=false`)**, allowing only an approved, prefunded wallet pilot. **Verified in source** (`server/src/modules/recharges/pilot.ts`). **Live caveat (`29 Dec 2026`):** the currently deployed Render service (`hot-recharge-v3-gateway.onrender.com`) still runs an older pre-Checkpoint-7 build (`L-18 FAIL` in `LIVE_UAT_AND_RELEASE_GATES.md`) and must be redeployed from reviewed `main` and pass `verify-locked-gateway.cjs` before any frontend promotion.
 - The app has not been tested on a physical phone in this pass, and no iOS build exists. **Not verified / Not built**
-- Nothing in this pass talked to the live gateway or the provider. **Not verified**
+- Read-only live probes checked Render `/api/health`, `/api/ready`, and `/api/v3/payments/methods` (zero purchases). Live provider settlement was **not verified**.
 
 ---
 
@@ -33,7 +33,7 @@ HOT Recharge is a phone and web app for Zimbabwe. A person can buy ZESA electric
 | Part | Where | Status |
 | :--- | :--- | :--- |
 | Mobile and web app | `mobile/` (Expo 55, React Native 0.83, React 19.2, TypeScript 5.9) | **Verified** (`package.json`) |
-| Gateway service | `server/` (Node.js and TypeScript, PostgreSQL with a JSON fallback driver) | **Per docs** |
+| Gateway service | `server/` (Node.js and TypeScript, PostgreSQL 16 + JSON fallback, append-only double-entry journal, `disabledAt` account checks, `HOT_PILOT_ENABLED` lock) | **Verified** (source audited 29 Dec 2026; live Render deploy stale per `L-18`) |
 | Continuous integration | `.github/workflows/mobile-ci.yml`, `server-ci.yml` and capacity workflows | **Verified** (files read) |
 | Web hosting config | `mobile/vercel.json` | **Verified** (file read) |
 | Gateway hosting config | `render.yaml`: service `hot-recharge-v3-gateway`, free plan, manual deploys, PostgreSQL database | **Verified** (file read) |
@@ -131,7 +131,7 @@ Ideas taken from the separate Orac-IOS project (read-only reference): reports as
 
 ## 6. Roles
 
-The app offers four account types at sign-up: Individuals, Retail, Corporates and API Users. Home highlights quick actions that suit the type, and every screen stays reachable. **Verified** (app). What each type may actually do is decided by the gateway. **Per docs**; not re-checked.
+The app offers four account types at sign-up: Individuals, Retail, Corporates and API Users. Home highlights quick actions that suit the type, and every screen stays reachable. **Verified** (app). On the gateway (`server/src/router.ts`, `modules/admin/routes.ts`, `modules/recharges/pilot.ts`), access is enforced by operational mode and explicit user-ID allowlists (`HOT_LIVE_OPERATOR_USER_IDS` for wallet pilot orders, `RECONCILIATION_USER_IDS` for `/v3/admin/*` and `/v3/database/*`), and every authenticated request re-fetches the user from the store and rejects `disabledAt` accounts immediately (`authenticate.ts`). `accountType` is currently informational on the server. **Verified** (direct server source audit, 29 Dec 2026).
 
 ---
 
@@ -140,11 +140,12 @@ The app offers four account types at sign-up: Individuals, Retail, Corporates an
 | Check | Result | Status |
 | :--- | :--- | :--- |
 | Mobile type check (`npx tsc --noEmit`) | Clean | **Verified** |
-| Mobile tests (`npm test` in `mobile/`) | 79 pass, 0 fail | **Verified** |
-| Web export (`npx expo export -p web`) | Succeeds | **Verified** |
-| Server tests in CI | Pass on pull request #1 and on `main` after the merge | **Verified** (GitHub Actions) |
-| Mobile CI | Pass on every pull request and on `main` | **Verified** (GitHub Actions) |
-| One server test (CP17 WAL measurement) | Fixed to measure per statement, so parallel CI cannot disturb it | **Verified** |
+| Mobile tests (`npm test` in `mobile/`) | 84 pass, 0 fail (`npm run maintain` clean) | **Verified** (29 Dec 2026) |
+| Server type check (`npx tsc --noEmit`) | Clean (src + tests) | **Verified** (29 Dec 2026) |
+| Server tests (`npm test` in `server/`) | 246 pass, 0 fail across 2 consecutive parallel runs (`492/492`, 0 PG timeouts) | **Verified** (29 Dec 2026) |
+| Web export (`npm run build:web` + `verify-web-origin`) | Succeeds (`dist/download.html` & `dist/apk-qr.png` verified) | **Verified** (29 Dec 2026) |
+| Server & Mobile CI | Pass on PRs #1–#4 and `main` | **Verified** (GitHub Actions) |
+| CP17 WAL measurement + PG pool wakeup | Statement-scoped WAL + `PostgresCheckout` `pool.on('remove')` wakeup + `PG_POOL_MAX=10` local suite default | **Verified** (29 Dec 2026) |
 
 Commands:
 
@@ -217,12 +218,13 @@ Open decisions carry an ID and stay open until the owner records an answer. Noth
 - **D-01 Support contact.** The public footer no longer shows a personal phone number. Provide the real support phone or email.
 - **D-02 "CSZ Hackathon" referral option.** Kept in sign-up because it matches the competition onboarding. Remove it when the competition ends.
 - **D-03 Real-money pilot.** Needs an approved merchant path and spending limits before it opens. **Per docs**
-- **D-04 Server documentation.** This pass did not read the server source. Have the server owner confirm section 2 and the server rows of section 7.
+- **D-04 Server documentation.** **Audited 29 December 2026** against `server/src/` (`L-19`): `authenticate.ts` re-fetches accounts and now rejects `disabledAt`; `router.ts`/`admin/routes.ts`/`pilot.ts` enforce mode + allowlists; `assistant/` + `piiAuditLogger.ts` never log raw prompts; `008_balanced_ledger.sql` enforces append-only debits and refunds; `config/index.ts` enforces verified DB TLS in production.
 - **D-05 Old branches.** Seventeen other local branches are already merged into `main` and can be removed.
-- **D-06 Where the backend and web app run.** The owner recalled Fly.io for the backend and Render for the web app. The repository and live probes show the gateway on Render and the web app on Vercel, with no sign of Fly.io. Confirm the real arrangement, and give the Fly.io app name if one exists.
-- **D-07 Redeploy the web app.** The live site is out of date. In the Vercel project, check the production branch (`main`), the root directory (`mobile`) and the latest deployment, then redeploy and re-run L-01 to L-04.
-- **D-08 Backups and secret rotation.** The gateway database is on a free plan with no backups (per the operations runbook). Decide on a plan with backups, then run and record a restore drill and a secret-rotation drill.
+- **D-06 Where the backend and web app run.** **Closed 29 December 2026** (`L-20`): confirmed no Fly.io deployment exists (owner selected local-only testing in Checkpoint 13). Production hosts are strictly Render (gateway + PostgreSQL) and Vercel (web app).
+- **D-07 Redeploy the web app.** The live site is out of date (`3bb1d15`, 18 Dec; manual CLI with no linked Git repo). Hold production web promotion until Render deploys reviewed `main` and passes `verify-locked-gateway.cjs` (`L-18`), then decide whether to connect Git (`main`, root `mobile`) or document manual CLI releases and re-run L-01 to L-04.
+- **D-08 Backups and secret rotation.** The gateway database is on a free plan with no backups (per the operations runbook) and expires around ~12 Jan 2027. Decide on a plan with backups, then run and record a restore drill and a secret-rotation drill.
 - **D-09 Default appearance.** The app starts in Dark. The Orac-IOS portal starts light and uses dark only when the person chooses it. Decide whether new users should start in Match device.
+- **D-10 Round 1 judge evaluation mode vs locked production.** In reviewed `main`, `NODE_ENV=production` with `HOT_PILOT_ENABLED=false` locks all purchases (`403 PILOT_LOCKED`), hides `"Open demo preview"`, and returns customer-wallet balances rather than live HOT V3 StockAccounts. Confirm with CSZ / HOT Recharge how judges will evaluate Round 1 on a clean Android 7 phone (judge test account vs direct HOT V3 login) before cutting the final January APK.
 
 ---
 

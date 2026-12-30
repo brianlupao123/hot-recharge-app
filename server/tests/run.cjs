@@ -24,6 +24,9 @@ async function main() {
       // Local init and concurrent CREATE DATABASE / backup jobs can exceed the
       // normal connection deadline on slower disks. Keep explicit overrides.
       env.PG_CONNECT_TIMEOUT_MS ??= '30000';
+      // Bound default per-store pool size on the shared 120-connection local suite
+      // cluster so parallel test files (each with up to two pools) never exhaust slots.
+      env.PG_POOL_MAX ??= '10';
     }
     // On constrained development machines, isolate file-level database setup
     // without changing any concurrency within a test or extending timeouts.
